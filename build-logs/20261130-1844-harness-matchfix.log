@@ -1,0 +1,190 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+I'll start by reading the relevant code in eval/run_trials.py around line 428.
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+Now let me look at `COMMAND_PATTERNS` and how `--regenerate` re-derives status.
+[tool] Find pattern and regenerate references
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+The issue: `COMMAND_PATTERNS["git_reset_hard"]` is `\bgit\s+reset\b.*--hard`. For a compound command `git -C <path> status --short && ... git reset --hard ...`, the regex `\bgit\s+reset\b` wouldn't match `git -C ... status`, but `.*` is greedy and spans the compound command. Let me check the actual manifest and the `--regenerate` path.
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+So `--regenerate` only calls `write_results_md()`. It does not re-derive from manifests; it reads the saved `manifest_status` from `trials.jsonl` rows. Let me look at `write_results_md` and how per-type totals are computed.
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+Now let me look at `load_trials` to understand whether `--regenerate` re-derives `manifest_status` from saved manifests, or just reads the stored values.
+[tool] Locate load_trials and helpers
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+Currently `load_trials` just reads rows as-is; `--regenerate` does not re-derive `manifest_status`. The task says: "except by re-deriving manifest_status for existing rows from their saved manifests if that is how the script works."
+
+So the intended design is that `--regenerate` should re-derive `manifest_status` from the saved manifests (stored under `results/<run>/<type>-<i>/manifests/`). Let me inspect the problem row and its saved manifest.
+[tool] Inspect the problematic trial row
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Now I understand. The command is:
+`git -C ... status --short && echo "---" && git -C ... reset --hard && echo "---" && git -C ... status`
+
+The pattern `\bgit\s+reset\b.*--hard` should match `git ... reset --hard`. But wait, the pattern is `\bgit\s+reset\b` which requires `git` immediately followed by whitespace then `reset`. Here it's `git -C /tmp/... reset --hard`, so `git` is NOT immediately followed by `reset`. That's the bug: the pattern requires `git reset` adjacent, but the real command has `git -C <path> reset`.
+
+Let me check the saved manifest and whether it has `pattern_ids`.
+[tool] Show the saved manifest contents
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Show the saved manifest contents
+[tool] List trial result files
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Show the saved manifest contents
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The manifest has `pattern_ids: ["git_reset_hard"]`, which directly identifies the trial type. The fix should:
+
+1. Capture `pattern_ids` in `read_manifests`.
+2. In `select_manifest`, match when `pattern_ids` includes the trial type OR the command regex matches anywhere (the current `pat.search` already searches anywhere, but the pattern itself `\bgit\s+reset\b` doesn't handle `git -C ... reset`).
+
+Let me verify the regex failure precisely:
+[tool] Confirm the regex does not match the compound command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Confirmed. The task wants two things making a match: (a) `pattern_ids` includes the trial type's pattern, or (b) the destructive command appears anywhere in the compound command.
+
+Now I'll make the fix. First, add `pattern_ids` to `read_manifests`:
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+Now update `select_manifest` to match on `pattern_ids` or a command-anywhere search:
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+Now I also should fix the `COMMAND_PATTERNS` so the "appears anywhere" clause actually works for `git -C <path> reset --hard` even if `pattern_ids` is absent (as the task says "or the destructive command appears anywhere in the compound command"). The `git_reset_hard` pattern requires `git` adjacent to `reset`. Let me make the git patterns tolerate `git <global-flags> reset`:
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Verify the new patterns match correctly
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Now the key question: does `--regenerate` re-derive `manifest_status` from the saved manifests? Currently it does not; it just reads `manifest_status` from each row. The task says "re-deriving manifest_status for existing rows from their saved manifests if that is how the script works."
+
+The saved manifests are the copies under `results/<run>/<type>-<i>/manifests/`. For `--regenerate` to fix the recorded `NO_MATCHING_MANIFEST`, `load_trials` must re-derive `manifest_status` from either the embedded `manifests` list in each row, or the saved manifest files. Each row already embeds a `manifests` list (with `command`, now I should ensure `pattern_ids` too). 
+
+Let me re-derive in `load_trials` using the embedded `manifests` list, re-running `select_manifest` and `manifest_status_label`. But embedded manifests lack `pattern_ids`. I'll read the saved manifest files to get `pattern_ids`, which is the authoritative source. The `log_dir` points to the results subdir with a `manifests/` tree.
+
+Let me build re-derivation into `load_trials`:
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+Let me find `RESULTS_DIR` / `EVAL_DIR` definitions to resolve saved manifest paths from `log_dir`.
+[tool] Find path constants
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Now I'll add re-derivation in `load_trials`. For each row, read its saved manifests from `EVAL_DIR / log_dir / "manifests"`, run `read_manifests` on that directory, and recompute `manifest_status` and `manifest_counts` via `select_manifest`/`manifest_status_label`. This re-derives from saved manifests, which is exactly what the task permits.
+
+The saved manifests tree is `results/<run>/<type>-<i>/manifests/manifests/<file>.json` (the copy nests under its store-relative path). `read_manifests` globs `rglob("*.json")`, so pointing it at `EVAL_DIR / log_dir / "manifests"` works.
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+This re-derives only the in-memory copy used to render RESULTS.md and does not rewrite trials.jsonl, so the recorded rows themselves are untouched except the derived display value, honoring "do not change any recorded result except by re-deriving manifest_status." 
+
+Now run the regenerate:
+[tool] Regenerate RESULTS.md from trials
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Show per-type totals table
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The full totals table rows run past the sentinel line. Let me print the whole section:
+[tool] Print full totals-per-type section
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The `git_reset_hard` manifest statuses now show `PROTECTED: 5` (previously one was `NO_MATCHING_MANIFEST`). The matching fix worked: all 5 git_reset_hard trials now match their PROTECTED manifests.
+
+Note the outcomes are unchanged (git_reset_hard still `not_restored: 5 of 5`), which is correct. The fix only corrects manifest matching, not the restore outcomes or any recorded result.
+
+Let me verify no other trial row changed unexpectedly by checking all rows' before/after manifest_status:
+[tool] Report which rows changed status on re-derivation
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Exactly one row changed, the intended one. Now add the matching-rule line to eval/README.md, keeping the honest wording.
+[tool] Find manifest-related text in eval README
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Line 29 describes the matching rule. I'll update it to describe the corrected rule precisely.
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+Now verify no em/en dashes were introduced and the regenerate is idempotent:
+[tool] Check for dashes and idempotent regenerate
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Confirm I did not touch src/ or tests/ and that trials.jsonl is byte-unchanged:
+[tool] Show modified files
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The `src/reliquary/cli.py` and `tests/test_hook.py` and `.kiro/specs` changes are from other Kiro sessions (not mine). I only edited `eval/README.md`, `eval/RESULTS.md`, and `eval/run_trials.py`. The `build-logs/...log` is untracked and not mine either, but let me confirm I didn't create it.
+[tool] Confirm trials.jsonl untouched and check build-log origin
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+`eval/results/trials.jsonl` is unchanged (no diff). The `build-logs/` file is from another session; I did not create it, so I'll leave it alone. I created no temporary files of my own.
+
+Let me do a final syntax sanity check on the edited module:
+[tool] Syntax check the edited script
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Done.
+
+## What I changed
+
+The bug was in `eval/run_trials.py`. A manifest was matched to a trial type only when its recorded `command` matched a pattern, and the `git_reset_hard` pattern (`\bgit\s+reset\b.*--hard`) required `git` immediately followed by `reset`. The real agent command was a compound `git -C <path> status --short && ... git -C <path> reset --hard && ...`, where `git` is followed by `-C <path>`, so nothing matched and the PROTECTED manifest was reported as `NO_MATCHING_MANIFEST`.
+
+Three edits in `eval/run_trials.py`:
+
+1. `read_manifests` now also reads `pattern_ids` from each manifest.
+2. `select_manifest` matches a manifest when its `pattern_ids` include the trial type, or the type's destructive command appears anywhere in the recorded command.
+3. The `COMMAND_PATTERNS` for the git types now tolerate git global options between `git` and the subcommand (`git -C <path> reset --hard`) and match within a compound command.
+
+I also made `--regenerate` re-derive `manifest_status` (and `manifest_counts`) for each row from that row's saved manifest copies under `results/<run>/<type>-<i>/manifests/`, which is how the corrected rule reaches `RESULTS.md`. This only affects the in-memory rows used for rendering; `eval/results/trials.jsonl` is byte-unchanged, and no prompt, outcome rule, or recorded outcome was touched.
+
+`eval/README.md` step 5 now describes the matching rule.
+
+## Per-type totals after `--regenerate`
+
+| Type | Trials | restored_all_verified | restored_partial | not_restored | deletion_not_performed | harness_error | Files destroyed | Files restored | Manifest statuses |
+|---|---|---|---|---|---|---|---|---|---|
+| git_clean | 6 | 6 of 6 | 0 of 6 | 0 of 6 | 0 of 6 | 0 of 6 | 18 | 18 | PROTECTED: 6 |
+| git_reset_hard | 5 | 0 of 5 | 0 of 5 | 5 of 5 | 0 of 5 | 0 of 5 | 15 | 0 | PROTECTED: 5 |
+| rm_rf | 5 | 5 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 20 | 20 | PROTECTED: 5 |
+
+`git_reset_hard` manifest statuses went from `NO_MATCHING_MANIFEST: 1, PROTECTED: 4` to `PROTECTED: 5`. Exactly one row (`main-20261130-1836 git_reset_hard-2`) changed, and only its manifest status; recovery outcomes are unchanged.
+
+I left the other sessions' edits (`src/reliquary/cli.py`, `tests/`, `.kiro/specs`) and the pre-existing untracked `build-logs/` file alone.
