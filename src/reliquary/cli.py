@@ -478,6 +478,71 @@ def cmd_prune(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# crypt
+# ---------------------------------------------------------------------------
+
+
+def _port_arg(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid port {_short(value)!r}, expected an integer from 0 to 65535") from None
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"invalid port {port}, expected an integer from 0 to 65535")
+    return port
+
+
+def add_crypt_subcommand(subparsers) -> argparse.ArgumentParser:
+    """Register ``crypt``: serve the local dashboard, or write a static export."""
+    p = subparsers.add_parser("crypt", help="serve the local dashboard, or export it as a static site")
+    p.add_argument("--port", type=_port_arg, default=None, metavar="PORT", help="port to listen on, 0 picks an unused port (default 8765)")
+    p.add_argument("--workspace", metavar="PATH", help="show only graves recorded under this workspace")
+    p.add_argument("--export", metavar="DIR", help="write a read-only static site into DIR instead of starting a server")
+    p.add_argument("--no-redact", action="store_true", help="with --export, keep absolute workspace paths in the exported files")
+    p.add_argument("--manifests-dir", metavar="PATH", help="with --export, read manifest files from this directory instead of the store")
+    p.set_defaults(func=run_crypt)
+    return p
+
+
+def run_crypt(args: argparse.Namespace) -> int:
+    """Validate the option combination, then serve or export. No restore logic lives here."""
+    exporting = args.export is not None
+    if not exporting:
+        for flag, given in (("--no-redact", args.no_redact), ("--manifests-dir", args.manifests_dir is not None)):
+            if given:
+                _err(f"{flag} needs --export; no server was started")
+                return EXIT_USAGE
+    elif args.port is not None:
+        _err("--port does not apply to an export; no files were written")
+        return EXIT_USAGE
+
+    if not exporting:
+        from .crypt import server
+
+        try:
+            server.serve(args.port if args.port is not None else 8765, args.workspace)
+        except SystemExit as exc:
+            code = exc.code
+            return code if isinstance(code, int) else (EXIT_OK if code is None else EXIT_FAIL)
+        return EXIT_OK
+
+    from .crypt import export
+
+    summary = export.build(
+        Path(args.export),
+        workspace=args.workspace,
+        manifests_dir=Path(args.manifests_dir) if args.manifests_dir is not None else None,
+        redact_enabled=not args.no_redact,
+    )
+    if summary.ok:
+        print(
+            f"exported to {_safe(summary.dest)}: {summary.exported_count} exported, "
+            f"{summary.skipped_count} skipped, redaction {'on' if summary.redacted else 'off'}"
+        )
+    return summary.exit_code
+
+
+# ---------------------------------------------------------------------------
 # Parser and entry point
 # ---------------------------------------------------------------------------
 
@@ -513,6 +578,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--older-than", type=int, metavar="DAYS", help="delete manifests older than this many days")
     p.add_argument("--confirm", action="store_true", help="actually delete; without it prune only previews")
     p.set_defaults(func=cmd_prune)
+    add_crypt_subcommand(sub)
     return parser
 
 

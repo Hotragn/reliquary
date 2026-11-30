@@ -2587,3 +2587,20 @@ def test_pattern_find_delete_outside_a_git_repo(
     for rel, data in originals.items():
         assert (root / rel).read_bytes() == data, rel
     assert (tmp_path / "outside.txt").read_bytes() == b"outside the workspace\n"
+
+
+# ---------------------------------------------------------------------------
+# Pattern coverage guard
+# ---------------------------------------------------------------------------
+
+
+def test_every_pattern_id_has_a_pattern_test():
+    """A Pattern_Id cannot ship without a `test_pattern_<value>` test here."""
+    from reliquary import detect
+
+    missing = [
+        f"test_pattern_{pid.value}"
+        for pid in detect.PatternId
+        if not callable(globals().get(f"test_pattern_{pid.value}"))
+    ]
+    assert not missing, f"missing pattern tests: {missing}"

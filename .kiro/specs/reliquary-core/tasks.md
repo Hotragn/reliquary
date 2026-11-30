@@ -240,7 +240,7 @@ Conventions that apply to every task:
     - `test_pattern_find_delete`: `find <dir> -name '*.tmp' -delete` captures exactly the files `find` would match
     - _Requirements: 4.10, 7.8, 28.3_
 
-  - [~] 6.15 Write the pattern-coverage guard test
+  - [x] 6.15 Write the pattern-coverage guard test
     - `test_every_pattern_id_has_a_pattern_test`: iterate `detect.PatternId` and assert a test function named `test_pattern_<value>` exists in `tests/test_hook.py`, so a new Pattern_Id cannot ship without a test
     - _Requirements: 28.3_
 
@@ -546,6 +546,18 @@ Conventions that apply to every task:
     - In `tests/test_package.py`: an AST check that every `src/reliquary/*.py` import is standard library only, that `detect.py` imports nothing that touches the disk, and that nothing imports `cli`, `hook` or `crypt`
     - _Requirements: 28.1_
 
+- [ ] 13. Add the opt-in `replace_committed` restore option
+  - [-] 13.1 Specify and implement `replace_committed` with unit tests and one property test
+    - Motivation, from `eval/RESULTS.md`: in 5 of 5 real `git reset --hard` trials the hook captured all 3 modified tracked files (`PROTECTED`), but after the reset the files still exist with their committed HEAD bytes, so preview and restore refused every file as `target_exists` and the fresh agent stopped. The default no-overwrite rule stays unchanged
+    - Update `requirements.md` (new requirement, plus the affected restore, MCP and CLI criteria), `design.md` (interfaces, data model, error handling, one new correctness property) and this task list before changing code. No em dashes and no en dashes
+    - Add a new opt-in option `replace_committed` (default false) to `restore.py` (`preview` and `restore`), the MCP tools `restore` and `preview_restore`, and the CLI as `restore --replace-committed`
+    - With the option, an existing target is replaced only when it is a regular file (not a symlink, directory or special file) whose current bytes are byte-identical to the blob for that path in git HEAD of the recorded Workspace, checked read-only with git (for example `git rev-parse HEAD:<path>` and `git cat-file` through bounded subprocess calls with a timeout, no index or work tree writes). Any other existing file is still refused as before. If git cannot answer, the file is refused with a named reason
+    - The current bytes are still captured as a Displaced_Blob first, the restored bytes are SHA-256 verified, and the outcome is written to the Manifest. Record per entry that `replace_committed` was used and that the target matched HEAD. Use closed-set reasons from the existing enums, extending them only if needed
+    - `preview_restore` and `restore --preview` report per file whether the existing target matches HEAD. When it does, say in plain words that replacing it only discards content that is already in the last commit. Never print file contents, only paths, sizes and hashes
+    - Update the MCP tool descriptions and input schemas for `restore` and `preview_restore` so an agent understands the option, when to use it, and that it still refuses anything not identical to HEAD
+    - Unit tests in `tests/test_restore.py`, `tests/test_mcp_server.py` and `tests/test_cli.py`, plus one property test in `tests/test_restore.py` (existing targets: replaced only when identical to HEAD, otherwise refused, and the displaced bytes are always captured and recoverable). Use temp git repos with isolated git config. Run the three test files
+    - _Requirements: new requirement added by this task, 15.4, 16.1, 16.2, 17.1, 17.2, 17.3, 19.1, 19.10, 21.3, 22.4, 22.5, 26.1_
+
 - [~] 12. Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
@@ -619,7 +631,8 @@ Conventions that apply to every task:
     { "id": 52, "tasks": ["10.14"] },
     { "id": 53, "tasks": ["10.15"] },
     { "id": 54, "tasks": ["10.16"] },
-    { "id": 55, "tasks": ["12"] }
+    { "id": 55, "tasks": ["12"] },
+    { "id": 56, "tasks": ["13.1"] }
   ]
 }
 ```

@@ -359,8 +359,8 @@ Key decisions carried from the design:
     - **Property 51: Disabling redaction leaves every field unchanged and always warns**
     - **Validates: Requirements 19.6**
 
-- [ ] 8. Wire the `crypt` subcommand into the CLI
-  - [ ] 8.1 Add the `crypt` subcommand to `src/reliquary/cli.py`
+- [x] 8. Wire the `crypt` subcommand into the CLI
+  - [x] 8.1 Add the `crypt` subcommand to `src/reliquary/cli.py`
     - `add_crypt_subcommand(subparsers)` with `--port`, `--workspace`, `--export DIR`, `--no-redact`, `--manifests-dir PATH`; help text for each option free of em and en dashes
     - `run_crypt(args)`: validate option combinations first (`--no-redact` or `--manifests-dir` without `--export` is an error naming the option, exit non-zero, start no server; `--port` with `--export` is an error stating that `--port` does not apply to an export, write no files); then call `server.serve` or `export.build` and print the one-line export summary
     - Import `crypt.server` and `crypt.export` lazily inside `run_crypt`; contain no restore logic
@@ -371,7 +371,7 @@ Key decisions carried from the design:
     - Put in `tests/test_cli_crypt.py`; patch `server.serve` and `export.build` to assert they are never called on rejected input
     - **Validates: Requirements 20.2, 20.3**
 
-- [ ] 9. Checkpoint - Ensure all tests pass
+- [-] 9. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 10. Boundary and integration checks

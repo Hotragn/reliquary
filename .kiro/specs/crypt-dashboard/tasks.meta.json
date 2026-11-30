@@ -128,6 +128,32 @@
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796081127514
       }
+    ],
+    "8.1 Add the `crypt` subcommand to `src/reliquary/cli.py`": [
+      {
+        "executionId": "54f89f7c-4904-4dea-9b5f-fcd0480d047b",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796082246143
+      },
+      {
+        "executionId": "54f89f7c-4904-4dea-9b5f-fcd0480d047b",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796082335391
+      }
+    ],
+    "8. Wire the `crypt` subcommand into the CLI": [
+      {
+        "executionId": "54f89f7c-4904-4dea-9b5f-fcd0480d047b",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796082335400
+      }
+    ],
+    "9. Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "54f89f7c-4904-4dea-9b5f-fcd0480d047b",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796082338748
+      }
     ]
   }
 }
