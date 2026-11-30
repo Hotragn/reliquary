@@ -1,0 +1,350 @@
+# Requirements Document
+
+## Introduction
+
+The crypt is a local web dashboard over the Manifests and the Restore_Engine defined in the reliquary-core spec (`.kiro/specs/reliquary-core/`). Each destructive shell command that the Hook recorded appears as a Grave. A reviewer opening the crypt can see, without reading any file contents, which command ran, which Pattern_Ids matched, how many files were found, captured and skipped (with reasons), the Status of the Grave, which files can be recovered, and what a Raise (a restore without overwrite) would do. After a Raise, the crypt shows per-file results with SHA-256 verified badges.
+
+The crypt has two modes that share one user interface:
+
+- **Live mode**: `reliquary crypt` serves the dashboard from a standard library HTTP server bound to 127.0.0.1. Browsing is read-only. Raise is available and calls the same `restore.py` functions that the MCP_Server and the CLI call.
+- **Export mode**: `reliquary crypt --export DIR` writes a read-only static site to a folder so the same interface can be hosted without a backend. Raise is disabled in the export, with a note. Absolute workspace paths are redacted by default.
+
+This spec covers the `crypt` package (`src/reliquary/crypt/server.py`, `src/reliquary/crypt/static/`), the export builder, and the `crypt` subcommand of `cli.py`. Restore logic is not part of this spec and remains only in `restore.py`. Overwrite stays a CLI and MCP_Server flag and is not offered in the crypt.
+
+Constraints inherited from the workspace rules: Python 3.11+ standard library only, no CDN, no build step, no file contents displayed anywhere, no deletion of Store blobs or Manifests, truthful Status, and no em dashes or en dashes in any prose, including UI text. The crypt was tested on kiro-cli 3.8.0 (V3) on Linux only. Tests for this spec use synthetic data, set `RELIQUARY_HOME` to a temporary path, run offline, and live in `tests/test_crypt_server.py` and sibling modules that mirror the source modules.
+
+## Glossary
+
+- **Crypt**: The local web dashboard described by this spec, in Live mode or Export mode.
+- **Crypt_Server**: The standard library `http.server` based process in `src/reliquary/crypt/server.py` that serves the Crypt_UI and the Crypt_API in Live mode.
+- **Crypt_UI**: The static HTML, CSS and JavaScript in `src/reliquary/crypt/static/` that renders Graves. The same Crypt_UI is used in Live mode and Export mode.
+- **Crypt_API**: The JSON endpoints that the Crypt_Server exposes to the Crypt_UI in Live mode.
+- **Export_Builder**: The code that writes the Export_Site for `reliquary crypt --export DIR`.
+- **Export_Site**: The folder of static files written by the Export_Builder, containing the Crypt_UI assets and the exported Grave data as JSON.
+- **Export_Dir**: The directory given as the argument of `--export`.
+- **Export_Marker**: A small file written by the Export_Builder into the Export_Dir that identifies the directory as an Export_Site.
+- **Live_Mode**: The mode in which the Crypt_Server is running and the Crypt_API is available.
+- **Export_Mode**: The mode in which the Crypt_UI reads exported JSON from the Export_Site and no Crypt_API exists.
+- **Grave**: The Crypt_UI representation of one Manifest, that is, one destructive command Event.
+- **Manifest**: The per-Event JSON record defined by `manifest.py` in reliquary-core.
+- **Event_Id**: The unique identifier of an Event and its Manifest.
+- **Status**: One of `PROTECTED`, `PARTIAL`, `NOT_PROTECTED`, `NOTHING_AT_RISK`, as defined in reliquary-core.
+- **Status_Reason**: A coded explanation attached to a Manifest Status.
+- **Reason_Code**: A member of the closed set that explains why a file was skipped, as defined in reliquary-core.
+- **Outcome** and **Outcome_Reason**: The closed-set restore result values defined in reliquary-core.
+- **Restore_Engine**: The functions `preview` and `restore` in `restore.py`.
+- **Raise**: The Crypt_UI action that restores selected Captured_Files of a Grave to their original locations without overwriting, by calling `restore.restore` with the Overwrite_Flag false.
+- **Raise_Preview**: The Crypt_UI view built from `restore.preview` with the Overwrite_Flag false, shown before a Raise is confirmed.
+- **Recoverability**: The per-file state shown in the Crypt_UI, derived from a Restore_Engine preview Outcome and Outcome_Reason in Live mode, and from Manifest data and Blob presence at export time in Export mode.
+- **Verified_Badge**: The Crypt_UI element that shows the `verified` value of a Restore_Entry as verified, not verified, or not yet restored.
+- **Session_Token**: A random secret generated once per Crypt_Server run and embedded in the page that the Crypt_Server serves. The Session_Token authorizes Raise requests.
+- **Allowed_Host**: A `Host` header value equal to `127.0.0.1:<port>` or `localhost:<port>`, where `<port>` is the port the Crypt_Server is listening on.
+- **Allowed_Origin**: An `Origin` header value equal to `http://127.0.0.1:<port>` or `http://localhost:<port>`.
+- **Workspace_Prefix**: The absolute Workspace path recorded in a Manifest.
+- **Workspace_Placeholder**: The literal text `<workspace>/` that replaces a Workspace_Prefix during Redaction.
+- **Redaction**: The replacement of every Workspace_Prefix with the Workspace_Placeholder in exported data and in the text the Crypt_UI renders from that data.
+- **Store**: The directory at `RELIQUARY_HOME` or `~/.reliquary/` that holds Blobs and Manifests.
+- **Blob**: A content-addressed file in the Store holding captured file bytes.
+- **Theme**: The visual design of the Crypt_UI: gothic crypt, candlelight, engraved stone.
+
+## Requirements
+
+### Requirement 1: Local-only server launch
+
+**User Story:** As a developer, I want `reliquary crypt` to start a local dashboard that only my machine can reach, so that I can review destructive commands without exposing my Store to the network.
+
+#### Acceptance Criteria
+
+1. WHEN the user runs `reliquary crypt` without `--export`, THE Crypt_Server SHALL start an HTTP server implemented with the Python standard library `http.server` module.
+2. THE Crypt_Server SHALL bind its listening socket to the address 127.0.0.1 only.
+3. WHEN the Crypt_Server has started listening, THE Crypt_Server SHALL print the URL `http://127.0.0.1:<port>/` to stdout.
+4. WHERE the user supplies a `--port` option with an integer from 0 to 65535, THE Crypt_Server SHALL listen on that port, and the value 0 SHALL select an unused port.
+5. WHERE the user does not supply `--port`, THE Crypt_Server SHALL listen on port 8765.
+6. IF the selected port cannot be bound, THEN THE Crypt_Server SHALL print an error message naming the port and the error class to stderr and exit with a non-zero code.
+7. WHEN the Crypt_Server receives an interrupt signal, THE Crypt_Server SHALL close its listening socket and exit with code 0.
+8. THE Crypt_Server SHALL import only Python standard library modules.
+
+### Requirement 2: Host validation and response hardening
+
+**User Story:** As a developer, I want every request checked against the expected host, so that a web page on another site cannot read my Graves through my browser.
+
+#### Acceptance Criteria
+
+1. WHEN the Crypt_Server receives any request whose `Host` header is not an Allowed_Host, THE Crypt_Server SHALL respond with status 403 and perform no Store read and no Restore_Engine call.
+2. THE Crypt_Server SHALL accept only the HTTP methods GET and POST on its routes.
+3. WHEN the Crypt_Server receives a request with any other HTTP method, THE Crypt_Server SHALL respond with status 405.
+4. THE Crypt_Server SHALL respond to every Crypt_API request with the header `Cache-Control: no-store`.
+5. THE Crypt_Server SHALL respond to every request with the header `X-Content-Type-Options: nosniff` and with a `Content-Security-Policy` header that permits scripts, styles, images and fonts only from the same origin and permits no framing.
+6. THE Crypt_Server SHALL send no `Access-Control-Allow-Origin` header on any response.
+
+### Requirement 3: Offline static assets
+
+**User Story:** As a developer, I want the dashboard to load nothing from the internet, so that it works offline and leaks nothing about my work.
+
+#### Acceptance Criteria
+
+1. THE Crypt_Server SHALL serve the Crypt_UI as static files from `src/reliquary/crypt/static/`.
+2. THE Crypt_UI SHALL consist of HTML, CSS and JavaScript files that require no build step.
+3. THE Crypt_UI SHALL reference no resource by an absolute `http://` or `https://` URL, including scripts, stylesheets, fonts, images and analytics.
+4. THE Crypt_UI SHALL use only system font stacks and assets bundled in the `static/` directory.
+5. WHEN the Crypt_Server receives a GET request for a path under the static route, THE Crypt_Server SHALL resolve the path inside `static/` only and respond with status 404 for any path that resolves outside `static/` or contains a `..` component.
+6. THE Crypt_Server SHALL set the `Content-Type` of each static file response from the file extension, for the extensions `.html`, `.css`, `.js`, `.json`, `.svg` and `.png`.
+7. THE Crypt_Server SHALL make no outbound network request.
+
+### Requirement 4: Grave list
+
+**User Story:** As a developer, I want a list of graves showing each destructive command at a glance, so that I can find the one I care about quickly.
+
+#### Acceptance Criteria
+
+1. WHEN the Crypt_UI requests the Grave list in Live mode, THE Crypt_API SHALL return the Manifests read through `manifest.read_all`, ordered newest first by `created_at`.
+2. THE Crypt_UI SHALL show, for each Grave in the list, the recorded command text, the matched Pattern_Ids, the creation time in UTC, the Status, the count of Candidates, the count of Captured_Files, and the count of Skipped_Files.
+3. WHERE the user selects a Status filter, THE Crypt_UI SHALL show only Graves whose Status equals the selected value.
+4. WHERE the user supplies a `--workspace` option to `reliquary crypt`, THE Crypt_API SHALL return only Manifests whose recorded Workspace equals that path.
+5. WHERE the user does not supply `--workspace`, THE Crypt_API SHALL return Manifests for every Workspace in the Store.
+6. THE Crypt_API SHALL accept a `limit` query parameter with a default of 50 and a maximum of 500, and SHALL return the total number of Manifests matching the request alongside the returned Graves.
+7. WHEN the returned Graves are fewer than the total matching, THE Crypt_UI SHALL show text stating the number shown and the total.
+8. IF a Manifest file cannot be parsed, THEN THE Crypt_API SHALL include an entry naming the file path and the reason, and THE Crypt_UI SHALL show that entry in the list as an unreadable record while the remaining Graves are shown.
+9. WHEN the Store contains no readable Manifest matching the request, THE Crypt_UI SHALL show an empty-state message stating that no destructive commands have been recorded.
+
+### Requirement 5: Truthful status presentation
+
+**User Story:** As a developer, I want the status of every grave to be truthful and impossible to misread, so that a failed capture never looks like a safety net.
+
+#### Acceptance Criteria
+
+1. THE Crypt_UI SHALL display the Status of every Grave as a text label equal to the Status value, in the list and in the detail view.
+2. THE Crypt_UI SHALL convey each Status by the text label and by a distinct icon or shape, in addition to color, so that the Status is identifiable without color perception.
+3. WHILE a Grave has the Status `NOT_PROTECTED`, THE Crypt_UI SHALL render that Grave with a visual treatment that differs from every other Status in color, icon, border style and label, and SHALL show the text "NOT PROTECTED" together with each Status_Reason.
+4. WHILE a Grave has the Status `NOT_PROTECTED`, THE Crypt_UI SHALL show a notice in the detail view stating that no files from this command can be relied on to be recoverable from the Store.
+5. WHILE a Grave has the Status `PARTIAL`, THE Crypt_UI SHALL show the count of Captured_Files, the count of Skipped_Files, and each Status_Reason.
+6. WHILE a Grave has the Status `NOTHING_AT_RISK`, THE Crypt_UI SHALL show the text "no files were at risk, nothing was captured" and a restorable file count of 0.
+7. THE Crypt_UI SHALL describe a Grave as protected or as a safety net only WHILE the Grave has the Status `PROTECTED`.
+8. THE Crypt_UI SHALL render Status, Status_Reason, and Reason_Code values exactly as recorded in the Manifest, without mapping a failure to a more favorable Status.
+
+### Requirement 6: Grave detail view
+
+**User Story:** As a developer, I want a detail view for each grave, so that I can see exactly what was found, captured and skipped and why.
+
+#### Acceptance Criteria
+
+1. WHEN the user opens a Grave, THE Crypt_UI SHALL show the command, the Pattern_Ids, the Event_Id, the creation time, the Workspace, the git root, the effective working directory, the Status, the Status_Reasons and the warnings recorded in the Manifest.
+2. THE Crypt_UI SHALL list every Captured_File of the Grave with its path relative to the Workspace, its size in bytes, and its SHA-256 digest.
+3. THE Crypt_UI SHALL list every Skipped_File of the Grave with its path and its Reason_Code, together with a plain-language label for the Reason_Code.
+4. THE Crypt_UI SHALL show the Candidate count, the Captured_File count and the Skipped_File count of the Grave, and the sum of the Captured_File count and the Skipped_File count SHALL equal the Candidate count shown.
+5. THE Crypt_UI SHALL list every Restore_Record of the Grave, newest first, with its creation time, its Overwrite_Flag value, and every Restore_Entry with its path, Outcome, Outcome_Reason and Verified_Badge.
+6. WHEN the Grave has no Restore_Record, THE Crypt_UI SHALL show text stating that no restore has been recorded for this Grave.
+7. WHEN the Crypt_UI requests a Grave by Event_Id in Live mode, THE Crypt_API SHALL return the Manifest read through `manifest.read`.
+8. IF the Crypt_API receives an Event_Id that does not match the Event_Id format or matches no Manifest, THEN THE Crypt_API SHALL respond with status 404 and a JSON error naming the Event_Id.
+
+### Requirement 7: Per-file recoverability
+
+**User Story:** As a developer, I want to see per file whether it can be recovered right now, so that I know what a Raise will actually do before I run it.
+
+#### Acceptance Criteria
+
+1. WHEN the Crypt_UI opens a Grave in Live mode, THE Crypt_API SHALL compute the Recoverability of each Captured_File and Skipped_File by calling `restore.preview` with the Overwrite_Flag false.
+2. WHEN the predicted Outcome of a file is `restored_verified`, THE Crypt_UI SHALL label the file "Can be raised".
+3. WHEN the predicted Outcome of a file is `refused_exists`, THE Crypt_UI SHALL label the file "Refused: a file already exists at the target" and SHALL show the Outcome_Reason.
+4. WHEN the predicted Outcome_Reason of a file is `blob_missing`, THE Crypt_UI SHALL label the file "Cannot be raised: stored copy is missing".
+5. WHEN the predicted Outcome_Reason of a file is `outside_workspace`, THE Crypt_UI SHALL label the file "Refused: target is outside the recorded workspace".
+6. WHEN the predicted Outcome_Reason of a file is `not_captured`, THE Crypt_UI SHALL label the file "Not captured" and SHALL show the original Reason_Code.
+7. THE Crypt_UI SHALL show the Recoverability of a file as a text label, and SHALL use color only as an additional cue.
+8. THE Crypt_UI SHALL show the count of files labeled "Can be raised" in the Grave detail view.
+
+### Requirement 8: No file contents displayed
+
+**User Story:** As a developer, I want the dashboard never to show my file contents, so that screenshots and shared demos cannot leak what I was working on.
+
+#### Acceptance Criteria
+
+1. THE Crypt_API SHALL expose no route that returns the bytes of a Blob or of a workspace file.
+2. THE Crypt_UI SHALL display file paths, sizes, SHA-256 digests, counts, Status values, Reason_Codes and Outcome values, and SHALL display no file content.
+3. THE Crypt_Server SHALL include no file content in any error response, log line, or exception message.
+4. THE Export_Builder SHALL copy no Blob and no workspace file into the Export_Site.
+
+### Requirement 9: Raise preview
+
+**User Story:** As a developer, I want a Raise preview that says what will and will not happen, so that I can confirm a restore with full knowledge.
+
+#### Acceptance Criteria
+
+1. WHEN the user activates the Raise control on a Grave, THE Crypt_UI SHALL request a Raise_Preview from the Crypt_API before any restore is performed.
+2. WHEN the Crypt_API receives a Raise_Preview request, THE Crypt_API SHALL call `restore.preview` with the requested paths and the Overwrite_Flag false, and SHALL return the resulting entries.
+3. THE Crypt_UI SHALL show in the Raise_Preview the text "Existing files will not be overwritten".
+4. THE Crypt_UI SHALL show in the Raise_Preview, for each selected file, the path, the predicted Outcome and the Outcome_Reason, and the counts of files that would be restored and files that would be refused.
+5. THE Crypt_UI SHALL allow the user to select which Captured_Files to include in the Raise, with every file whose predicted Outcome is `restored_verified` selected by default.
+6. THE Crypt_UI SHALL require a separate confirm action after the Raise_Preview is shown before the Crypt_UI sends a Raise request.
+7. WHILE a Grave has zero Captured_Files, THE Crypt_UI SHALL show the Raise control as disabled and SHALL show text stating that no captured files exist for this Grave.
+8. WHILE no selected file has a predicted Outcome of `restored_verified`, THE Crypt_UI SHALL show the confirm action as disabled and SHALL show text stating that nothing would be restored.
+9. THE Crypt_UI SHALL offer no overwrite option, toggle or parameter on the Raise_Preview or the Raise.
+
+### Requirement 10: Raise through the shared restore code
+
+**User Story:** As a developer, I want Raise to restore files only through the shared restore code and never overwrite, so that the dashboard can never cause a second data loss.
+
+#### Acceptance Criteria
+
+1. WHEN the Crypt_API receives an authorized Raise request, THE Crypt_API SHALL call `restore.restore` with the Event_Id, the requested paths, and the Overwrite_Flag false.
+2. THE Crypt_API SHALL pass the Overwrite_Flag false to the Restore_Engine for every Raise request, regardless of any `overwrite` field in the request body.
+3. IF a Raise request body contains an `overwrite` field with any value other than the JSON value false, THEN THE Crypt_API SHALL respond with status 400 and perform no Restore_Engine call.
+4. THE `crypt` package SHALL contain no code that reads a Blob, writes a file into a Workspace, computes a restore target path, or computes a SHA-256 for restore verification.
+5. WHEN a Raise completes, THE Crypt_API SHALL return the Restore_Engine result unchanged in Outcome, Outcome_Reason, `verified`, `summary`, `all_selected_verified` and `recorded`.
+6. THE Crypt_API SHALL expose no route that deletes, prunes or modifies a Blob or a Manifest, and the only Store write caused by the Crypt_Server SHALL be the Restore_Record appended by `restore.restore`.
+7. WHILE a Raise request is in flight, THE Crypt_UI SHALL disable the confirm action so that the same Raise is not submitted twice.
+
+### Requirement 11: Per-file restore results and verification badges
+
+**User Story:** As a developer, I want per-file restore results with clear verification badges, so that I can trust what was restored and see what was not.
+
+#### Acceptance Criteria
+
+1. WHEN a Raise completes, THE Crypt_UI SHALL show for each Restore_Entry the path, the Outcome, the Outcome_Reason when present, and a Verified_Badge.
+2. WHEN a Restore_Entry has `verified` equal to true, THE Crypt_UI SHALL show a Verified_Badge with the text "SHA-256 verified".
+3. WHEN a Restore_Entry has `verified` equal to false, THE Crypt_UI SHALL show a Verified_Badge with the text "NOT verified" and a visual treatment distinct from the verified badge in color, icon and label.
+4. WHEN a Restore_Entry has `verified` equal to null, THE Crypt_UI SHALL show a Verified_Badge with the text "not restored".
+5. THE Crypt_UI SHALL show next to the Verified_Badge the statement "SHA-256 verifies file bytes only".
+6. THE Crypt_UI SHALL make no statement that permissions, ownership or timestamps were restored or verified.
+7. WHEN a Raise result has `recorded` equal to false, THE Crypt_UI SHALL show a warning that the restore may not be recorded in the Manifest.
+8. WHEN a Raise result contains an entry with Outcome `restored_hash_mismatch`, THE Crypt_UI SHALL show a warning that the restored bytes did not match the captured digest.
+9. WHEN a Raise completes, THE Crypt_UI SHALL announce the result summary to assistive technology through an ARIA live region, and SHALL reload the Grave from the Crypt_API so that the Restore_Records shown match the Manifest.
+10. WHEN a Raise result has an empty entry list and the note `nothing_to_restore`, THE Crypt_UI SHALL show the text "no files were at risk, nothing to restore".
+
+### Requirement 12: Raise request authentication
+
+**User Story:** As a developer, I want Raise requests protected by a per-run secret and origin checks, so that a malicious web page cannot trigger a restore on my machine.
+
+#### Acceptance Criteria
+
+1. WHEN the Crypt_Server starts, THE Crypt_Server SHALL generate a Session_Token of at least 32 bytes from a cryptographically secure random source.
+2. THE Crypt_Server SHALL embed the Session_Token in the HTML page it serves at the root route in Live mode.
+3. THE Crypt_Server SHALL include the Session_Token in no URL, no log line, no response header and no response other than the root page.
+4. THE Crypt_UI SHALL send the Session_Token in a request header on every Raise request.
+5. WHEN the Crypt_Server receives a POST request, THE Crypt_Server SHALL compare the supplied Session_Token to the run's Session_Token with a constant-time comparison.
+6. IF a POST request has a missing or incorrect Session_Token, THEN THE Crypt_Server SHALL respond with status 403 and perform no Restore_Engine call.
+7. IF a POST request has a missing `Origin` header or an `Origin` header that is not an Allowed_Origin, THEN THE Crypt_Server SHALL respond with status 403 and perform no Restore_Engine call.
+8. IF a POST request has a `Content-Type` other than `application/json`, THEN THE Crypt_Server SHALL respond with status 415 and perform no Restore_Engine call.
+9. IF a POST request body is larger than 1 MiB, THEN THE Crypt_Server SHALL respond with status 413 and perform no Restore_Engine call.
+10. IF a POST request body is not valid JSON or lacks a required field, THEN THE Crypt_Server SHALL respond with status 400 and a JSON error naming the field or the parse failure, and perform no Restore_Engine call.
+11. THE Crypt_Server SHALL serve every route that returns Manifest data as read-only GET, and SHALL accept POST only on the Raise_Preview route and the Raise route.
+12. THE Crypt_Server SHALL require the Session_Token and the Origin check on the Raise_Preview route in addition to the Raise route.
+
+### Requirement 13: Safe failure handling
+
+**User Story:** As a developer, I want the dashboard to fail safely and clearly, so that a bad request or a bad Manifest never crashes it or leaks data.
+
+#### Acceptance Criteria
+
+1. IF an unhandled exception occurs while handling a request, THEN THE Crypt_Server SHALL respond with status 500 and a JSON error containing the exception class name and no exception message, and SHALL continue serving subsequent requests.
+2. IF the Store directory does not exist, THEN THE Crypt_API SHALL return an empty Grave list and THE Crypt_Server SHALL NOT create the Store directory.
+3. IF the Restore_Engine returns an error for an unknown Event_Id, THEN THE Crypt_API SHALL respond with status 404 and a JSON error naming the Event_Id.
+4. IF a requested path in a Raise_Preview or Raise request is not a string, THEN THE Crypt_API SHALL respond with status 400 and perform no Restore_Engine call.
+5. THE Crypt_Server SHALL write its access log lines to stderr and SHALL omit request bodies and the Session_Token from every log line.
+6. WHILE the Crypt_Server is running, THE Crypt_Server SHALL handle each request without holding a lock on any Manifest file between requests.
+
+### Requirement 14: Accessibility
+
+**User Story:** As a user with accessibility needs, I want the dashboard to be readable and fully usable by keyboard and assistive technology, so that the theme never gets in the way.
+
+#### Acceptance Criteria
+
+1. THE Crypt_UI SHALL use text and background color pairs with a contrast ratio of at least 4.5 to 1 for body text and at least 3 to 1 for large text, icons and interface component boundaries, in every Status treatment.
+2. THE Crypt_UI SHALL make every interactive control reachable and operable by keyboard alone, including the Status filter, the Grave list, the Grave detail, the Raise control, the file selection, the confirm action and the dialog close action.
+3. THE Crypt_UI SHALL show a visible focus indicator with a contrast ratio of at least 3 to 1 against the adjacent background on every focusable element.
+4. WHEN the Raise_Preview opens, THE Crypt_UI SHALL move keyboard focus into the Raise_Preview, keep focus inside it while it is open, and return focus to the Raise control when it closes.
+5. THE Crypt_UI SHALL use semantic HTML landmarks and headings, and SHALL give every control and every Verified_Badge an accessible name.
+6. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE Crypt_UI SHALL disable every animation and transition, including candle flicker, fog drift and reveal effects.
+7. THE Crypt_UI SHALL place every decorative animation and decorative background image behind a `prefers-reduced-motion: no-preference` guard or mark the element decorative to assistive technology.
+8. THE Crypt_UI SHALL remain usable, without horizontal scrolling of the main content, at a viewport width of 320 CSS pixels and at a text zoom of 200 percent.
+9. THE Crypt_UI SHALL keep every text label in the Crypt_UI legible over its background, with no text placed directly over a decorative image or animation.
+
+### Requirement 15: Haunted theme with meaning
+
+**User Story:** As a contest judge, I want a memorable haunted look where the crypt metaphor carries meaning, so that the dashboard is both striking and understandable at first sight.
+
+#### Acceptance Criteria
+
+1. THE Crypt_UI SHALL apply the Theme through a dark engraved-stone palette, candlelight accent colors, a gothic serif display style for headings, and a stone-slab or tombstone shape for each Grave.
+2. THE Crypt_UI SHALL pair each metaphor term with a plain-language term at its first use on each view, including "Grave" with "destructive command", "Raise" with "restore files", and "Crypt" with "recorded commands".
+3. THE Crypt_UI SHALL map the Theme to meaning, with the candle state or glow representing the Status (lit and steady for `PROTECTED`, guttering for `PARTIAL`, extinguished for `NOT_PROTECTED`, and unlit with no marker for `NOTHING_AT_RISK`), and each mapping SHALL also be stated as text.
+4. THE Crypt_UI SHALL load its display and body fonts from system font stacks.
+5. THE Crypt_UI SHALL keep the same information and the same controls available with the Theme's decorative effects removed.
+6. THE Crypt_UI SHALL keep every decorative asset in the `static/` directory under a total size of 1 MiB.
+
+### Requirement 16: Honest claims in the UI
+
+**User Story:** As a developer, I want the dashboard to state only what is true and tested, so that I am not misled about what the product protects.
+
+#### Acceptance Criteria
+
+1. THE Crypt_UI SHALL show on every view the statement "Tested on kiro-cli 3.8.0 (V3) on Linux only".
+2. THE Crypt_UI SHALL state in the Grave detail view that files ignored by git are skipped by default and are listed as skipped.
+3. THE Crypt_UI SHALL contain no claim that a Pattern_Id is protected unless the Pattern_Id has passing tests in the reliquary-core test suite.
+4. THE Crypt_UI SHALL cite no problem claim other than those sourced in `docs/BRIEF.md`.
+5. THE Crypt_UI SHALL contain no em dash character and no en dash character in any text, including HTML text, JavaScript string literals, CSS generated content, and server messages.
+6. THE Crypt_UI SHALL contain no reference to Wet Ink, team policy, central audit or other agents.
+
+### Requirement 17: Static export build
+
+**User Story:** As a judge or reviewer without access to the developer's machine, I want a read-only static export of the dashboard, so that I can open a hosted demo without a backend.
+
+#### Acceptance Criteria
+
+1. WHEN the user runs `reliquary crypt --export DIR`, THE Export_Builder SHALL write an Export_Site into DIR and exit with code 0, and THE Crypt_Server SHALL NOT start.
+2. THE Export_Builder SHALL write the Crypt_UI files, a JSON data file containing the list of Graves, one JSON file per Grave, and the Export_Marker.
+3. THE Export_Site SHALL be renderable by any static file host, and by opening `index.html` through a static host, with no backend and no network access beyond the host.
+4. THE Export_Builder SHALL read Manifests through `manifest.py` and SHALL write exported Manifest data in the same field structure as the Manifest JSON, with the Redaction rules of Requirement 19 applied.
+5. THE Export_Builder SHALL record in the exported data, for each Captured_File, whether its Blob was present in the Store at export time.
+6. THE Export_Builder SHALL record in the exported data the export time in UTC and whether Redaction was applied.
+7. WHERE the user supplies `--manifests-dir PATH`, THE Export_Builder SHALL read Manifests from the Manifest JSON files in PATH instead of from the Store.
+8. WHERE the user supplies `--workspace PATH`, THE Export_Builder SHALL export only Manifests whose recorded Workspace equals PATH.
+9. IF DIR exists, is not empty, and does not contain the Export_Marker, THEN THE Export_Builder SHALL write nothing, print an error naming DIR to stderr, and exit with a non-zero code.
+10. WHEN DIR contains the Export_Marker, THE Export_Builder SHALL replace only the files that the Export_Builder previously wrote, and SHALL remove only Export_Site files that no longer correspond to an exported Grave.
+11. IF a Manifest file cannot be parsed during export, THEN THE Export_Builder SHALL skip that file, print its path and reason to stderr, and continue exporting the remaining Manifests.
+12. THE Export_Builder SHALL delete, move or modify nothing in the Store.
+13. IF DIR is inside the Store directory, THEN THE Export_Builder SHALL write nothing, print an error to stderr, and exit with a non-zero code.
+14. WHEN the export completes, THE Export_Builder SHALL print the Export_Dir path, the number of Graves exported, the number of Manifests skipped, and whether Redaction was applied.
+
+### Requirement 18: Read-only export presentation
+
+**User Story:** As a judge viewing the hosted export, I want it clearly read-only with Raise disabled, so that I am never misled into thinking the demo can restore files.
+
+#### Acceptance Criteria
+
+1. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL read the Grave list and each Grave from the exported JSON files and SHALL send no POST request.
+2. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show the Raise control as disabled, using the `disabled` or `aria-disabled` attribute, and SHALL show next to it the note "Raise is disabled in this read-only export. Use the reliquary CLI or MCP server on the machine that holds the Store."
+3. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show a persistent banner stating that the view is a read-only export, the export time, and whether Redaction was applied.
+4. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show for each Captured_File the Recoverability as "Stored copy present at export time" or "Stored copy missing at export time", and SHALL state that the target location was not checked.
+5. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show the Restore_Records recorded in the exported Manifests with their Verified_Badges.
+6. THE Export_Site SHALL contain no Session_Token.
+7. THE Crypt_UI SHALL select Live mode or Export mode from a configuration value embedded in the served or exported page, so that the same HTML, CSS and JavaScript files render both modes.
+8. IF an exported JSON file is missing or cannot be parsed, THEN THE Crypt_UI SHALL show an error message naming the file and continue to show the Graves that loaded.
+
+### Requirement 19: Workspace path redaction
+
+**User Story:** As a developer sharing a demo, I want absolute workspace paths removed from the export by default, so that I do not publish my machine's directory layout.
+
+#### Acceptance Criteria
+
+1. WHERE the user does not supply `--no-redact`, THE Export_Builder SHALL apply Redaction to the exported data.
+2. WHEN Redaction is applied, THE Export_Builder SHALL replace every occurrence of the Manifest's Workspace_Prefix with the Workspace_Placeholder in the fields `workspace`, `git_root`, `base_cwd`, `effective_cwd`, `raw_tool_input_cwd`, `raw_top_level_cwd`, the `detail` and `message` of every Status_Reason, every warning, and every path string in Captured_Files, Skipped_Files and Restore_Entries.
+3. WHEN Redaction is applied, THE Export_Builder SHALL leave the `command` field exactly as recorded in the Manifest.
+4. WHEN Redaction is applied and the `command` field of any exported Manifest contains the Workspace_Prefix of that Manifest, THE Export_Builder SHALL print a note to stderr stating that commands are exported as recorded and may contain absolute paths.
+5. WHEN Redaction is applied, THE Export_Builder SHALL leave no occurrence of any exported Manifest's Workspace_Prefix in the exported JSON files outside the `command` field.
+6. WHERE the user supplies `--no-redact`, THE Export_Builder SHALL export the Manifest data without replacing any path, and SHALL print a warning to stderr stating that the export contains absolute workspace paths.
+7. THE Crypt_UI SHALL render the exported values as given and SHALL display the Workspace_Placeholder where Redaction was applied.
+8. WHEN two Manifests have different Workspace_Prefix values, THE Export_Builder SHALL apply the Workspace_Prefix of each Manifest to that Manifest only.
+9. THE Export_Builder SHALL apply Redaction only to Workspace_Prefix matches that end at a path separator boundary, so that a sibling path that shares the same leading characters is not altered.
+
+### Requirement 20: CLI crypt subcommand
+
+**User Story:** As a developer, I want `crypt` to be a normal subcommand of the CLI, so that I can start or export the dashboard the same way I run every other Reliquary command.
+
+#### Acceptance Criteria
+
+1. THE CLI SHALL provide a `crypt` subcommand that accepts the options `--port`, `--workspace`, `--export DIR`, `--no-redact`, and `--manifests-dir PATH`.
+2. IF the user supplies `--no-redact` or `--manifests-dir` without `--export`, THEN THE CLI SHALL print an error naming the option to stderr, exit with a non-zero code, and start no server.
+3. IF the user supplies `--port` together with `--export`, THEN THE CLI SHALL print an error stating that `--port` does not apply to an export, exit with a non-zero code, and write no files.
+4. THE `crypt` subcommand SHALL call `server.py` and the Export_Builder only, and SHALL contain no restore logic.
+5. THE `crypt` package SHALL depend only on `restore.py`, `manifest.py` and `store.py`, and no module outside the CLI SHALL import `crypt`.
+6. THE `reliquary crypt --help` output SHALL describe each option in text that contains no em dash and no en dash.

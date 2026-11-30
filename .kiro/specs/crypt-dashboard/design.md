@@ -1,0 +1,748 @@
+# Design Document
+
+## Overview
+
+The crypt is a local web dashboard over the Manifests and the Restore_Engine defined in `reliquary-core`. It never contains restore logic of its own: every byte it writes to a workspace goes through `restore.py`, and every byte it reads from the Store goes through `manifest.py` and `store.py`. The crypt has one shared rendering surface (a small set of static HTML/CSS/JS files and a handful of pure Python view-model functions) that is fed from two different sources: a live `http.server` process in Live_Mode, or pre-written JSON files in Export_Mode.
+
+Three properties drive every design decision below:
+
+1. **One restore implementation, thinly wrapped.** The crypt package calls `restore.preview` and `restore.restore` and nothing else touches a workspace file, a Blob, or a SHA-256 digest for restore purposes. This is a hard constraint from `structure.md` and from Requirement 10.4 and 20.4/20.5 of this spec.
+2. **Truthful, identical rendering everywhere.** The same small set of pure Python functions turns a Manifest (or an exported JSON record built from one) into the text, labels, and badges the UI shows. Live mode and Export_Mode never diverge in what a given piece of data is allowed to say, because they call the same functions.
+3. **Nothing dangerous reachable from a browser.** A random web page cannot read a Grave or trigger a Raise through a user's browser: Host and Origin checks, a per-run Session_Token, strict response headers, and a hard ceiling on what any API route can do (no delete, no file bytes, no overwrite) all apply before a single Store read or Restore_Engine call happens.
+
+## Architecture
+
+### Module layout
+
+`structure.md` proposes `crypt/server.py` and `crypt/static/`. This design adds four small, one-purpose modules inside `crypt/` to keep the dependency direction clean and to make the pure logic (view rendering, redaction) directly testable with Hypothesis, the same way `detect.py` is pure in `reliquary-core`:
+
+```
+src/reliquary/crypt/
+  __init__.py
+  server.py     http.server handlers, routing, auth checks. Calls view.py, restore.py, manifest.py.
+  export.py     Export_Builder: writes the Export_Site. Calls view.py, redact.py, manifest.py, store.py.
+  view.py       Pure functions: Manifest/RestoreResult -> JSON-serializable view model (Grave, labels, badges).
+  auth.py       Pure functions: Session_Token generation and comparison, Origin/Host matching, request validation.
+  redact.py     Pure functions: Workspace_Prefix redaction over a view model.
+  static/
+    index.html
+    css/theme.css
+    js/api.js      fetch wrappers for Live_Mode, no-ops in Export_Mode
+    js/data.js      reads embedded/exported JSON in Export_Mode
+    js/render.js    DOM rendering shared by both modes
+    js/app.js       mode selection, wiring, Raise flow
+```
+
+`view.py` and `redact.py` do no filesystem I/O and no network I/O; they take already-loaded Manifest data and return plain dicts ready for `json.dumps`. `auth.py` does no I/O either; it takes header values and the run's token and returns a decision. This mirrors `detect.py`'s purity and is what makes Properties 1-54 below practical to test without a server or a browser.
+
+Dependency direction: `server.py` and `export.py` depend on `view.py`, `auth.py`, `redact.py`, `restore.py`, `manifest.py`, `store.py`. `view.py`, `auth.py`, `redact.py` depend on nothing in `reliquary` except `manifest.py`'s dataclasses (for type shapes) and the standard library. Nothing outside `cli.py` imports `crypt`.
+
+```mermaid
+graph TD
+    cli[cli.py] --> server[crypt/server.py]
+    cli --> export[crypt/export.py]
+    server --> view[crypt/view.py]
+    server --> auth[crypt/auth.py]
+    server --> restore[restore.py]
+    server --> manifest[manifest.py]
+    export --> view
+    export --> redact[crypt/redact.py]
+    export --> manifest
+    export --> store[store.py]
+    view -.pure.-> view
+    auth -.pure.-> auth
+    redact -.pure.-> redact
+```
+
+### Request flow (Live_Mode)
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant server as server.py
+    participant auth as auth.py
+    participant view as view.py
+    participant manifest as manifest.py
+    participant restore as restore.py
+
+    Browser->>server: GET /api/graves?status=PARTIAL&limit=50
+    server->>server: check Host header (Allowed_Host)
+    alt Host not allowed
+        server->>Browser: 403
+    else
+        server->>manifest: read_all(workspace)
+        server->>view: to_grave_summaries(manifests, filters)
+        server->>Browser: 200 JSON, Cache-Control: no-store
+    end
+
+    Browser->>server: POST /api/graves/<id>/raise  (X-Reliquary-Session-Token, Origin)
+    server->>auth: validate(headers, body, run_token)
+    alt invalid
+        server->>Browser: 403 / 405 / 413 / 415 / 400
+    else
+        server->>restore: restore(event_id, paths, overwrite=False)
+        restore->>manifest: append_restore_record
+        server->>view: to_raise_response(result)
+        server->>Browser: 200 JSON
+    end
+```
+
+### Export flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant cli as cli.py
+    participant export as export.py
+    participant manifest as manifest.py
+    participant store as store.py
+    participant view as view.py
+    participant redact as redact.py
+
+    User->>cli: reliquary crypt --export DIR
+    cli->>export: build(dir, workspace, manifests_dir, redact_enabled)
+    export->>export: check DIR: empty/new, has Export_Marker, or refuse
+    export->>manifest: read_all(workspace) or read manifests_dir
+    loop each Manifest
+        export->>view: to_grave_detail(manifest)
+        export->>store: blob_exists(digest) for each Captured_File
+        export->>redact: apply(grave_detail) when enabled
+        export->>export: write grave JSON file
+    end
+    export->>export: write list JSON, static assets, Export_Marker
+    export->>User: print DIR, exported count, skipped count, redacted flag
+```
+
+## Components and Interfaces
+
+### `server.py`
+
+```python
+ALLOWED_METHODS = {"GET", "POST"}
+STATIC_ROUTE_PREFIX = "/static/"
+API_ROUTES = {
+    ("GET", "/api/graves"): handle_list_graves,
+    ("GET", "/api/graves/{event_id}"): handle_grave_detail,
+    ("POST", "/api/graves/{event_id}/preview"): handle_raise_preview,
+    ("POST", "/api/graves/{event_id}/raise"): handle_raise,
+}
+
+def serve(port: int, workspace: str | None) -> NoReturn:
+    """Bind 127.0.0.1:port, generate the run's Session_Token, print the URL, serve forever."""
+
+class CryptRequestHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self) -> None: ...
+    def do_POST(self) -> None: ...
+    # Every method first checks the Host header (auth.host_is_allowed), rejects
+    # methods outside ALLOWED_METHODS with 405, and sets the hardening headers
+    # (Requirement 2) on every response before any route-specific logic runs.
+```
+
+Route handlers are thin: parse query/body, call `manifest.py`/`restore.py`, pass the result through `view.py`, write JSON. `handle_raise_preview` and `handle_raise` additionally run `auth.validate_post(headers, raw_body, run_token)` before touching `restore.py` (Requirement 12). No handler ever reads a Blob's bytes or a workspace file's bytes; the only byte-level thing a handler touches is `len(raw_body)` for the size cap.
+
+Static file serving resolves `STATIC_ROUTE_PREFIX`-prefixed paths with `Path(static_root, requested).resolve()` and checks the result is still inside `static_root` (`is_relative_to`), rejecting with 404 otherwise (Requirement 3.5). The root route (`GET /`) renders `index.html` with a small embedded JSON blob substituted into a `<script>` tag: `{"mode": "live", "session_token": "...", "api_base": "/api"}`.
+
+### `auth.py` (pure)
+
+```python
+def host_is_allowed(host_header: str | None, port: int) -> bool: ...
+def origin_is_allowed(origin_header: str | None, port: int) -> bool: ...
+def new_session_token() -> str:            # secrets.token_hex(32) or longer
+def tokens_match(supplied: str | None, real: str) -> bool:   # hmac.compare_digest
+def redact_for_log(line: str, token: str) -> str:  # defensive second check before logging
+
+@dataclass
+class PostValidationError:
+    status: int           # 400, 403, 413, 415
+    reason: str            # safe to show the user, never echoes body content
+
+def validate_post(
+    headers: Mapping[str, str], raw_body: bytes, run_token: str, port: int
+) -> PostValidationError | dict:
+    """Runs, in order: Origin check, Content-Type check, size check, Session_Token
+    check, JSON parse, required-field check. Returns the parsed body dict on
+    success. Every failure is a distinct, named PostValidationError and the
+    function never returns a partially-validated body."""
+```
+
+`validate_post` is pure given its inputs (no filesystem, no socket), which is what makes Property 27 practical to test with generated header/body combinations without starting a real server.
+
+### `view.py` (pure)
+
+```python
+@dataclass
+class GraveSummary:
+    event_id: str
+    created_at: str
+    command: str
+    pattern_ids: list[str]
+    status: str
+    candidate_count: int
+    captured_count: int
+    skipped_count: int
+
+@dataclass
+class RecoverabilityEntry:
+    path: str
+    outcome: str
+    outcome_reason: str | None
+    label: str                 # exact text from Requirement 7.2-7.6
+    reason_code: str | None    # set only when label is "Not captured"
+
+@dataclass
+class VerifiedBadge:
+    text: str                  # "SHA-256 verified" | "NOT verified" | "not restored"
+    css_class: str              # distinct per text
+
+def to_grave_summary(m: Manifest) -> GraveSummary: ...
+def to_grave_list(manifests: Iterable[Manifest | ManifestReadError], *, status: str | None, limit: int) -> dict: ...
+    # {"graves": [...], "total": int, "errors": [{"path": ..., "reason": ...}]}
+def to_grave_detail(m: Manifest, preview: RestoreResult | None) -> dict: ...
+    # includes captured_files, skipped_files (with plain_label), restore_records,
+    # recoverability (built from preview when given), status text/icon/class
+def recoverability_label(outcome: str, outcome_reason: str | None, reason_code: str | None) -> str: ...
+def verified_badge(verified: bool | None) -> VerifiedBadge: ...
+def status_view(status: str) -> dict: ...   # {"label": ..., "icon": ..., "css_class": ..., "candle": ...}
+def to_raise_preview(result: RestoreResult) -> dict: ...
+def to_raise_response(result: RestoreResult) -> dict: ...
+HONEST_STATEMENT = "Tested on kiro-cli 3.8.0 (V3) on Linux only"
+```
+
+`recoverability_label` is the single implementation of Requirement 7.2 to 7.6's mapping table:
+
+| Outcome | Outcome_Reason | Label |
+|---|---|---|
+| `restored_verified` (predicted) | — | "Can be raised" |
+| `refused_exists` | any | "Refused: a file already exists at the target" |
+| any | `blob_missing` | "Cannot be raised: stored copy is missing" |
+| any | `outside_workspace` | "Refused: target is outside the recorded workspace" |
+| `failed` | `not_captured` | "Not captured" (plus the original Reason_Code) |
+
+`status_view` is the single implementation of the Status-to-candle mapping in Requirement 15.3 and the exact-label/distinct-treatment rules in Requirement 5:
+
+| Status | Label | Candle | CSS class |
+|---|---|---|---|
+| `PROTECTED` | "PROTECTED" | lit, steady | `status-protected` |
+| `PARTIAL` | "PARTIAL" | guttering | `status-partial` |
+| `NOT_PROTECTED` | "NOT PROTECTED" | extinguished | `status-not-protected` |
+| `NOTHING_AT_RISK` | "NOTHING AT RISK" | unlit, no marker | `status-nothing-at-risk` |
+
+`to_grave_detail` and `to_raise_response` never copy a Captured_File's bytes or a Blob's bytes into the returned structure; they only ever touch `path`, `size`, `digest`, counts, and the closed-set string fields already on the Manifest and RestoreResult dataclasses, which is what makes Property 14 ("no file content ever appears") hold by construction rather than by a late filter.
+
+### `redact.py` (pure)
+
+```python
+WORKSPACE_PLACEHOLDER = "<workspace>/"
+
+def apply(grave: dict, workspace_prefix: str) -> dict:
+    """Returns a new dict with every string value in the fields listed in
+    Requirement 19.2 run through replace_prefix; `command` is left untouched.
+    Replacement only matches at a path separator boundary, so a sibling path
+    sharing a prefix's leading characters (e.g. workspace '/home/user' and
+    sibling '/home/username') is not altered."""
+
+def replace_prefix(text: str, prefix: str) -> str: ...
+def command_mentions_prefix(command: str, prefix: str) -> bool: ...
+```
+
+`replace_prefix` is implemented as a boundary-aware substring replace: it finds every occurrence of `prefix`, keeps it only when the character immediately after it is `os.sep` or the string ends there, and substitutes `WORKSPACE_PLACEHOLDER` only at those positions. This single function backs Properties 49, 50 and 53.
+
+### `export.py`
+
+```python
+EXPORT_MARKER_NAME = ".reliquary-export"
+
+def build(
+    dest: Path,
+    *,
+    workspace: str | None,
+    manifests_dir: Path | None,
+    redact_enabled: bool,
+) -> ExportSummary: ...
+
+@dataclass
+class ExportSummary:
+    dest: Path
+    exported_count: int
+    skipped_count: int
+    redacted: bool
+```
+
+`build` first resolves and checks `dest` (refuses a non-empty directory without the Export_Marker, and refuses a `dest` that resolves inside the Store root), then reads Manifests (from the Store via `manifest.read_all` or from `manifests_dir`), converts each to a `view.to_grave_detail` dict (with `blob_present` computed per Captured_File via `store.blob_exists`, no preview call since there is no live Restore_Engine to ask), applies `redact.apply` unless disabled, and writes:
+
+- `index.html`, `css/`, `js/` copied from `static/` unchanged.
+- `data/graves.json`: the list view, including per-grave `blob_present`-derived counts.
+- `data/graves/<event_id>.json`: one file per exported Grave.
+- `.reliquary-export`: the Export_Marker, holding the export time and a manifest of files `export.py` itself wrote (so a second run can remove only its own stale files, never anything else in `dest`).
+
+### `cli.py` crypt subcommand
+
+```python
+def add_crypt_subcommand(subparsers) -> None:
+    p = subparsers.add_parser("crypt")
+    p.add_argument("--port", type=int, default=None)
+    p.add_argument("--workspace", default=None)
+    p.add_argument("--export", dest="export_dir", default=None)
+    p.add_argument("--no-redact", action="store_true")
+    p.add_argument("--manifests-dir", default=None)
+
+def run_crypt(args) -> int:
+    if args.export_dir is None:
+        if args.no_redact or args.manifests_dir:
+            print("--no-redact and --manifests-dir require --export", file=sys.stderr)
+            return 2
+        server.serve(port=args.port or 8765, workspace=args.workspace)
+        return 0
+    if args.port is not None:
+        print("--port does not apply to an export", file=sys.stderr)
+        return 2
+    summary = export.build(Path(args.export_dir), workspace=args.workspace,
+                            manifests_dir=Path(args.manifests_dir) if args.manifests_dir else None,
+                            redact_enabled=not args.no_redact)
+    print(f"{summary.dest} graves={summary.exported_count} skipped={summary.skipped_count} redacted={summary.redacted}")
+    return 0
+```
+
+All validation happens before any call into `server.py` or `export.py`, so a rejected combination never starts a server or writes a file (Requirement 20.2, 20.3).
+
+### Static front end (`crypt/static/js/`)
+
+`app.js` reads the embedded or exported config object (`{"mode": "live" | "export", ...}`) once at page load and passes it to `api.js`. In Live_Mode, `api.js`'s functions call `fetch` against `/api/...` and the Raise flow attaches the `X-Reliquary-Session-Token` header. In Export_Mode, the equivalent functions in `data.js` `fetch` the pre-written `data/graves.json` / `data/graves/<id>.json` files and the Raise control renders disabled; no function in Export_Mode ever issues a POST. `render.js` contains every DOM-building function (grave rows, detail view, badges, preview dialog) and is shared unchanged between both modes, since both modes feed it the same JSON shape produced by `view.py` and `export.py` respectively (Requirement 18.7).
+
+## Data Models
+
+### Allowed_Host / Allowed_Origin
+
+```python
+def allowed_hosts(port: int) -> set[str]:
+    return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+def allowed_origins(port: int) -> set[str]:
+    return {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+```
+
+### Theme palette (engraved stone, candlelight)
+
+Defined once in `theme.css` as CSS custom properties and mirrored in a small Python table used only by the contrast-ratio test (Property 37); the hex values below are starting points to be tuned, by that automated test, to meet the stated WCAG thresholds before this feature ships:
+
+| Token | Hex | Used for |
+|---|---|---|
+| `--stone-bg` | `#17171b` | page and card background |
+| `--parchment-text` | `#f1e9d8` | body text |
+| `--candle-protected` | `#7fd48a` | PROTECTED accent, icon, border |
+| `--candle-partial` | `#e8b44d` | PARTIAL accent, icon, border |
+| `--candle-out` | `#e2655b` | NOT_PROTECTED accent, icon, border |
+| `--candle-unlit` | `#8a8a93` | NOTHING_AT_RISK accent, icon, border |
+| `--focus-ring` | `#f1e9d8` | focus indicator |
+
+### Grave list response
+
+```json
+{
+  "graves": [
+    {"event_id": "01J8...", "created_at": "2026-11-30T16:40:12Z", "command": "git clean -fdx",
+     "pattern_ids": ["git_clean"], "status": "PARTIAL",
+     "candidate_count": 2, "captured_count": 1, "skipped_count": 1}
+  ],
+  "total": 1,
+  "errors": []
+}
+```
+
+### Grave detail response (Live_Mode; Export_Mode writes the same shape to disk)
+
+```json
+{
+  "event_id": "01J8...", "created_at": "...", "command": "...", "pattern_ids": ["git_clean"],
+  "workspace": "<workspace>/", "git_root": "<workspace>/", "effective_cwd": "<workspace>/",
+  "status": {"value": "PARTIAL", "label": "PARTIAL", "icon": "guttering-candle", "css_class": "status-partial"},
+  "status_reasons": [{"code": "too_large", "message": "...", "detail": "vendor/dump.sql"}],
+  "warnings": [],
+  "captured_files": [{"path": "notes/todo.md", "size": 42, "digest": "9f86..."}],
+  "skipped_files": [{"path": "vendor/dump.sql", "reason_code": "too_large", "plain_label": "too large to capture"}],
+  "restore_records": [],
+  "recoverability": [
+    {"path": "notes/todo.md", "outcome": "restored_verified", "outcome_reason": null, "label": "Can be raised"}
+  ],
+  "can_be_raised_count": 1,
+  "honest_statement": "Tested on kiro-cli 3.8.0 (V3) on Linux only"
+}
+```
+
+### Export metadata (per export run, included in `data/graves.json`)
+
+```json
+{"export_time": "2026-11-30T17:00:00Z", "redacted": true, "graves": [ ... ], "total": 1}
+```
+
+## Correctness Properties
+
+*A property is a characteristic or behavior that should hold true across all valid executions of a system, essentially a formal statement about what the system should do. Properties serve as the bridge between human-readable specifications and machine-verifiable correctness guarantees.*
+
+The prework identified many acceptance criteria that are different facets of one underlying rule (for example, the five Status-presentation rules in Requirement 5 and the candle mapping in Requirement 15.3 are all facets of the single `status_view` table, and the four recoverability-label rules in Requirement 7 are branches of one pure function). The properties below consolidate those facets so each property exercises a distinct function or code path.
+
+**`server.py` (routing and security, tested with a lightweight in-process HTTP client, no real socket needed for most)**
+
+### Property 1: Host header gates every request
+
+*For any* request whose `Host` header is not in `allowed_hosts(port)`, the server responds 403 and performs no Manifest read and no Restore_Engine call.
+
+**Validates: Requirements 2.1**
+
+### Property 2: Only GET and POST are ever accepted
+
+*For any* HTTP method string outside `{GET, POST}`, every route responds 405; *for any* route and the method(s) it does not implement among `{GET, POST}`, it also responds 405 rather than a route-specific error.
+
+**Validates: Requirements 2.2, 2.3**
+
+### Property 3: Hardening headers are present on every response
+
+*For any* request, allowed or rejected, the response includes `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` restricting script/style/image/font sources to same-origin with no framing, includes no `Access-Control-Allow-Origin` header, and every response from an `/api/` route additionally includes `Cache-Control: no-store`.
+
+**Validates: Requirements 2.4, 2.5, 2.6**
+
+### Property 4: Static file serving cannot escape `static/`
+
+*For any* requested path under `/static/`, including ones containing `..`, URL-encoded traversal sequences, or an absolute path, the server resolves the final path and responds 404 unless that path is inside `static_root`; no file outside `static_root` is ever opened.
+
+**Validates: Requirements 3.5**
+
+### Property 5: Content-Type matches the file extension
+
+*For any* file with one of the extensions `.html`, `.css`, `.js`, `.json`, `.svg`, `.png`, the response `Content-Type` matches that extension's fixed mapping.
+
+**Validates: Requirements 3.6**
+
+### Property 6: Port selection is honored
+
+*For any* requested port in `0..65535`, the server listens on that port when nonzero, and selects and reports an unused port when the request is `0`; the printed URL always names the port the socket actually bound.
+
+**Validates: Requirements 1.4, 1.5**
+
+### Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+
+*For any* set of Manifests with randomized `created_at`, `status`, and `workspace`, `to_grave_list` (fed by `read_all`) returns them newest-first; restricting to a given workspace returns exactly the Manifests recorded under that workspace, and omitting the workspace returns the union of every workspace; restricting to a given Status returns exactly the matching subset; any requested `limit` is clamped to `[1, 500]` with a default of 50, the number of returned Graves never exceeds that clamped limit, and the returned `total` always equals the true count of Manifests matching the workspace/status filters regardless of the limit.
+
+**Validates: Requirements 4.1, 4.3, 4.4, 4.5, 4.6, 4.7**
+
+### Property 8: A corrupted Manifest is reported, not fatal, in the list
+
+*For any* set of Manifest files where some are well-formed and some are unreadable or unparsable, `to_grave_list` returns one error entry (path and reason) for each bad file and one Grave for every good file, in the same request.
+
+**Validates: Requirements 4.8**
+
+### Property 9: Grave lookup is faithful and unknown ids are reported by name
+
+*For any* Event_Id that matches a Manifest, every endpoint that takes an Event_Id (`show`, preview, raise) operates on data equal to `manifest.read(event_id)`; *for any* Event_Id that is malformed or matches no Manifest, every such endpoint responds 404 with a JSON error naming that exact Event_Id and performs no Restore_Engine call.
+
+**Validates: Requirements 6.7, 6.8, 13.3**
+
+### Property 10: Recoverability is always previewed without overwrite
+
+*For any* Grave detail request, the server's call into `restore.preview` always passes `overwrite=False`, regardless of any client-supplied value.
+
+**Validates: Requirements 7.1**
+
+### Property 11: Recoverability labeling is total and exact
+
+*For any* `(outcome, outcome_reason, reason_code)` combination drawn from the closed sets defined in `reliquary-core`, `recoverability_label` returns exactly one of the five specified label strings per the mapping table, every combination produces a non-empty label, and the "Not captured" label is returned if and only if `outcome_reason == "not_captured"`, in which case the original Reason_Code is included.
+
+**Validates: Requirements 7.2, 7.3, 7.4, 7.5, 7.6**
+
+### Property 12: The "can be raised" count matches the tally
+
+*For any* list of recoverability entries, `can_be_raised_count` equals the number of entries whose label is exactly "Can be raised".
+
+**Validates: Requirements 7.8**
+
+### Property 13: No file content ever appears in a crypt output
+
+*For any* Captured_File with arbitrary (including large, binary, or unicode) byte content, that content never appears as a substring of a grave-list response, a grave-detail response, a preview or raise response, a 500 error body, or an access log line.
+
+**Validates: Requirements 8.1, 8.2, 8.3**
+
+### Property 14: Raise preview faithfully reflects `restore.preview` and never mutates
+
+*For any* selection and any RestoreResult `restore.preview` would return for it, `to_raise_preview` returns exactly that result's entries (path, outcome, outcome_reason) unchanged, plus the fixed "Existing files will not be overwritten" statement and counts of restorable versus refused entries that equal the actual tally of those entries; the preview call itself writes no file, no Blob, and no Restore_Record.
+
+**Validates: Requirements 9.2, 9.4**
+
+### Property 15: Default raise selection is exactly the restorable subset
+
+*For any* set of preview entries, the client's initial selection state equals the subset whose predicted outcome is `restored_verified`, no more and no less.
+
+**Validates: Requirements 9.5**
+
+### Property 16: Confirm enablement tracks selection restorability
+
+*For any* selection of preview entries, the confirm action is enabled if and only if at least one selected entry has predicted outcome `restored_verified`; otherwise it is disabled and the "nothing would be restored" text is shown.
+
+**Validates: Requirements 9.8**
+
+### Property 17: Raise always forces Overwrite_Flag false
+
+*For any* JSON value supplied in a raise request body's `overwrite` field, including `true`, a string, a number, or omission, the server's call into `restore.restore` always passes `overwrite=False`; *for any* value other than the JSON literal `false`, the server instead responds 400 and makes no Restore_Engine call before that value is even considered for the call.
+
+**Validates: Requirements 10.1, 10.2, 10.3**
+
+### Property 18: Raise response mirrors the engine result unchanged
+
+*For any* RestoreResult returned by `restore.restore`, `to_raise_response` reproduces its `outcome`, `outcome_reason`, `verified`, `summary`, `all_selected_verified`, and `recorded` values unchanged for every entry.
+
+**Validates: Requirements 10.5**
+
+### Property 19: No crypt request sequence ever shrinks the Store
+
+*For any* sequence of GET requests, raise previews, and raises against a fixed Store, the set of Manifest and Blob files present on disk never loses a member; the only new file any such sequence can cause is an appended Restore_Record.
+
+**Validates: Requirements 10.6**
+
+### Property 20: Verified-badge rendering is total and exact
+
+*For any* of the three `verified` states (`true`, `false`, `null`), `verified_badge` returns exactly one of `"SHA-256 verified"`, `"NOT verified"`, `"not restored"` respectively, each with a distinct `css_class`, and every rendered badge is shown together with the fixed "SHA-256 verifies file bytes only" statement.
+
+**Validates: Requirements 11.1, 11.2, 11.3, 11.4, 11.5**
+
+### Property 21: Warnings appear exactly when triggered
+
+*For any* RestoreResult, the "may not be recorded" warning is rendered if and only if `recorded` is `false`, and the hash-mismatch warning is rendered if and only if at least one entry has outcome `restored_hash_mismatch`.
+
+**Validates: Requirements 11.7, 11.8**
+
+### Property 22: A completed raise always announces and reloads
+
+*For any* RaiseResponse, the client issues exactly one ARIA live announcement whose text is derived from the response's summary, and exactly one follow-up grave reload request, regardless of the response's content.
+
+**Validates: Requirements 11.9**
+
+**`auth.py` (pure, tested with generated header/body combinations, no real socket)**
+
+### Property 23: Session tokens are strong and distinct
+
+*For any* number of calls to `new_session_token`, every returned token decodes to at least 32 bytes of entropy and no two returned tokens are equal.
+
+**Validates: Requirements 12.1**
+
+### Property 24: The session token leaks nowhere but the root page
+
+*For any* sequence of requests to any route other than `GET /`, and for any access log line the server writes for any request, the run's Session_Token value never appears as a substring of a response body, a response header, a URL, or a log line.
+
+**Validates: Requirements 12.3, 13.5**
+
+### Property 25: Token comparison is exact
+
+*For any* two token strings, `tokens_match` returns `true` if and only if they are equal, including when lengths differ or either is empty.
+
+**Validates: Requirements 12.5**
+
+### Property 26: Both authenticated POST routes enforce identical gating, in order
+
+*For any* POST request to the preview route or the raise route, `validate_post` rejects it with 403 when the `Origin` header is missing or is not an Allowed_Origin, with 415 when `Content-Type` is not `application/json`, with 413 when the body exceeds 1 MiB, with 403 when the Session_Token is missing or does not match (via `tokens_match`), and with 400 when the body is not valid JSON or is missing a required field; the gating behavior and ordering are identical for both routes, and a request that fails any check never reaches `restore.py`.
+
+**Validates: Requirements 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12**
+
+### Property 27: Non-string paths are rejected before any engine call
+
+*For any* preview or raise request body where an entry of the requested-paths list is not a JSON string (a number, object, list, or null), the server responds 400 and performs no Restore_Engine call.
+
+**Validates: Requirements 13.4**
+
+### Property 28: An unhandled exception degrades one request, not the server
+
+*For any* route handler forced to raise an arbitrary exception while handling a request, the response is 500 with a JSON error naming only the exception's class name, and a subsequent, unrelated request still receives a normal response.
+
+**Validates: Requirements 13.1**
+
+**`view.py` (pure rendering, shared by Live_Mode and Export_Mode)**
+
+### Property 29: Status rendering is exact, distinct, and reserves favorable language
+
+*For any* of the four Status values, `status_view` returns the exact label text equal to the Status value (with `NOT_PROTECTED` rendered as "NOT PROTECTED"), a candle state and CSS class that are mutually distinct across all four values, and the rendered output never contains the words "protected" or "safety net" for any Status other than `PROTECTED`; *for any* Status_Reason list attached to a non-`PROTECTED` Grave, every reason is present in the rendered detail view, and for `NOT_PROTECTED` specifically the fixed "no files from this command can be relied on" notice is also present.
+
+**Validates: Requirements 5.1, 5.2, 5.3, 5.4, 5.5, 5.7, 5.8, 15.3**
+
+### Property 30: Grave detail rendering is complete and counts are consistent
+
+*For any* Manifest, `to_grave_detail` includes the command, pattern_ids, event_id, created_at, workspace, git_root, effective_cwd, status, status_reasons, warnings, one entry per Captured_File (path, size, digest), one entry per Skipped_File (path, reason_code, a non-empty plain-language label distinct per code), and the Restore_Records newest-first with their fields; the displayed captured-count plus skipped-count always equals the displayed candidate-count.
+
+**Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5**
+
+### Property 31: Metaphor terms are paired with their plain meaning at first use
+
+*For any* rendered view, the first occurrence of "Grave", "Raise", or "Crypt" in that view's text is immediately followed by its plain-language pairing ("destructive command", "restore files", "recorded commands" respectively).
+
+**Validates: Requirements 15.2**
+
+### Property 32: The honesty statement is on every view
+
+*For any* rendered grave list, grave detail, or export banner, the output text includes the exact statement "Tested on kiro-cli 3.8.0 (V3) on Linux only".
+
+**Validates: Requirements 16.1**
+
+### Property 33: No em dash or en dash in anything the UI emits
+
+*For any* static asset file, any server-generated message string, and the CLI's `--help` text, scanning the text for the characters U+2014 (em dash) and U+2013 (en dash) finds none; a scanner forced against text containing either character correctly flags it, confirming the check is not vacuous.
+
+**Validates: Requirements 16.5, 20.6**
+
+### Property 34: No out-of-scope reference in anything the UI emits
+
+*For any* static asset file and any server-generated message string, scanning the text for "Wet Ink", "team policy", "central audit", and "other agents" (case-insensitively) finds none.
+
+**Validates: Requirements 16.6**
+
+### Property 35: Reduced-motion rendering preserves information and controls
+
+*For any* Grave data, the set of text content and the set of interactive controls present in the themed render and in the reduced-motion render are identical; only decorative classes and animation-only elements differ.
+
+**Validates: Requirements 15.5**
+
+### Property 36: The defined palette meets its contrast thresholds
+
+*For all* four Status accent colors against `--stone-bg`, the computed WCAG contrast ratio is at least 3 to 1, `--parchment-text` against `--stone-bg` is at least 4.5 to 1, and `--focus-ring` against `--stone-bg` is at least 3 to 1.
+
+**Validates: Requirements 14.1, 14.3**
+
+**`export.py`**
+
+### Property 37: Export site structure is complete for any manifest set
+
+*For any* set of source Manifests, the Export_Site contains the copied static assets, exactly one `data/graves/<event_id>.json` per exported Grave, one `data/graves.json` listing all of them with the export time and the redaction flag, and the Export_Marker.
+
+**Validates: Requirements 17.2, 17.6**
+
+### Property 38: Exported Grave data is field-faithful, modulo redaction and source
+
+*For any* Manifest, the exported Grave JSON's fields equal `view.to_grave_detail`'s output for that Manifest with `redact.apply` applied exactly as Requirement 19 specifies; restricting the source to `--manifests-dir` or to `--workspace` changes which Manifests are read, never how each one is converted.
+
+**Validates: Requirements 17.4, 17.7, 17.8, 19.7**
+
+### Property 39: Exported blob-presence flags reflect the Store at export time
+
+*For any* Store state where some Blobs referenced by Captured_Files are present and some are absent, each exported Captured_File's `blob_present` flag equals `store.blob_exists` for that digest at the moment of export.
+
+**Validates: Requirements 17.5**
+
+### Property 40: An unsafe export destination is always refused before any write
+
+*For any* destination directory that exists, is non-empty, and lacks the Export_Marker, or that resolves inside the Store root, `export.build` writes zero files, reports the problem to stderr naming the directory, and returns a non-zero-indicating result.
+
+**Validates: Requirements 17.9, 17.13**
+
+### Property 41: A second export converges exactly to the current manifest set
+
+*For any* two successive exports into the same marked directory with different manifest sets, the directory's contents after the second export contain exactly the files corresponding to the second run's manifest set plus the shared static assets and marker; no file written only by the first run remains, and no file outside the Export_Builder's own output is touched.
+
+**Validates: Requirements 17.10**
+
+### Property 42: A corrupted Manifest is reported, not fatal, during export
+
+*For any* set of Manifest files where some are unreadable or unparsable, `export.build` exports every well-formed Manifest, skips each bad one, reports its path and reason to stderr, and continues.
+
+**Validates: Requirements 17.11**
+
+### Property 43: Export never mutates the Store
+
+*For any* export run, with any combination of filters and redaction setting, every file under the Store root is byte-identical before and after the run.
+
+**Validates: Requirements 17.12**
+
+### Property 44: Export completion summary is accurate
+
+*For any* completed export, the printed destination, exported count, skipped count, and redaction flag each equal the actual values produced by that run.
+
+**Validates: Requirements 17.14**
+
+**Crypt_UI, Export_Mode (static JS, tested against generated JSON fixtures with a lightweight DOM)**
+
+### Property 45: Export-mode rendering is always read-only and self-describing
+
+*For any* Grave rendered in Export_Mode, the Raise control carries the `disabled`/`aria-disabled` attribute together with the fixed note directing the viewer to the CLI or MCP server, the persistent banner states the export time and the redaction flag from the loaded metadata, each Captured_File shows "Stored copy present at export time" or "Stored copy missing at export time" matching its `blob_present` flag together with the fixed "target location was not checked" statement, and no loaded JSON file anywhere contains a Session_Token-shaped value.
+
+**Validates: Requirements 18.2, 18.3, 18.4, 18.6**
+
+### Property 46: Mode selection renders the correct code path
+
+*For any* embedded config value of `"live"` or `"export"`, the shared rendering code reads from the Crypt_API in the former case and from the exported JSON files in the latter, and never the other way around.
+
+**Validates: Requirements 18.7**
+
+### Property 47: Missing or corrupt exported data is isolated client-side
+
+*For any* set of exported JSON files where some are missing or fail to parse, the Export_Mode UI shows one error naming each bad file and still renders every Grave whose file loaded successfully.
+
+**Validates: Requirements 18.8**
+
+**`redact.py` (pure, tested with generated paths and prefixes)**
+
+### Property 48: Redaction substitutes every occurrence in scope, and nowhere else, at a boundary
+
+*For any* Grave view model whose in-scope fields (`workspace`, `git_root`, `base_cwd`, `effective_cwd`, the raw cwd fields, every Status_Reason's `detail`/`message`, every warning, and every path in Captured_Files, Skipped_Files, and Restore_Entries) contain the Workspace_Prefix, `redact.apply` replaces every such occurrence with the Workspace_Placeholder, leaves every occurrence of the prefix outside the `command` field with none remaining, and leaves unchanged any sibling path that shares the prefix's leading characters but diverges before the next path separator (so a prefix `/home/user` never alters `/home/username/file`).
+
+**Validates: Requirements 19.2, 19.5, 19.9**
+
+### Property 49: The `command` field is always left exactly as recorded
+
+*For any* Grave view model and any Workspace_Prefix, `redact.apply`'s output `command` field is byte-identical to the input's `command` field, whether or not it contains the prefix.
+
+**Validates: Requirements 19.3**
+
+### Property 50: The redaction note is printed if and only if the command contains the prefix
+
+*For any* Manifest, `command_mentions_prefix` returns `true` if and only if the `command` field contains that Manifest's Workspace_Prefix as a substring, and `export.build` prints the stderr note for exactly the Manifests where this holds.
+
+**Validates: Requirements 19.4**
+
+### Property 51: Disabling redaction leaves every field unchanged and always warns
+
+*For any* Grave view model, exporting with `redact_enabled=False` produces output equal to the unredacted input in every field, and the export always prints the "contains absolute workspace paths" warning to stderr exactly once per run.
+
+**Validates: Requirements 19.6**
+
+### Property 52: Distinct manifests' prefixes never cross-contaminate
+
+*For any* two Manifests with different Workspace_Prefix values exported in the same run, redacting the first never substitutes using the second's prefix and vice versa.
+
+**Validates: Requirements 19.8**
+
+**`cli.py` crypt subcommand**
+
+### Property 53: Invalid option combinations are rejected before any side effect
+
+*For any* invocation supplying `--no-redact` or `--manifests-dir` without `--export`, the CLI prints an error naming the offending option, exits non-zero, and starts no server; *for any* invocation supplying `--port` together with `--export`, the CLI prints an error, exits non-zero, and `export.build` is never called.
+
+**Validates: Requirements 20.2, 20.3**
+
+## Error Handling
+
+**Request boundary (untrusted browser input, must never crash the server or leak data).** `server.py` wraps every request in one handler-level `try`/`except Exception` that can only ever produce a 500 response naming the exception's class (never its message or traceback, which could echo a path containing file content indirectly); the server keeps accepting further requests regardless (Requirement 13.1). Before that boundary is even reached, the Host check, the method check, and (for the two POST routes) the full `auth.validate_post` chain each produce a specific, safe status code and reason rather than falling through to the generic handler, so a malicious or malformed request is refused for a nameable reason (Requirement 2, 12, 13.4).
+
+**Store-read boundary (treats `reliquary-core` the same way the CLI and MCP_Server do).** A missing Store directory yields an empty Grave list rather than an error, and the crypt never creates the Store directory itself (Requirement 13.2). A Manifest that fails to parse is reported by path and reason alongside the Graves that did parse, in both the list endpoint and the export builder, using the same isolation pattern as `manifest.read_all` itself (Requirement 4.8, 17.11). An Event_Id that matches no Manifest, or fails the Event_Id format, produces a 404 naming that id from every endpoint that accepts one (Requirement 6.8, 13.3).
+
+**Restore boundary (delegated entirely to `restore.py`).** The crypt makes no restore-safety decision of its own: it forces `overwrite=False` on every call (Requirement 10.2) and reports whatever Outcome, Outcome_Reason, and `recorded` value `restore.py` returns, unchanged (Requirement 10.5). The one place the crypt adds behavior on top of a restore result is presentation: translating `recorded: false` and a `restored_hash_mismatch` entry into visible warnings (Requirement 11.7, 11.8), never into a different Outcome.
+
+**Export boundary (write safety for a destination outside the Store).** `export.build` checks the destination before writing anything: a non-empty directory without the Export_Marker, or a destination inside the Store root, is refused with zero writes (Requirement 17.9, 17.13). A destination that already carries the marker is treated as "ours to update," and the builder tracks which files it wrote on this run so it can remove exactly the stale ones from a prior run without touching anything a user placed there by hand outside the marker's bookkeeping (Requirement 17.10).
+
+## Testing Strategy
+
+**Dual approach.** Unit and integration tests cover the scenarios the prework marked as not profitably randomized: fixed startup behavior (binding, printed URL, signal handling), fixed UI text for single-valued states (`NOTHING_AT_RISK`'s restorable count, the empty-state message, the "no restore recorded" text), and the structural/static checks that are properties of the source code or bundled assets rather than of runtime input (no non-stdlib imports in `server.py`/`export.py`, no restore logic in the `crypt` package, the `crypt` package's own import boundary). Hypothesis property tests, implementing the 53 properties above, cover every rule that holds across a wide input space.
+
+**Library and configuration.** Property tests use `hypothesis`, matching `reliquary-core`. Every property test runs a minimum of 100 examples and is tagged with the feature and property it implements, for example:
+
+```python
+# Feature: crypt-dashboard, Property 48: Redaction substitutes every occurrence in scope, and nowhere else, at a boundary
+@settings(max_examples=100)
+@given(grave_view_models(), workspace_prefixes())
+def test_redaction_boundary(grave, prefix):
+    ...
+```
+
+**Module boundaries drive test boundaries**, per `structure.md`: `tests/test_view.py`, `tests/test_auth.py`, `tests/test_redact.py` exercise the pure modules with no server and no filesystem beyond what Hypothesis strategies need. `tests/test_server.py` drives `CryptRequestHandler` through `http.client` against a server bound to an ephemeral port on `127.0.0.1` in a background thread, torn down after each test. `tests/test_export.py` and `tests/test_cli_crypt.py` use `tmp_path` and `RELIQUARY_HOME` pointed at a temporary Store, per `testing.md` (inherited from `reliquary-core`; this spec's tests never touch the real Store).
+
+**Generators.** Hypothesis strategies cover: Manifest-shaped dicts with randomized Status, Status_Reasons, Captured_Files, Skipped_Files, and Restore_Records (reusing the shape from `reliquary-core`'s `tests/strategies.py` where possible); HTTP header dicts with randomized Host/Origin/Content-Type/Session_Token values, including boundary cases (missing, empty, near-miss port numbers); request bodies with randomized `overwrite` field values and randomized path lists including non-string entries; and pairs of workspace path strings for the redaction boundary property, including deliberately crafted sibling-prefix collisions.
+
+**Example-based and smoke tests** cover: the fixed root-page HTML shape with the embedded config blob, the fixed `index.html`/CSS/JS asset list and their total size under 1 MiB, a grep-based scan of every static asset file and every message-string literal for em/en dashes and out-of-scope terms (the scanner itself is exercised by Property 33/34 against generated text, and this smoke test runs it once against the real bundled files), the fixed four-color contrast table check (Property 36) run once against the real `theme.css` values, and a one-time `reliquary crypt --help` text check for forbidden characters.
+
+**Accessibility checks not amenable to automated testing in this stack** (keyboard operability of every control, visible focus behavior, the Raise_Preview focus trap, usability at 320px width and 200% zoom, text legibility over imagery) are documented as a manual review checklist rather than claimed as automatically verified, consistent with the honest-claims rule: nothing here is asserted as tested unless a test in this suite actually covers it.
+
+**Out of scope for this spec's test suite**: `reliquary-core`'s own Hook, Store, Manifest, and Restore_Engine tests, which live in that spec.
