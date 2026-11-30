@@ -29,7 +29,7 @@ Conventions that apply to every task:
     - Manifest strategies are added later in task 4.3. Strategies used by a single test module may stay inside that module
     - _Requirements: 28.1_
 
-- [ ] 2. Implement `detect.py` (pure, no filesystem access)
+- [x] 2. Implement `detect.py` (pure, no filesystem access)
   - [x] 2.1 Implement the tokenizer, segment splitting and shell wrapper descent
     - Define the `PatternId` string enum (nine members) and the `PatternMatch` dataclass (`pattern_id`, `raw_targets`, `flags`)
     - Implement a tolerant tokenizer built on `shlex`-style rules that never raises and reports `parse_failure` for unbalanced quotes or stray escapes
@@ -78,11 +78,11 @@ Conventions that apply to every task:
     - **Property 6: All matched patterns in a command are reported**
     - **Validates: Requirements 5.5**
 
-  - [-] 2.11 Write property test for flagging untokenizable pattern-like text
+  - [x] 2.11 Write property test for flagging untokenizable pattern-like text
     - **Property 7: Untokenizable but pattern-looking command text is flagged**
     - **Validates: Requirements 5.7**
 
-  - [~] 2.12 Write property test for unresolvable token classification
+  - [x] 2.12 Write property test for unresolvable token classification
     - **Property 8: Unresolvable directory and target tokens are classified consistently**
     - **Validates: Requirements 1.11, 5.8, 7.9**
 
@@ -216,19 +216,19 @@ Conventions that apply to every task:
     - `test_pattern_git_checkout`: both `git checkout -- <paths>` (only matching modified files captured) and `git checkout .` (all modified files captured)
     - _Requirements: 4.4, 7.3, 28.3_
 
-  - [~] 6.9 Write the `git_restore` pattern test
+  - [x] 6.9 Write the `git_restore` pattern test
     - `test_pattern_git_restore`: work tree restore of modified files is captured and recoverable
     - _Requirements: 4.5, 7.3, 28.3_
 
-  - [~] 6.10 Write the `git_stash_untracked` pattern test
+  - [x] 6.10 Write the `git_stash_untracked` pattern test
     - `test_pattern_git_stash_untracked`: both `-u` and `--include-untracked`, modified plus untracked files captured
     - _Requirements: 4.6, 7.4, 28.3_
 
-  - [~] 6.11 Write the `rm` pattern test
+  - [x] 6.11 Write the `rm` pattern test
     - `test_pattern_rm`: `rm file`, `rm -f`, `rm -r dir/` and `rm -rf dir/` against files with synthetic content, recursive capture and restore
     - _Requirements: 4.7, 7.5, 28.3_
 
-  - [~] 6.12 Write the `mv_overwrite` pattern test
+  - [-] 6.12 Write the `mv_overwrite` pattern test
     - `test_pattern_mv_overwrite`: `mv` onto an existing file captures the destination, and `mv` onto a path that does not exist matches nothing and creates no Manifest
     - _Requirements: 4.8, 7.6, 28.3_
 
@@ -365,19 +365,19 @@ Conventions that apply to every task:
     - **Property 39: Workspace containment is absolute and request-independent**
     - **Validates: Requirements 18.1, 18.2, 18.3**
 
-  - [~] 7.10 Write property test for preview
+  - [x] 7.10 Write property test for preview
     - **Property 40: Preview predicts without mutating, and matches a real restore's decision**
     - **Validates: Requirements 15.1, 15.2, 15.3, 15.7**
 
-  - [~] 7.11 Write property test for NOTHING_AT_RISK restore
+  - [x] 7.11 Write property test for NOTHING_AT_RISK restore
     - **Property 41: NOTHING_AT_RISK short-circuits cleanly**
     - **Validates: Requirements 15.8, 20.7**
 
-  - [~] 7.12 Write property test for selection
+  - [x] 7.12 Write property test for selection
     - **Property 42: Selection partitions files exactly**
     - **Validates: Requirements 20.1, 20.2, 20.3**
 
-  - [~] 7.13 Write property test for skipped files and unknown paths
+  - [-] 7.13 Write property test for skipped files and unknown paths
     - **Property 43: Skipped files and unknown paths are reported, not silently dropped**
     - **Validates: Requirements 20.4, 20.5**
 

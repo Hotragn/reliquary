@@ -527,7 +527,7 @@ def test_failed_displaced_capture_leaves_existing_file_unchanged(env, monkeypatc
 # Property 35: Snapshot and restore round trip (task 7.5)
 # ---------------------------------------------------------------------------
 
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import assume, given, settings  # noqa: E402
 
 from strategies import file_sets  # noqa: E402
 
@@ -1212,3 +1212,604 @@ def test_property_39_workspace_containment_is_absolute(
             if selected is None or rel in selected:
                 assert by_path[rel].outcome == Outcome.FAILED
                 assert by_path[rel].outcome_reason == OutcomeReason.OUTSIDE_WORKSPACE
+
+
+# ---------------------------------------------------------------------------
+# Property 40: Preview predicts without mutating, and matches a real restore's decision (task 7.10)
+# ---------------------------------------------------------------------------
+
+_PREVIEW_KINDS = (
+    "absent",
+    "missing_blob",
+    "file",
+    "symlink",
+    "dangling_symlink",
+    "directory",
+    "fifo",
+)
+_PREVIEW_PREFIXES = ("", "sub/", "sub/deep/")
+
+
+def _preview_tree_snapshot(root: Path) -> dict:
+    """Everything under ``root`` without following links or reading a FIFO.
+
+    Regular files map to their bytes and mtime, links to their target, other
+    entries to their file type. Directories are listed too, so a created parent
+    directory shows up as a difference.
+    """
+    snap: dict[str, object] = {}
+    for current, dirs, files in os.walk(root, followlinks=False):
+        for name in [*dirs, *files]:
+            path = Path(current) / name
+            rel = path.relative_to(root).as_posix()
+            st_ = os.lstat(path)
+            if stat.S_ISLNK(st_.st_mode):
+                snap[rel] = ("link", os.readlink(path))
+            elif stat.S_ISREG(st_.st_mode):
+                snap[rel] = ("file", path.read_bytes(), st_.st_mtime_ns)
+            else:
+                snap[rel] = ("other", stat.S_IFMT(st_.st_mode))
+    return snap
+
+
+def _store_snapshot(home: Path) -> dict[str, bytes]:
+    """Every file in the Store (blobs, manifests, anything else) to its bytes."""
+    if not home.exists():
+        return {}
+    return {
+        p.relative_to(home).as_posix(): p.read_bytes() for p in home.rglob("*") if p.is_file()
+    }
+
+
+def _decision(entry) -> tuple:
+    """The parts of a Restore_Entry that a preview must predict exactly."""
+    return (
+        entry.path,
+        entry.outcome,
+        entry.outcome_reason,
+        entry.skip_reason_code,
+        entry.error_class,
+    )
+
+
+# Feature: reliquary-core, Property 40: Preview predicts without mutating, and matches a real restore's decision
+@settings(max_examples=150, deadline=None)
+@given(
+    data=st.data(),
+    kinds=st.lists(st.sampled_from(_PREVIEW_KINDS), min_size=1, max_size=7),
+    prefixes=st.lists(st.sampled_from(_PREVIEW_PREFIXES), min_size=7, max_size=7),
+    contents=st.lists(st.binary(max_size=40), min_size=7, max_size=7),
+    skipped_codes=st.lists(st.sampled_from(list(ReasonCode)), max_size=3),
+    overwrite=st.booleans(),
+)
+def test_property_40_preview_predicts_without_mutating(
+    data, kinds, prefixes, contents, skipped_codes, overwrite
+):
+    """**Validates: Requirements 15.1, 15.2, 15.3, 15.7**
+
+    One grave mixes captured files whose targets are absent, an existing file,
+    a symlink, a dangling symlink, a directory or a FIFO, or whose Blob is
+    missing, plus skipped files and requested paths that are not in the grave.
+    The caller gives no selection or an arbitrary one, with or without the
+    Overwrite_Flag. Preview returns one entry per captured, skipped and unknown
+    requested path, each with a closed-set Outcome, a reason unless it predicts
+    restored_verified, and verified null. It leaves the Workspace, every Blob and
+    every Manifest byte-identical and appends no Restore_Record. A real restore
+    afterward makes the same decision for every file, and verifies exactly the
+    files the preview predicted would be restored.
+    """
+    with grave_env() as env:
+        captured: dict[str, bytes] = {}
+        rel_by_kind: list[tuple[str, str]] = []
+        for i, kind in enumerate(kinds):
+            rel = f"{prefixes[i]}f{i}.bin"
+            # The index byte keeps every digest distinct, so removing one Blob
+            # cannot affect another file.
+            captured[rel] = contents[i] + bytes([i])
+            rel_by_kind.append((kind, rel))
+        skipped = {f"skipped{i}.bin": code for i, code in enumerate(skipped_codes)}
+        grave = make_grave(env, captured, skipped=skipped)
+
+        for kind, rel in rel_by_kind:
+            if kind == "missing_blob":
+                store.blob_path(grave.digest(rel)).unlink()
+            elif kind != "absent":
+                _make_target(env, kind, rel, b"current synthetic bytes")
+
+        unknown = ["not-in-grave.txt", "../outside.txt"]
+        pool = [*captured, *skipped, *unknown]
+        selection = data.draw(
+            st.one_of(st.none(), st.lists(st.sampled_from(pool), max_size=len(pool) + 2)),
+            label="selection",
+        )
+
+        ws_before = _preview_tree_snapshot(env.workspace)
+        store_before = _store_snapshot(env.home)
+
+        previewed = restore.preview(grave.event_id, selection, overwrite)
+
+        # Preview changes nothing and records nothing (Requirement 15.7).
+        assert _preview_tree_snapshot(env.workspace) == ws_before
+        assert _store_snapshot(env.home) == store_before
+        assert grave.manifest().restore_records == []
+
+        # One entry per captured file, skipped file and unknown requested path (15.1).
+        requested = set(selection) if selection is not None else set()
+        expected_paths = [*captured, *skipped, *(p for p in dict.fromkeys(selection or []) if p in unknown)]
+        assert previewed.is_preview is True
+        assert previewed.note is None
+        assert [e.path for e in previewed.entries] == expected_paths
+        assert len(set(expected_paths)) == len(expected_paths)
+
+        # Closed-set Outcomes, a reason unless restored_verified, verified null (15.2, 15.3).
+        for entry in previewed.entries:
+            assert entry.outcome in set(Outcome)
+            if entry.outcome == Outcome.RESTORED_VERIFIED:
+                assert entry.outcome_reason is None
+            else:
+                assert entry.outcome_reason in set(OutcomeReason)
+            assert entry.verified is None
+        assert previewed.summary == {
+            o.value: sum(1 for e in previewed.entries if e.outcome == o) for o in Outcome
+        }
+
+        # The predictions for files that need no real work are fixed by the inputs.
+        for kind, rel in rel_by_kind:
+            entry = entry_for(previewed, rel)
+            if selection is not None and rel not in requested:
+                expect = (Outcome.NOT_REQUESTED, OutcomeReason.NOT_SELECTED)
+            elif kind == "absent":
+                expect = (Outcome.RESTORED_VERIFIED, None)
+            elif kind == "missing_blob":
+                expect = (Outcome.FAILED, OutcomeReason.BLOB_MISSING)
+            elif kind == "file" and overwrite:
+                expect = (Outcome.RESTORED_VERIFIED, None)
+            else:
+                expect = (Outcome.REFUSED_EXISTS, _EXPECTED_REFUSAL[kind])
+            assert (entry.outcome, entry.outcome_reason) == expect, (kind, rel)
+        for rel in skipped:
+            entry = entry_for(previewed, rel)
+            if selection is not None and rel not in requested:
+                assert (entry.outcome, entry.outcome_reason) == (
+                    Outcome.NOT_REQUESTED,
+                    OutcomeReason.NOT_SELECTED,
+                )
+            else:
+                assert (entry.outcome, entry.outcome_reason) == (
+                    Outcome.FAILED,
+                    OutcomeReason.NOT_CAPTURED,
+                )
+                assert entry.skip_reason_code == skipped[rel]
+
+        # A real restore with the same arguments makes the same decision for every file.
+        result = restore.restore(grave.event_id, selection, overwrite)
+
+        assert result.is_preview is False
+        assert result.recorded is True
+        assert [_decision(e) for e in result.entries] == [_decision(e) for e in previewed.entries]
+        for predicted, actual in zip(previewed.entries, result.entries):
+            if predicted.outcome == Outcome.RESTORED_VERIFIED:
+                assert actual.verified is True
+                assert (env.workspace / actual.path).read_bytes() == captured[actual.path]
+            else:
+                assert actual.verified in (False, None)
+            assert (actual.displaced_blob is not None) == (actual.path in previewed.would_displace)
+        assert previewed.would_displace == [
+            e.path for e in result.entries if e.displaced_blob is not None
+        ]
+        assert result.summary == previewed.summary
+        assert result.all_selected_verified is previewed.all_selected_verified
+
+        # Exactly one Restore_Record was appended, with the same entries.
+        records = grave.manifest().restore_records
+        assert len(records) == 1
+        assert [_decision(e) for e in records[0].entries] == [_decision(e) for e in previewed.entries]
+
+
+# ---------------------------------------------------------------------------
+# Property 41: NOTHING_AT_RISK short-circuits cleanly (task 7.11)
+# ---------------------------------------------------------------------------
+
+
+def _make_nothing_at_risk_grave(env: Env) -> str:
+    """Write a NOTHING_AT_RISK Manifest (zero candidates) and return its Event_Id."""
+    event_id = manifest.new_event_id()
+    manifest.write(
+        manifest.Manifest(
+            event_id=event_id,
+            created_at="2026-01-02T03:04:05.000Z",
+            command="rm -rf synthetic",
+            workspace=str(env.workspace),
+            status=Status.NOTHING_AT_RISK,
+            pattern_ids=["rm"],
+            status_reasons=[
+                StatusReason(
+                    code=manifest.REASON_NO_CANDIDATES,
+                    message=manifest.NOTHING_AT_RISK_TEXT,
+                )
+            ],
+            candidates=[],
+            captured_files=[],
+            skipped_files=[],
+        )
+    )
+    return event_id
+
+
+_NAR_PATH_POOL = (
+    "a.txt",
+    "dir/b.bin",
+    "../outside.txt",
+    "/etc/synthetic-absolute",
+    "not-in-grave.txt",
+    "",
+)
+
+
+# Feature: reliquary-core, Property 41: NOTHING_AT_RISK short-circuits cleanly
+@settings(max_examples=150, deadline=None)
+@given(
+    existing=st.dictionaries(
+        st.sampled_from(["a.txt", "dir/b.bin", "dir/sub/c.txt", "d.txt"]),
+        st.binary(max_size=40),
+        max_size=4,
+    ),
+    orphan_blobs=st.lists(st.binary(max_size=40), max_size=3),
+    selection=st.one_of(
+        st.none(), st.lists(st.sampled_from(_NAR_PATH_POOL), max_size=5)
+    ),
+    overwrite=st.booleans(),
+)
+def test_property_41_nothing_at_risk_short_circuits(existing, orphan_blobs, selection, overwrite):
+    """**Validates: Requirements 15.8, 20.7**
+
+    The Workspace holds arbitrary files and the Store holds unrelated Blobs.
+    Preview of a NOTHING_AT_RISK Event returns zero entries and the note
+    ``nothing_to_restore`` for any selection and either Overwrite_Flag. Restore
+    does the same when no selection is given. Neither performs a file operation:
+    the Workspace tree (files, links, directories) and every file in the Store,
+    Manifest included, are byte-identical afterward, and no Restore_Record is
+    appended. Results carry the bytes-only verification note.
+    """
+    with grave_env() as env:
+        for rel, data in existing.items():
+            put(env, rel, data)
+        for data in orphan_blobs:
+            store.write_blob(data)
+        event_id = _make_nothing_at_risk_grave(env)
+
+        ws_before = _preview_tree_snapshot(env.workspace)
+        store_before = _store_snapshot(env.home)
+
+        def check(result: restore.RestoreResult, *, is_preview: bool) -> None:
+            assert result.event_id == event_id
+            assert result.is_preview is is_preview
+            assert result.entries == []
+            assert result.note == manifest.NOTE_NOTHING_TO_RESTORE == "nothing_to_restore"
+            assert result.summary == {o.value: 0 for o in Outcome}
+            assert result.recorded is True
+            assert result.verification_scope_note == manifest.VERIFICATION_SCOPE_NOTE
+            as_dict = result.to_dict()
+            assert as_dict["entries"] == []
+            assert as_dict["note"] == "nothing_to_restore"
+            assert as_dict["verification_scope_note"] == manifest.VERIFICATION_SCOPE_NOTE
+            # Nothing changed anywhere.
+            assert _preview_tree_snapshot(env.workspace) == ws_before
+            assert _store_snapshot(env.home) == store_before
+            assert manifest.read(event_id).restore_records == []
+
+        # Preview short-circuits whatever the selection and flag (Requirement 15.8).
+        check(restore.preview(event_id, selection, overwrite), is_preview=True)
+
+        # Restore short-circuits when no path list is given (Requirement 20.7).
+        check(restore.restore(event_id, None, overwrite), is_preview=False)
+        # Repeating it changes nothing either.
+        check(restore.restore(event_id, None, overwrite), is_preview=False)
+
+
+# ---------------------------------------------------------------------------
+# Property 42: Selection partitions files exactly (task 7.12)
+# ---------------------------------------------------------------------------
+
+_SEL_CAPTURED_POOL = ("a.txt", "dir/b.bin", "dir/sub/c.txt", "d.txt", "e.txt")
+_SEL_SKIPPED_POOL = ("s1.txt", "dir/s2.txt")
+_SEL_UNKNOWN_POOL = ("u1.txt", "dir/u2.txt")
+
+
+def _workspace_files(root: Path) -> set[str]:
+    """Relative paths of every regular file under the Workspace."""
+    return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+
+
+# Feature: reliquary-core, Property 42: Selection partitions files exactly
+@settings(max_examples=150, deadline=None)
+@given(
+    data=st.data(),
+    captured=st.dictionaries(
+        st.sampled_from(_SEL_CAPTURED_POOL), st.binary(max_size=40), min_size=1, max_size=5
+    ),
+    skipped=st.dictionaries(
+        st.sampled_from(_SEL_SKIPPED_POOL), st.sampled_from(list(ReasonCode)), max_size=2
+    ),
+    mode=st.sampled_from(["none", "empty", "subset"]),
+)
+def test_property_42_selection_partitions_files_exactly(data, captured, skipped, mode):
+    """**Validates: Requirements 20.1, 20.2, 20.3**
+
+    With no selection every Captured_File is processed. With a list, only the
+    Captured_Files named in it are processed and every other Captured_File and
+    Skipped_File is ``not_requested`` / ``not_selected`` with no file operation,
+    so an empty list selects nothing. Every file of the Event appears in exactly
+    one entry, a duplicated request path never duplicates an entry, and a path
+    that is not in the Event gets one ``not_in_grave`` entry. A preview decides
+    the same way and writes nothing.
+    """
+    grave_paths = [*captured, *skipped]
+    if mode == "none":
+        selection = None
+    elif mode == "empty":
+        selection = []
+    else:
+        picked = data.draw(
+            st.lists(st.sampled_from([*grave_paths, *_SEL_UNKNOWN_POOL]), min_size=1, max_size=8),
+            label="picked",
+        )
+        # Duplicates are allowed on purpose: the request may repeat a path.
+        selection = picked
+
+    with grave_env() as env:
+        grave = make_grave(env, captured, skipped=skipped)
+        manifest_before = grave.manifest()
+
+        selected = set(grave_paths) if selection is None else set(selection)
+        expected_unknown = (
+            [] if selection is None else [p for p in dict.fromkeys(selection) if p not in grave_paths]
+        )
+
+        def check_entries(result: restore.RestoreResult, *, executed: bool) -> None:
+            paths = [e.path for e in result.entries]
+            # Every grave file once, every unknown requested path once, nothing else.
+            assert len(paths) == len(set(paths))
+            assert set(paths) == {*grave_paths, *expected_unknown}
+            assert [p for p in paths if p not in grave_paths] == expected_unknown
+            assert result.is_preview is (not executed)
+
+            for rel in captured:
+                entry = entry_for(result, rel)
+                if rel in selected:
+                    assert entry.outcome == Outcome.RESTORED_VERIFIED
+                    assert entry.outcome_reason is None
+                    assert entry.verified is (True if executed else None)
+                else:
+                    assert entry.outcome == Outcome.NOT_REQUESTED
+                    assert entry.outcome_reason == OutcomeReason.NOT_SELECTED
+                    assert entry.verified is None
+            for rel, code in skipped.items():
+                entry = entry_for(result, rel)
+                if rel in selected:
+                    assert entry.outcome == Outcome.FAILED
+                    assert entry.outcome_reason == OutcomeReason.NOT_CAPTURED
+                    assert entry.skip_reason_code == code
+                else:
+                    assert entry.outcome == Outcome.NOT_REQUESTED
+                    assert entry.outcome_reason == OutcomeReason.NOT_SELECTED
+                    assert entry.verified is None
+            for rel in expected_unknown:
+                entry = entry_for(result, rel)
+                assert entry.outcome == Outcome.FAILED
+                assert entry.outcome_reason == OutcomeReason.NOT_IN_GRAVE
+
+            tally = {o.value: 0 for o in Outcome}
+            for entry in result.entries:
+                tally[Outcome(entry.outcome).value] += 1
+            assert result.summary == tally
+            # Every selected Captured_File restores here, so completeness holds.
+            assert result.all_selected_verified is True
+
+        # Preview first: it decides the same way and touches nothing.
+        previewed = restore.preview(grave.event_id, selection)
+        check_entries(previewed, executed=False)
+        assert _workspace_files(env.workspace) == set()
+        assert grave.manifest().restore_records == []
+
+        result = restore.restore(grave.event_id, selection)
+        check_entries(result, executed=True)
+        assert result.recorded is True
+        assert [(e.path, e.outcome, e.outcome_reason) for e in result.entries] == [
+            (e.path, e.outcome, e.outcome_reason) for e in previewed.entries
+        ]
+
+        # Only selected Captured_Files were written, with their exact bytes.
+        wanted = {rel for rel in captured if rel in selected}
+        assert _workspace_files(env.workspace) == wanted
+        for rel in wanted:
+            assert (env.workspace / rel).read_bytes() == captured[rel]
+        for rel in set(captured) - wanted:
+            assert not os.path.lexists(env.workspace / rel)
+
+        # One Restore_Record holds one entry for every file of the result,
+        # and the Event's own captured and skipped data is unchanged.
+        after = grave.manifest()
+        assert len(after.restore_records) == 1
+        record = after.restore_records[0]
+        assert [e.path for e in record.entries] == [e.path for e in result.entries]
+        assert after.captured_files == manifest_before.captured_files
+        assert after.skipped_files == manifest_before.skipped_files
+
+        if selection is None:
+            assert wanted == set(captured)
+        if selection == []:
+            assert wanted == set()
+            assert {e.outcome for e in result.entries} == {Outcome.NOT_REQUESTED}
+
+
+# ---------------------------------------------------------------------------
+# Property 43: Skipped files and unknown paths are reported, not silently dropped (task 7.13)
+# ---------------------------------------------------------------------------
+
+_SKIP_CAPTURED_POOL = ("a.txt", "dir/b.bin", "dir/sub/c.txt", "d.txt")
+_SKIP_SKIPPED_POOL = ("s1.txt", "dir/s2.txt", "dir/sub/s3.bin", "s4.log")
+_SKIP_UNKNOWN_POOL = (
+    "u1.txt",
+    "dir/u2.txt",
+    "dir/sub/u3.txt",
+    "../escape.txt",
+    "a/../b.txt",
+    "a.txt.other",
+    "with space.txt",
+    "ABSOLUTE",  # replaced by an absolute path inside the test
+)
+
+
+# Feature: reliquary-core, Property 43: Skipped files and unknown paths are reported, not silently dropped
+@settings(max_examples=150, deadline=None)
+@given(
+    data=st.data(),
+    captured=st.dictionaries(
+        st.sampled_from(_SKIP_CAPTURED_POOL), st.binary(max_size=40), min_size=0, max_size=4
+    ),
+    skipped=st.dictionaries(
+        st.sampled_from(_SKIP_SKIPPED_POOL), st.sampled_from(list(ReasonCode)), min_size=1, max_size=4
+    ),
+    requested_unknown=st.lists(st.sampled_from(_SKIP_UNKNOWN_POOL), min_size=1, max_size=6),
+    use_selection=st.booleans(),
+    existing_bytes=st.binary(max_size=24),
+)
+def test_property_43_skipped_files_and_unknown_paths_are_reported(
+    data, captured, skipped, requested_unknown, use_selection, existing_bytes
+):
+    """**Validates: Requirements 20.4, 20.5**
+
+    Every Skipped_File that is selected (or all of them, when no list is given)
+    gets one ``failed`` / ``not_captured`` entry that carries its original
+    Reason_Code. Every requested path that is neither captured nor skipped gets
+    exactly one ``failed`` / ``not_in_grave`` entry, including a repeated path and
+    a path that looks like a Workspace escape. Processing continues past them, so
+    selected Captured_Files still restore. None of these paths gets a file, a
+    Blob or a changed file, whether a file already sits there or not, and
+    preview and restore decide the same way.
+    """
+    with grave_env() as env:
+        absolute = str(env.base / "outside" / "abs.txt")
+        unknown_pool = [absolute if p == "ABSOLUTE" else p for p in requested_unknown]
+        grave_paths = [*captured, *skipped]
+        unknown = [p for p in unknown_pool if p not in grave_paths]
+        assume(unknown)
+
+        if use_selection:
+            from_grave = data.draw(
+                st.lists(st.sampled_from(grave_paths), max_size=len(grave_paths)), label="from_grave"
+            )
+            selection = [*from_grave, *unknown]
+            shuffled = data.draw(st.permutations(selection), label="order")
+            # Repeat one path on purpose: the request may name a path twice.
+            selection = [*shuffled, shuffled[0]]
+        else:
+            # Without a list, unknown paths cannot be requested at all.
+            selection = None
+
+        grave = make_grave(env, captured, skipped=skipped)
+        manifest_before = grave.manifest()
+
+        # Files that already sit at skipped or relative unknown paths must stay as they are.
+        preexisting: dict[str, bytes] = {}
+        for rel in [*skipped, *unknown]:
+            if os.path.isabs(rel) or ".." in rel.split("/") or rel in preexisting:
+                continue
+            if data.draw(st.booleans(), label=f"exists:{rel}"):
+                preexisting[rel] = existing_bytes + rel.encode("utf-8")
+                put(env, rel, preexisting[rel])
+
+        selected = set(grave_paths) if selection is None else set(selection)
+        expected_unknown = [] if selection is None else list(dict.fromkeys(unknown))
+        blobs_before = blob_files()
+        base_listing = sorted(p.name for p in env.base.iterdir())
+
+        def check(result: restore.RestoreResult, *, executed: bool) -> None:
+            paths = [e.path for e in result.entries]
+            # Nothing dropped, nothing duplicated, nothing invented.
+            assert len(paths) == len(set(paths))
+            assert set(paths) == {*grave_paths, *expected_unknown}
+
+            for rel, code in skipped.items():
+                entry = entry_for(result, rel)
+                if rel in selected:
+                    assert entry.outcome == Outcome.FAILED
+                    assert entry.outcome_reason == OutcomeReason.NOT_CAPTURED
+                    assert entry.skip_reason_code == code
+                    assert entry.verified is not True
+                    assert entry.displaced_blob is None
+                else:
+                    assert entry.outcome == Outcome.NOT_REQUESTED
+                    assert entry.outcome_reason == OutcomeReason.NOT_SELECTED
+            for rel in expected_unknown:
+                entry = entry_for(result, rel)
+                assert entry.outcome == Outcome.FAILED
+                assert entry.outcome_reason == OutcomeReason.NOT_IN_GRAVE
+                assert entry.skip_reason_code is None
+                assert entry.verified is not True
+                assert entry.displaced_blob is None
+            # Processing continued: selected Captured_Files are still handled.
+            for rel in captured:
+                entry = entry_for(result, rel)
+                if rel in selected:
+                    assert entry.outcome == Outcome.RESTORED_VERIFIED
+                    assert entry.verified is (True if executed else None)
+                else:
+                    assert entry.outcome == Outcome.NOT_REQUESTED
+
+            # The summary counts the failures too.
+            failed = sum(1 for e in result.entries if e.outcome == Outcome.FAILED)
+            assert result.summary[Outcome.FAILED.value] == failed
+            assert failed == len(expected_unknown) + sum(1 for rel in skipped if rel in selected)
+            assert result.is_preview is (not executed)
+
+        def untouched() -> None:
+            # No file, link or directory appeared for a skipped or unknown path.
+            for rel in [*skipped, *unknown]:
+                if os.path.isabs(rel) or ".." in rel.split("/"):
+                    continue
+                path = env.workspace / rel
+                if rel in preexisting:
+                    assert path.read_bytes() == preexisting[rel]
+                else:
+                    assert not os.path.lexists(path)
+            # Nothing was created outside the Workspace and Store.
+            assert sorted(p.name for p in env.base.iterdir()) == base_listing
+            assert not os.path.lexists(absolute)
+            assert blob_files() == blobs_before
+
+        previewed = restore.preview(grave.event_id, selection)
+        check(previewed, executed=False)
+        untouched()
+        assert _workspace_files(env.workspace) == set(preexisting)
+        assert grave.manifest().restore_records == []
+
+        result = restore.restore(grave.event_id, selection)
+        check(result, executed=True)
+        untouched()
+        assert result.recorded is True
+        assert [(e.path, e.outcome, e.outcome_reason, e.skip_reason_code) for e in result.entries] == [
+            (e.path, e.outcome, e.outcome_reason, e.skip_reason_code) for e in previewed.entries
+        ]
+
+        # Only selected Captured_Files were written, besides the pre-existing files.
+        wanted = {rel for rel in captured if rel in selected}
+        assert _workspace_files(env.workspace) == wanted | set(preexisting)
+        for rel in wanted:
+            assert (env.workspace / rel).read_bytes() == captured[rel]
+
+        # The reported entries are written back, with the Reason_Code kept.
+        after = grave.manifest()
+        assert len(after.restore_records) == 1
+        recorded = {e.path: e for e in after.restore_records[0].entries}
+        assert set(recorded) == {*grave_paths, *expected_unknown}
+        for rel, code in skipped.items():
+            if rel in selected:
+                assert recorded[rel].outcome_reason == OutcomeReason.NOT_CAPTURED
+                assert recorded[rel].skip_reason_code == code
+        for rel in expected_unknown:
+            assert recorded[rel].outcome == Outcome.FAILED
+            assert recorded[rel].outcome_reason == OutcomeReason.NOT_IN_GRAVE
+        assert after.captured_files == manifest_before.captured_files
+        assert after.skipped_files == manifest_before.skipped_files

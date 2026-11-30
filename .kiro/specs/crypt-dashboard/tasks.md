@@ -115,40 +115,40 @@ Key decisions carried from the design:
     - **Property 12: The "can be raised" count matches the tally**
     - **Validates: Requirements 7.8**
 
-  - [-]* 4.8 Write property test for grave detail completeness
+  - [x]* 4.8 Write property test for grave detail completeness
     - **Property 30: Grave detail rendering is complete and counts are consistent**
     - **Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5**
 
-  - [-]* 4.9 Write property test for grave list ordering, filtering and limits
+  - [x]* 4.9 Write property test for grave list ordering, filtering and limits
     - **Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds**
     - Cover ordering, status filter, limit clamping and `total` here; workspace scope is covered by the server list test in task 5.4
     - **Validates: Requirements 4.1, 4.3, 4.4, 4.5, 4.6, 4.7**
 
-  - [-]* 4.10 Write property test for corrupted manifests in the list
+  - [x]* 4.10 Write property test for corrupted manifests in the list
     - **Property 8: A corrupted Manifest is reported, not fatal, in the list**
     - **Validates: Requirements 4.8**
 
-  - [ ]* 4.11 Write property test for raise preview fidelity
+  - [x]* 4.11 Write property test for raise preview fidelity
     - **Property 14: Raise preview faithfully reflects `restore.preview` and never mutates**
     - **Validates: Requirements 9.2, 9.4**
 
-  - [ ]* 4.12 Write property test for default raise selection
+  - [x]* 4.12 Write property test for default raise selection
     - **Property 15: Default raise selection is exactly the restorable subset**
     - **Validates: Requirements 9.5**
 
-  - [ ]* 4.13 Write property test for confirm enablement
+  - [x]* 4.13 Write property test for confirm enablement
     - **Property 16: Confirm enablement tracks selection restorability**
     - **Validates: Requirements 9.8**
 
-  - [ ]* 4.14 Write property test for raise response fidelity
+  - [-]* 4.14 Write property test for raise response fidelity
     - **Property 18: Raise response mirrors the engine result unchanged**
     - **Validates: Requirements 10.5**
 
-  - [ ]* 4.15 Write property test for conditional warnings
+  - [-]* 4.15 Write property test for conditional warnings
     - **Property 21: Warnings appear exactly when triggered**
     - **Validates: Requirements 11.7, 11.8**
 
-  - [ ]* 4.16 Write property test for the completion announcement
+  - [-]* 4.16 Write property test for the completion announcement
     - **Property 22: A completed raise always announces and reloads**
     - Test the Python side: every raise response carries a non-empty announcement derived from its summary and the reload flag. The JavaScript consumer is covered by the manual review items in the Notes
     - **Validates: Requirements 11.9**
@@ -202,41 +202,41 @@ Key decisions carried from the design:
     - **Property 2: Only GET and POST are ever accepted**
     - **Validates: Requirements 2.2, 2.3**
 
-  - [-]* 5.7 Write property test for hardening headers
+  - [x]* 5.7 Write property test for hardening headers
     - **Property 3: Hardening headers are present on every response**
     - **Validates: Requirements 2.4, 2.5, 2.6**
 
-  - [-]* 5.8 Write property test for static path containment
+  - [x]* 5.8 Write property test for static path containment
     - **Property 4: Static file serving cannot escape `static/`**
     - Include `..`, URL-encoded traversal and absolute path inputs
     - **Validates: Requirements 3.5**
 
-  - [-]* 5.9 Write property test for Content-Type mapping
+  - [x]* 5.9 Write property test for Content-Type mapping
     - **Property 5: Content-Type matches the file extension**
     - **Validates: Requirements 3.6**
 
-  - [ ]* 5.10 Write property test for port selection
+  - [x]* 5.10 Write property test for port selection
     - **Property 6: Port selection is honored**
     - **Validates: Requirements 1.4, 1.5**
 
-  - [ ]* 5.11 Write property test for grave lookup and unknown ids
+  - [x]* 5.11 Write property test for grave lookup and unknown ids
     - **Property 9: Grave lookup is faithful and unknown ids are reported by name**
     - **Validates: Requirements 6.7, 6.8, 13.3**
 
-  - [ ]* 5.12 Write property test that recoverability preview never overwrites
+  - [x]* 5.12 Write property test that recoverability preview never overwrites
     - **Property 10: Recoverability is always previewed without overwrite**
     - Spy on `restore.preview` calls
     - **Validates: Requirements 7.1**
 
-  - [ ]* 5.13 Write property test for forced overwrite false
+  - [-]* 5.13 Write property test for forced overwrite false
     - **Property 17: Raise always forces Overwrite_Flag false**
     - **Validates: Requirements 10.1, 10.2, 10.3**
 
-  - [ ]* 5.14 Write property test for non-string paths
+  - [-]* 5.14 Write property test for non-string paths
     - **Property 27: Non-string paths are rejected before any engine call**
     - **Validates: Requirements 13.4**
 
-  - [ ]* 5.15 Write property test that the Store never shrinks
+  - [-]* 5.15 Write property test that the Store never shrinks
     - **Property 19: No crypt request sequence ever shrinks the Store**
     - Generate request sequences against a tmp Store and compare the Manifest and Blob file sets before and after
     - **Validates: Requirements 10.6**
@@ -285,22 +285,22 @@ Key decisions carried from the design:
     - Parse the custom properties from the real `theme.css` and compute WCAG ratios
     - **Validates: Requirements 14.1, 14.3**
 
-  - [ ]* 6.6 Write test for reduced-motion parity
+  - [-]* 6.6 Write test for reduced-motion parity
     - **Property 35: Reduced-motion rendering preserves information and controls**
     - Python-verifiable part: every animation or transition rule sits inside the `no-preference` guard, and the view model for any Grave contains the same text and controls regardless of motion
     - **Validates: Requirements 15.5**
 
-  - [ ]* 6.7 Write test for export-mode read-only presentation data
+  - [-]* 6.7 Write test for export-mode read-only presentation data
     - **Property 45: Export-mode rendering is always read-only and self-describing**
     - Python-verifiable part: exported detail data carries the disabled Raise state and fixed note, the per-file present or missing label matching `blob_present` with the target-not-checked statement, and no Session_Token-shaped value appears in any exported file
     - **Validates: Requirements 18.2, 18.3, 18.4, 18.6**
 
-  - [ ]* 6.8 Write test for mode selection
+  - [-]* 6.8 Write test for mode selection
     - **Property 46: Mode selection renders the correct code path**
     - Static check: `app.js` reads `mode` from the embedded config and references the `api.js` functions only on the live branch and the `data.js` loaders only on the export branch
     - **Validates: Requirements 18.7**
 
-  - [ ]* 6.9 Write test for client-side isolation of bad export files
+  - [-]* 6.9 Write test for client-side isolation of bad export files
     - **Property 47: Missing or corrupt exported data is isolated client-side**
     - Static check on `data.js` and `render.js` that each load failure is caught per file and reported by file name; combine with a fixture export containing a corrupt JSON file
     - **Validates: Requirements 18.8**
@@ -321,15 +321,15 @@ Key decisions carried from the design:
     - Put in `tests/test_export.py`
     - **Validates: Requirements 17.2, 17.6**
 
-  - [-]* 7.3 Write property test for export field fidelity
+  - [x]* 7.3 Write property test for export field fidelity
     - **Property 38: Exported Grave data is field-faithful, modulo redaction and source**
     - **Validates: Requirements 17.4, 17.7, 17.8, 19.7**
 
-  - [-]* 7.4 Write property test for blob presence flags
+  - [x]* 7.4 Write property test for blob presence flags
     - **Property 39: Exported blob-presence flags reflect the Store at export time**
     - **Validates: Requirements 17.5**
 
-  - [-]* 7.5 Write property test for unsafe destinations
+  - [x]* 7.5 Write property test for unsafe destinations
     - **Property 40: An unsafe export destination is always refused before any write**
     - **Validates: Requirements 17.9, 17.13**
 

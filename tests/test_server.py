@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 from unittest import mock
+from urllib.parse import quote
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -602,3 +603,879 @@ def test_property_2_unimplemented_method_on_a_route_is_405_not_a_route_error(
     assert status == 405
     assert spy.calls == []
     assert json.loads(data) == {"error": "method not allowed"}
+
+
+# ---------------------------------------------------------------------------
+# Task 5.7: Property 3 (hardening headers on every response)
+# ---------------------------------------------------------------------------
+
+_VALID_EVENT_ID = manifest_mod.new_event_id()
+
+_P3_PATHS = ALL_PATHS + [
+    "/api",
+    "/api/",
+    "/api/unknown/route",
+    f"/api/graves/{_VALID_EVENT_ID}",
+    f"/api/graves/{_VALID_EVENT_ID}/preview",
+    f"/api/graves/{_VALID_EVENT_ID}/raise",
+    "/api/graves/bad%20id",
+    "/static/css/missing.css",
+    "/static/../server.py",
+    "/static/%2e%2e/auth.py",
+    "/static/",
+    "/favicon.ico",
+]
+_P3_METHODS = ["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH"]
+_UNSAFE_SOURCE_PARTS = ("*", "http:", "https:", "data:", "unsafe-", "ws:")
+
+
+def _is_api_path(path: str) -> bool:
+    bare = path.split("?", 1)[0].split("#", 1)[0]
+    return bare == "/api" or bare.startswith("/api/")
+
+
+def _csp_directives(csp: str) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for part in csp.split(";"):
+        tokens = part.split()
+        if tokens:
+            out[tokens[0]] = tokens[1:]
+    return out
+
+
+def assert_hardened(path: str, headers: dict[str, str]) -> None:
+    """The header contract of Requirements 2.4, 2.5 and 2.6 for one response."""
+    assert headers.get("x-content-type-options") == "nosniff"
+    csp = headers.get("content-security-policy")
+    assert csp is not None
+    directives = _csp_directives(csp)
+    for name in ("script-src", "style-src", "img-src", "font-src"):
+        assert directives.get(name) == ["'self'"], (name, csp)
+    assert directives.get("frame-ancestors") == ["'none'"], csp
+    assert "default-src" in directives
+    for sources in directives.values():
+        for source in sources:
+            assert not any(part in source for part in _UNSAFE_SOURCE_PARTS), csp
+    assert "access-control-allow-origin" not in headers
+    if _is_api_path(path):
+        assert headers.get("cache-control") == "no-store"
+
+
+@contextlib.contextmanager
+def injected_failure(active: bool) -> Iterator[None]:
+    """Make every Store read and the root page render raise RuntimeError."""
+    if not active:
+        yield
+        return
+    boom = mock.Mock(side_effect=RuntimeError("synthetic failure text"))
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.object(manifest_mod, "read_all", boom))
+        stack.enter_context(mock.patch.object(manifest_mod, "read", boom))
+        stack.enter_context(
+            mock.patch.object(server, "CONFIG_PLACEHOLDER_TAG", "@@absent_placeholder@@")
+        )
+        yield
+
+
+def raw_exchange(live: Live, data: bytes) -> tuple[int, dict[str, str]]:
+    """Send raw bytes, read until the server closes, return (status, headers)."""
+    with socket.create_connection(("127.0.0.1", live.port), timeout=10) as sock:
+        sock.sendall(data)
+        chunks: list[bytes] = []
+        while True:
+            try:
+                chunk = sock.recv(65536)
+            except socket.timeout:
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+    head = b"".join(chunks).split(b"\r\n\r\n", 1)[0].decode("latin-1")
+    lines = head.split("\r\n")
+    status = int(lines[0].split()[1])
+    headers = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        headers[name.strip().lower()] = value.strip()
+    return status, headers
+
+
+def _post_headers(
+    live: Live, origin: str, token: str, content_type: str
+) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    if origin == "good":
+        headers["Origin"] = f"http://127.0.0.1:{live.port}"
+    elif origin == "evil":
+        headers["Origin"] = "http://evil.test"
+    if token == "good":
+        headers["X-Reliquary-Session-Token"] = live.token
+    elif token == "bad":
+        headers["X-Reliquary-Session-Token"] = "0" * 64
+    if content_type != "none":
+        headers["Content-Type"] = content_type
+    return headers
+
+
+class TestHardeningHeaderExamples:
+    """One example per status family, so the property is not the only witness."""
+
+    def test_each_status_family_is_hardened(self, live: Live) -> None:
+        good_post = _post_headers(live, "good", "good", "application/json")
+        cases: list[tuple[int, str, str, dict[str, Any]]] = [
+            (200, "GET", "/api/graves", {}),
+            (200, "GET", "/", {}),
+            (200, "GET", "/static/js/app.js", {}),
+            (403, "GET", "/api/graves", {"host": "evil.test"}),
+            (403, "GET", "/", {"host": "evil.test"}),
+            (404, "GET", "/api/unknown/route", {}),
+            (404, "GET", "/static/css/missing.css", {}),
+            (404, "GET", f"/api/graves/{_VALID_EVENT_ID}", {}),
+            (405, "PUT", "/api/graves", {}),
+            (405, "POST", "/api/graves", {}),
+            (405, "DELETE", "/", {}),
+            (
+                403,
+                "POST",
+                f"/api/graves/{_VALID_EVENT_ID}/raise",
+                {"headers": _post_headers(live, "good", "none", "application/json")},
+            ),
+            (
+                415,
+                "POST",
+                f"/api/graves/{_VALID_EVENT_ID}/raise",
+                {"headers": _post_headers(live, "good", "good", "text/plain"), "body": b"x"},
+            ),
+            (
+                400,
+                "POST",
+                f"/api/graves/{_VALID_EVENT_ID}/preview",
+                {"headers": good_post, "body": b"not json"},
+            ),
+        ]
+        for expected, method, path, kwargs in cases:
+            status, headers, _data = request(live, method, path, **kwargs)
+            assert status == expected, (method, path)
+            assert_hardened(path, headers)
+
+    def test_server_error_500_is_hardened_and_names_only_the_class(
+        self, live: Live
+    ) -> None:
+        with injected_failure(True):
+            for path in ("/api/graves", f"/api/graves/{_VALID_EVENT_ID}", "/"):
+                status, headers, data = request(live, "GET", path)
+                assert status == 500, path
+                assert_hardened(path, headers)
+                assert json.loads(data) == {"error": "RuntimeError"}
+                assert b"synthetic failure text" not in data
+            status, headers, _data = request(
+                live,
+                "POST",
+                f"/api/graves/{_VALID_EVENT_ID}/raise",
+                headers=_post_headers(live, "good", "good", "application/json"),
+                body=b'{"paths": null}',
+            )
+            assert status == 500
+            assert_hardened("/api/graves/x/raise", headers)
+
+    def test_library_generated_errors_are_hardened(self, live: Live) -> None:
+        # Only errors raised after the request version is known carry headers;
+        # the standard library answers earlier parse failures HTTP/0.9 style,
+        # with a bare body and no header section, so those are not testable here.
+        too_many_headers = b"GET / HTTP/1.1\r\nHost: x\r\n" + b"A: b\r\n" * 150 + b"\r\n"
+        for raw, expected in ((too_many_headers, 431),):
+            status, headers = raw_exchange(live, raw)
+            assert status == expected
+            assert headers.get("x-content-type-options") == "nosniff"
+            assert "frame-ancestors 'none'" in headers["content-security-policy"]
+            assert "access-control-allow-origin" not in headers
+
+
+# Feature: crypt-dashboard, Property 3: Hardening headers are present on every response
+@PBT
+@given(
+    path=st.sampled_from(_P3_PATHS),
+    method=st.sampled_from(_P3_METHODS),
+    bad_host=st.booleans(),
+    origin=st.sampled_from(["none", "good", "evil"]),
+    token=st.sampled_from(["none", "good", "bad"]),
+    content_type=st.sampled_from(["none", "application/json", "text/plain"]),
+    send_body=st.sampled_from([None, b"{}", b'{"paths": null}', b"not json"]),
+    fail=st.booleans(),
+)
+def test_property_3_hardening_headers_on_every_response(
+    live: Live,
+    path: str,
+    method: str,
+    bad_host: bool,
+    origin: str,
+    token: str,
+    content_type: str,
+    send_body: bytes | None,
+    fail: bool,
+) -> None:
+    """**Validates: Requirements 2.4, 2.5, 2.6**"""
+    headers = _post_headers(live, origin, token, content_type)
+    with injected_failure(fail):
+        status, resp_headers, data = request(
+            live,
+            method,
+            path,
+            host="evil.test" if bad_host else _DEFAULT_HOST,
+            headers=headers,
+            body=send_body if method in ("POST", "PUT", "PATCH", "DELETE") else None,
+        )
+    assert status in (200, 400, 403, 404, 405, 413, 415, 500)
+    assert_hardened(path, resp_headers)
+    if bad_host:
+        assert status == 403
+    # The root page is the one place the token legitimately appears.
+    if not (path == "/" and status == 200):
+        assert live.token.encode() not in data
+
+
+# ---------------------------------------------------------------------------
+# Shared fixture for Properties 4 and 5: a server over a synthetic static root
+# ---------------------------------------------------------------------------
+
+SECRET_BYTES = b"OUTSIDE_SECRET_SYNTHETIC_4412"
+EVIL_BYTES = b"SIBLING_PREFIX_SECRET_SYNTHETIC_9021"
+
+_STEMS = ["a", "b-c", "dotted.name", "MiXed"]
+_MAPPED_EXTENSIONS = [".html", ".css", ".js", ".json", ".svg", ".png"]
+_EXTENSION_CASES = _MAPPED_EXTENSIONS + [".HTML", ".Css", ".JS", ".Json", ".SVG", ".PNG"]
+_UNMAPPED_EXTENSIONS = ["", ".txt", ".map", ".woff2", ".gz", ".js.txt", ".htmlx"]
+_TYPED_FILES = [
+    f"types/{stem}{ext}"
+    for stem in _STEMS
+    for ext in _EXTENSION_CASES + _UNMAPPED_EXTENSIONS
+]
+
+# Expected media type (before any parameters) per mapped extension.
+_EXPECTED_MEDIA_TYPES: dict[str, set[str]] = {
+    ".html": {"text/html"},
+    ".css": {"text/css"},
+    ".js": {"text/javascript", "application/javascript"},
+    ".json": {"application/json"},
+    ".svg": {"image/svg+xml"},
+    ".png": {"image/png"},
+}
+_UNMAPPED_MEDIA_TYPE = "application/octet-stream"
+
+_REAL_STATIC_FILES = sorted(
+    p.relative_to(server.STATIC_ROOT).as_posix()
+    for p in server.STATIC_ROOT.rglob("*")
+    if p.is_file()
+)
+
+
+@dataclass
+class StaticSite:
+    live: Live
+    root: Path
+    base: Path
+    secret_path: Path
+    evil_path: Path
+
+
+@pytest.fixture(scope="module")
+def static_site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[StaticSite]:
+    base = tmp_path_factory.mktemp("static_site")
+    root = base / "static_root"
+    (root / "sub").mkdir(parents=True)
+    (root / "types").mkdir()
+    (root / "inside.txt").write_bytes(b"inside one")
+    (root / "sub" / "deep.txt").write_bytes(b"inside two")
+    for rel in _TYPED_FILES:
+        (root / rel).write_bytes(f"synthetic body for {rel}".encode())
+
+    secret = base / "secret.txt"
+    secret.write_bytes(SECRET_BYTES)
+    evil_dir = base / "static_root_evil"
+    evil_dir.mkdir()
+    evil = evil_dir / "evil.txt"
+    evil.write_bytes(EVIL_BYTES)
+    # Symlinks that point out of the static root.
+    (root / "link.txt").symlink_to(secret)
+    (root / "linkdir").symlink_to(evil_dir, target_is_directory=True)
+    (root / "sub" / "up.txt").symlink_to(Path("..") / ".." / "secret.txt")
+
+    httpd = server.CryptServer(
+        (server.BIND_ADDRESS, 0),
+        server.CryptRequestHandler,
+        session_token="f" * 64,
+        workspace=None,
+        static_root=root,
+    )
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    running = Live(httpd, thread, httpd.server_address[1], "f" * 64)
+    try:
+        yield StaticSite(running, root, base, secret, evil)
+    finally:
+        stop_server(running)
+
+
+# ---------------------------------------------------------------------------
+# Task 5.8: Property 4 (static serving cannot escape static/)
+# ---------------------------------------------------------------------------
+
+_SECRET_TOKEN = "@@SECRET_ABS@@"
+_EVIL_TOKEN = "@@EVIL_ABS@@"
+
+_P4_SEGMENTS = st.one_of(
+    st.sampled_from(
+        [
+            ".",
+            "..",
+            "%2e%2e",
+            "%2E%2E",
+            "%2e",
+            ".%2e",
+            "%2e.",
+            "...",
+            "inside.txt",
+            "sub",
+            "deep.txt",
+            "up.txt",
+            "link.txt",
+            "linkdir",
+            "evil.txt",
+            "secret.txt",
+            "static_root_evil",
+            "types",
+            "",
+            "%5c..%5csecret.txt",
+            "..%5csecret.txt",
+            "%00",
+            "inside.txt%00.png",
+            "%252e%252e",
+            "..%2fsecret.txt",
+            "%2e%2e%2fsecret.txt",
+            "%2e%2e%2fstatic_root_evil%2fevil.txt",
+            "%c0%ae%c0%ae",
+            _SECRET_TOKEN,
+            _EVIL_TOKEN,
+            "etc%2fpasswd",
+        ]
+    ),
+    st.text(alphabet=string.ascii_letters + string.digits + "._-", min_size=1, max_size=8),
+)
+_P4_TAILS = st.lists(
+    st.tuples(st.sampled_from(["/", "%2f", "%2F", "//"]), _P4_SEGMENTS),
+    min_size=1,
+    max_size=6,
+).map(lambda parts: "".join(sep + seg for sep, seg in parts))
+
+_P4_FIXED_TAILS = [
+    "/etc/passwd",
+    "//etc/passwd",
+    "%2fetc%2fpasswd",
+    "../secret.txt",
+    "%2e%2e/secret.txt",
+    "..%2fsecret.txt",
+    "sub/../../secret.txt",
+    "link.txt",
+    "linkdir/evil.txt",
+    "sub/up.txt",
+    "../static_root_evil/evil.txt",
+    "",
+]
+
+
+def _expected_static_body(root: Path, tail: str) -> bytes | None:
+    """Independent oracle: the bytes the server may serve for this tail, or None."""
+    from urllib.parse import unquote
+
+    decoded = unquote(tail, errors="replace")
+    if not decoded or "\x00" in decoded or ".." in decoded.split("/"):
+        return None
+    real_root = os.path.realpath(root)
+    target = os.path.realpath(os.path.join(real_root, decoded))
+    if os.path.commonpath([real_root, target]) != real_root:
+        return None
+    if not os.path.isfile(target):
+        return None
+    return Path(target).read_bytes()
+
+
+def _check_static_tail(site: StaticSite, tail: str) -> None:
+    tail = tail.replace(_SECRET_TOKEN, str(site.secret_path)).replace(
+        _EVIL_TOKEN, str(site.evil_path)
+    )
+    status, headers, data = request(site.live, "GET", "/static/" + tail)
+    assert SECRET_BYTES not in data
+    assert EVIL_BYTES not in data
+    expected = _expected_static_body(site.root, tail)
+    if expected is None:
+        assert status == 404, tail
+    else:
+        assert status == 200, tail
+        assert data == expected
+    assert_hardened("/static/" + tail, headers)
+
+
+class TestStaticContainmentExamples:
+    @pytest.mark.parametrize("tail", _P4_FIXED_TAILS)
+    def test_known_escape_inputs_are_404(self, static_site: StaticSite, tail: str) -> None:
+        status, _headers, data = request(static_site.live, "GET", "/static/" + tail)
+        assert status == 404
+        assert SECRET_BYTES not in data and EVIL_BYTES not in data
+
+    def test_absolute_path_input_is_404(self, static_site: StaticSite) -> None:
+        for absolute in (str(static_site.secret_path), str(static_site.evil_path)):
+            for sep in ("/", "%2f"):
+                status, _h, data = request(
+                    static_site.live, "GET", "/static/" + sep + absolute.lstrip("/")
+                )
+                assert status == 404
+                assert SECRET_BYTES not in data and EVIL_BYTES not in data
+
+    def test_files_inside_the_root_are_served(self, static_site: StaticSite) -> None:
+        assert request(static_site.live, "GET", "/static/inside.txt")[2] == b"inside one"
+        assert request(static_site.live, "GET", "/static/sub/deep.txt")[2] == b"inside two"
+
+
+# Feature: crypt-dashboard, Property 4: Static file serving cannot escape static/
+@PBT
+@given(tail=_P4_TAILS)
+def test_property_4_static_paths_cannot_escape_the_static_root(
+    static_site: StaticSite, tail: str
+) -> None:
+    """**Validates: Requirements 3.5**"""
+    _check_static_tail(static_site, tail)
+
+
+# Feature: crypt-dashboard, Property 4: Static file serving cannot escape static/
+@PBT
+@given(
+    absolute=st.sampled_from(["secret", "evil", "etc"]),
+    sep=st.sampled_from(["/", "%2f", "//", ""]),
+    encode=st.booleans(),
+)
+def test_property_4_absolute_path_inputs_are_never_served(
+    static_site: StaticSite, absolute: str, sep: str, encode: bool
+) -> None:
+    """**Validates: Requirements 3.5**"""
+    from urllib.parse import quote
+
+    target = {
+        "secret": str(static_site.secret_path),
+        "evil": str(static_site.evil_path),
+        "etc": "/etc/passwd",
+    }[absolute]
+    text = quote(target, safe="") if encode else target
+    # With the encoded form the leading slash is %2F, so `sep` may be empty.
+    tail = sep + text if not encode else sep + text
+    status, _headers, data = request(static_site.live, "GET", "/static/" + tail)
+    assert status == 404
+    assert SECRET_BYTES not in data and EVIL_BYTES not in data
+
+
+# ---------------------------------------------------------------------------
+# Task 5.9: Property 5 (Content-Type follows the file extension)
+# ---------------------------------------------------------------------------
+
+_P5_CASES = [("site", rel) for rel in _TYPED_FILES] + [
+    ("real", rel) for rel in _REAL_STATIC_FILES
+]
+
+
+# Feature: crypt-dashboard, Property 5: Content-Type matches the file extension
+@PBT
+@given(case=st.sampled_from(_P5_CASES))
+def test_property_5_content_type_matches_the_file_extension(
+    live: Live, static_site: StaticSite, case: tuple[str, str]
+) -> None:
+    """**Validates: Requirements 3.6**"""
+    which, rel = case
+    target = static_site.live if which == "site" else live
+    status, headers, data = request(target, "GET", "/static/" + rel)
+    assert status == 200, rel
+    content_type = headers["content-type"]
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    suffix = os.path.splitext(rel)[1].lower()
+    if suffix in _EXPECTED_MEDIA_TYPES:
+        assert media_type in _EXPECTED_MEDIA_TYPES[suffix], (rel, content_type)
+        if media_type.startswith("text/"):
+            assert "charset=utf-8" in content_type.lower()
+    else:
+        assert media_type == _UNMAPPED_MEDIA_TYPE, (rel, content_type)
+    assert_hardened("/static/" + rel, headers)
+
+
+class TestContentTypeExamples:
+    def test_every_mapped_extension_has_its_type(self, static_site: StaticSite) -> None:
+        for ext, media_types in _EXPECTED_MEDIA_TYPES.items():
+            _s, headers, _d = request(static_site.live, "GET", f"/static/types/a{ext}")
+            assert headers["content-type"].split(";")[0] in media_types
+
+    def test_real_assets_are_present_for_the_property(self) -> None:
+        assert any(rel.endswith(".html") for rel in _REAL_STATIC_FILES)
+        assert any(rel.endswith(".css") for rel in _REAL_STATIC_FILES)
+        assert any(rel.endswith(".js") for rel in _REAL_STATIC_FILES)
+
+
+# ---------------------------------------------------------------------------
+# Task 5.10: Property 6 (port selection is honored)
+# ---------------------------------------------------------------------------
+
+
+def _close_all(servers: list[Any]) -> None:
+    for httpd in servers:
+        with contextlib.suppress(Exception):
+            httpd.server_close()
+
+
+# Feature: crypt-dashboard, Property 6: Port selection is honored
+@PBT
+@given(count=st.integers(min_value=1, max_value=4), pick=st.integers(min_value=0, max_value=3))
+def test_property_6_port_selection_is_honored(count: int, pick: int) -> None:
+    """**Validates: Requirements 1.4, 1.5**
+
+    Port 0 yields distinct unused ports on 127.0.0.1 only. An explicit port is
+    bound exactly, and an explicit port that is in use is refused.
+    """
+    servers: list[Any] = []
+    try:
+        for _ in range(count):
+            httpd, _token = server.make_server(0, None)
+            servers.append(httpd)
+        ports = [s.server_address[1] for s in servers]
+        assert all(p > 0 for p in ports)
+        assert len(set(ports)) == count
+        for s in servers:
+            assert s.server_address[0] == "127.0.0.1"
+            assert s.socket.getsockname()[0] == "127.0.0.1"
+            assert s.crypt_port == s.server_address[1]
+
+        # An explicit port that is free binds exactly that port.
+        released = servers.pop(pick % count)
+        port = released.server_address[1]
+        released.server_close()
+        explicit, _token = server.make_server(port, None)
+        servers.append(explicit)
+        assert explicit.server_address == ("127.0.0.1", port)
+        assert explicit.socket.getsockname() == ("127.0.0.1", port)
+        assert explicit.crypt_port == port
+
+        # An explicit port that is taken is refused, not silently replaced.
+        with pytest.raises(OSError):
+            server.make_server(port, None)
+    finally:
+        _close_all(servers)
+
+
+class TestPortSelectionExamples:
+    def test_explicit_port_serves_on_that_port(self) -> None:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        httpd, token = server.make_server(port, None)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        live_on_port = Live(httpd, thread, port, token)
+        try:
+            assert httpd.server_address[1] == port
+            status, _headers, data = request(live_on_port, "GET", "/")
+            assert status == 200
+            assert token.encode() in data
+        finally:
+            stop_server(live_on_port)
+
+    def test_default_port_constant_is_8765(self) -> None:
+        assert server.DEFAULT_PORT == 8765
+
+
+# ---------------------------------------------------------------------------
+# Shared fixture for Properties 9 and 10: a Store with several known graves
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class LookupStore:
+    home: Path
+    workspace: Path
+    event_ids: list[str]
+    commands: dict[str, str]
+    # Event_Ids whose captured targets exist in the workspace (preview refuses).
+    existing_target_ids: list[str]
+
+
+@pytest.fixture(scope="module")
+def lookup_store(tmp_path_factory: pytest.TempPathFactory) -> LookupStore:
+    """Several graves in their own Store. RELIQUARY_HOME is not left set.
+
+    Tests select this Store with `use_home`, so it never conflicts with the
+    module-wide `module_store` that other tests rely on.
+    """
+    from crypt_helpers import scratch_store
+    from reliquary.manifest import ReasonCode
+
+    with scratch_store(tmp_path_factory.mktemp("lookup_store")) as syn:
+        graves = [
+            syn.add_grave(
+                {"keep/a.txt": b"synthetic one"}, command="rm keep/a.txt", materialize=True
+            ),
+            syn.add_grave({"gone/b.txt": b"synthetic two"}, command="rm gone/b.txt"),
+            syn.add_grave(
+                {"m/c.txt": b"synthetic three", "m/d.bin": b"\x00\x01\x02"},
+                skipped={"big.bin": ReasonCode.TOO_LARGE},
+                command="git clean -fdx",
+            ),
+            syn.add_grave({"x/y.txt": b"synthetic four"}, missing_blobs={"x/y.txt"}),
+            syn.add_grave({}, command="rm nothing"),
+        ]
+        return LookupStore(
+            home=syn.home,
+            workspace=syn.workspace,
+            event_ids=[g.event_id for g in graves],
+            commands={g.event_id: g.command for g in graves},
+            existing_target_ids=[graves[0].event_id],
+        )
+
+
+@contextlib.contextmanager
+def use_home(home: Path) -> Iterator[None]:
+    """Point RELIQUARY_HOME at `home` for the block, then restore the old value."""
+    with mock.patch.dict(os.environ, {store_mod.ENV_HOME: str(home)}):
+        yield
+
+
+# ---------------------------------------------------------------------------
+# Task 5.11: Property 9 (lookup is faithful, unknown ids are named)
+# ---------------------------------------------------------------------------
+
+_MAX_ECHO = server.MAX_ECHOED_ID_CHARS
+_ID_ALPHABET = string.ascii_letters + string.digits + "._-"
+
+_odd_ids = st.sampled_from(
+    [
+        "..",
+        ".",
+        "../../etc/passwd",
+        "a/b",
+        "a\\b",
+        "%",
+        "%2e%2e",
+        "<script>alert(1)</script>",
+        'quote"and\'apostrophe',
+        "line\nbreak",
+        "nul\x00byte",
+        "x" * 500,
+        "\u00e9\u4e2d\u6587",
+        "..%2f..%2fsecret",
+    ]
+)
+
+
+def _unknown_id_strategy(known: list[str]) -> st.SearchStrategy[str]:
+    skip = set(known)
+    arbitrary = st.text(min_size=1, max_size=300)
+    id_shaped = st.text(alphabet=_ID_ALPHABET, min_size=1, max_size=300)
+    fresh = st.builds(lambda _n: manifest_mod.new_event_id(), st.integers(0, 1000))
+    return st.one_of(arbitrary, id_shaped, _odd_ids, fresh).filter(lambda v: v not in skip)
+
+
+def _engine_calls(spy: StoreSpy) -> list[str]:
+    return [c for c in spy.calls if c.endswith((".preview", ".restore"))]
+
+
+def _post_headers_for(live: Live) -> dict[str, str]:
+    from crypt_helpers import valid_headers
+
+    headers = valid_headers(live.port, live.token)
+    headers.pop("Host")  # `request` sets Host itself
+    return headers
+
+
+# Feature: crypt-dashboard, Property 9: Grave lookup is faithful and unknown ids are reported by name
+@PBT
+@given(data=st.data())
+def test_property_9_known_ids_return_that_graves_detail(
+    live: Live, lookup_store: LookupStore, data: st.DataObject
+) -> None:
+    """**Validates: Requirements 6.7, 13.3**"""
+    event_id = data.draw(st.sampled_from(lookup_store.event_ids))
+    with use_home(lookup_store.home):
+        status, body = get_json(live, f"/api/graves/{quote(event_id, safe='')}")
+        expected = view.to_grave_detail(
+            manifest_mod.read(event_id), restore_mod.preview(event_id, None, False)
+        )
+    assert status == 200
+    assert body["event_id"] == event_id
+    assert body["command"] == lookup_store.commands[event_id]
+    assert body == json.loads(json.dumps(expected))
+
+
+# Feature: crypt-dashboard, Property 9: Grave lookup is faithful and unknown ids are reported by name
+@PBT
+@given(data=st.data())
+def test_property_9_unknown_or_malformed_get_ids_are_404_naming_the_id(
+    live: Live, lookup_store: LookupStore, data: st.DataObject
+) -> None:
+    """**Validates: Requirements 6.8, 13.3**"""
+    event_id = data.draw(_unknown_id_strategy(lookup_store.event_ids))
+    with use_home(lookup_store.home), spy_store_access() as spy:
+        status, body = get_json(live, f"/api/graves/{quote(event_id, safe='')}")
+    assert status == 404
+    assert body["error"] == "grave not found"
+    assert body["event_id"] == event_id[:_MAX_ECHO]
+    assert len(body["event_id"]) <= _MAX_ECHO
+    assert _engine_calls(spy) == []
+
+
+# Feature: crypt-dashboard, Property 9: Grave lookup is faithful and unknown ids are reported by name
+@PBT
+@given(data=st.data(), route=st.sampled_from(["preview", "raise"]))
+def test_property_9_unknown_or_malformed_post_ids_are_404_without_engine_call(
+    live: Live, lookup_store: LookupStore, data: st.DataObject, route: str
+) -> None:
+    """**Validates: Requirements 6.8, 13.3**"""
+    event_id = data.draw(_unknown_id_strategy(lookup_store.event_ids))
+    path = f"/api/graves/{quote(event_id, safe='')}/{route}"
+    with use_home(lookup_store.home), spy_store_access() as spy:
+        status, _headers, raw = request(
+            live,
+            "POST",
+            path,
+            headers=_post_headers_for(live),
+            body=json.dumps({"paths": None, "overwrite": False}).encode(),
+        )
+    body = json.loads(raw)
+    assert status == 404
+    assert body["error"] == "grave not found"
+    assert body["event_id"] == event_id[:_MAX_ECHO]
+    assert _engine_calls(spy) == []
+
+
+class TestGraveLookupExamples:
+    def test_over_long_id_is_capped_in_the_response(
+        self, live: Live, lookup_store: LookupStore
+    ) -> None:
+        long_id = "z" * 1000
+        with use_home(lookup_store.home):
+            status, body = get_json(live, f"/api/graves/{long_id}")
+        assert status == 404
+        assert body["event_id"] == "z" * _MAX_ECHO
+
+    def test_valid_format_unknown_id_is_not_found_not_malformed(
+        self, live: Live, lookup_store: LookupStore
+    ) -> None:
+        fresh = manifest_mod.new_event_id()
+        with use_home(lookup_store.home):
+            status, body = get_json(live, f"/api/graves/{fresh}")
+        assert status == 404
+        assert body == {"error": "grave not found", "event_id": fresh}
+
+
+# ---------------------------------------------------------------------------
+# Task 5.12: Property 10 (recoverability is always previewed without overwrite)
+# ---------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def spy_preview_arguments() -> Iterator[list[dict[str, Any]]]:
+    """Record the bound arguments of every restore.preview and restore.restore call."""
+    import inspect
+
+    calls: list[dict[str, Any]] = []
+
+    def wrap(name: str) -> Any:
+        real = getattr(restore_mod, name)
+        signature = inspect.signature(real)
+
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            bound = signature.bind(*args, **kwargs)
+            bound.apply_defaults()
+            calls.append({"fn": name, **bound.arguments})
+            return real(*args, **kwargs)
+
+        return mock.patch.object(restore_mod, name, wrapper)
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(wrap("preview"))
+        stack.enter_context(wrap("restore"))
+        yield calls
+
+
+_P10_QUERIES = st.one_of(
+    st.just(""),
+    st.sampled_from(
+        [
+            "?overwrite=true",
+            "?overwrite=1",
+            "?overwrite=true&paths=keep%2Fa.txt",
+            "?limit=3&status=PARTIAL",
+            "?overwrite",
+            "?overwrite=false",
+        ]
+    ),
+    st.text(alphabet=string.ascii_letters + "=&", max_size=20).map(lambda q: "?" + q),
+)
+
+
+# Feature: crypt-dashboard, Property 10: Recoverability is always previewed without overwrite
+@PBT
+@given(data=st.data(), query=_P10_QUERIES)
+def test_property_10_detail_requests_preview_with_overwrite_false(
+    live: Live, lookup_store: LookupStore, data: st.DataObject, query: str
+) -> None:
+    """**Validates: Requirements 7.1**"""
+    event_id = data.draw(st.sampled_from(lookup_store.event_ids))
+    with use_home(lookup_store.home):
+        before = _store_bytes(lookup_store.home)
+        with spy_preview_arguments() as calls:
+            status, body = get_json(live, f"/api/graves/{event_id}{query}")
+        after = _store_bytes(lookup_store.home)
+    assert status == 200
+    assert body["recoverability_checked"] is True
+    # Exactly one engine call, a preview for this grave, never overwriting.
+    assert [c["fn"] for c in calls] == ["preview"]
+    assert calls[0]["event_id"] == event_id
+    assert calls[0]["overwrite"] is False
+    assert calls[0]["paths"] is None
+    # A detail request writes nothing to the Store.
+    assert before == after
+
+
+def _store_bytes(home: Path) -> dict[str, bytes]:
+    from crypt_helpers import store_snapshot
+
+    return store_snapshot(home)
+
+
+# Feature: crypt-dashboard, Property 10: Recoverability is always previewed without overwrite
+@PBT
+@given(event_id=_unknown_id_strategy([]))
+def test_property_10_unknown_detail_requests_make_no_overwrite_call(
+    live: Live, lookup_store: LookupStore, event_id: str
+) -> None:
+    """**Validates: Requirements 7.1**"""
+    with use_home(lookup_store.home), spy_preview_arguments() as calls:
+        status, _body = get_json(live, f"/api/graves/{quote(event_id, safe='')}")
+    assert status == 404
+    assert all(c["overwrite"] is False for c in calls)
+    assert [c for c in calls if c["fn"] == "restore"] == []
+
+
+class TestRecoverabilityPreviewExamples:
+    def test_existing_target_is_reported_as_not_raisable_and_stays_untouched(
+        self, live: Live, lookup_store: LookupStore
+    ) -> None:
+        event_id = lookup_store.existing_target_ids[0]
+        target = lookup_store.workspace / "keep" / "a.txt"
+        original = target.read_bytes()
+        with use_home(lookup_store.home):
+            status, body = get_json(live, f"/api/graves/{event_id}")
+        assert status == 200
+        assert body["can_be_raised_count"] == 0
+        assert target.read_bytes() == original
+
+    def test_missing_target_can_be_raised(self, live: Live, lookup_store: LookupStore) -> None:
+        event_id = lookup_store.event_ids[1]
+        with use_home(lookup_store.home):
+            status, body = get_json(live, f"/api/graves/{event_id}")
+        assert status == 200
+        assert body["can_be_raised_count"] == 1

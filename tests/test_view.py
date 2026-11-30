@@ -781,3 +781,872 @@ def test_can_be_raised_count_singular_and_plural_text(m: Manifest) -> None:
     assert view.to_grave_detail(m, one)["can_be_raised_text"] == "1 file can be raised"
     assert view.to_grave_detail(m, two)["can_be_raised_text"] == "2 files can be raised"
     assert view.to_grave_detail(m, zero)["can_be_raised_text"] == "0 files can be raised"
+
+
+# ---------------------------------------------------------------------------
+# 6. Property 30: grave detail rendering is complete and counts are consistent
+#    (task 4.8)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 30: Grave detail rendering is complete and counts are consistent
+# Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5
+
+from dataclasses import replace  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from reliquary.manifest import ManifestParseError, SkippedFile  # noqa: E402
+
+
+def _fixed_manifest() -> Manifest:
+    """A small synthetic Manifest for example tests that need no generated data."""
+    return Manifest(
+        event_id="evt-fixed",
+        created_at="2026-01-01T00:00:00Z",
+        command="rm -rf synthetic-target",
+        workspace="/reliquary-synthetic/ws",
+        status=Status.NOTHING_AT_RISK,
+    )
+
+
+def _parsed(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+@PBT
+@given(ch.manifest_objects())
+def test_detail_includes_every_recorded_header_field(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 30: Grave detail rendering is complete and counts are consistent
+    # **Validates: Requirements 6.1**
+    detail = view.to_grave_detail(m)
+    assert detail["command"] == m.command
+    assert detail["pattern_ids"] == list(m.pattern_ids)
+    assert detail["event_id"] == m.event_id
+    assert detail["created_at"] == m.created_at
+    assert detail["workspace"] == m.workspace
+    assert detail["git_root"] == m.git_root
+    assert detail["effective_cwd"] == m.effective_cwd
+    assert detail["status"] == view.status_view(m.status)
+    assert detail["status_reasons"] == [
+        {"code": r.code, "message": r.message, "detail": r.detail} for r in m.status_reasons
+    ]
+    assert detail["warnings"] == list(m.warnings)
+
+
+@PBT
+@given(ch.manifest_objects(), st.booleans())
+def test_detail_lists_one_entry_per_captured_file_with_path_size_digest(
+    m: Manifest, exporting: bool
+) -> None:
+    # Feature: crypt-dashboard, Property 30: Grave detail rendering is complete and counts are consistent
+    # **Validates: Requirements 6.2**
+    present = {c.digest: True for c in m.captured_files} if exporting else None
+    detail = view.to_grave_detail(m, blob_present=present)
+    shown = detail["captured_files"]
+    assert len(shown) == len(m.captured_files)
+    for entry, recorded in zip(shown, m.captured_files):
+        assert entry["path"] == recorded.path
+        assert entry["size"] == recorded.size
+        assert entry["digest"] == recorded.digest
+
+
+@PBT
+@given(ch.manifest_objects())
+def test_detail_lists_one_entry_per_skipped_file_with_a_non_empty_label(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 30: Grave detail rendering is complete and counts are consistent
+    # **Validates: Requirements 6.3**
+    detail = view.to_grave_detail(m)
+    shown = detail["skipped_files"]
+    assert len(shown) == len(m.skipped_files)
+    for entry, recorded in zip(shown, m.skipped_files):
+        assert entry["path"] == recorded.path
+        assert entry["reason_code"] == recorded.reason_code.value
+        assert isinstance(entry["plain_label"], str) and entry["plain_label"].strip()
+        assert entry["plain_label"] == view.REASON_CODE_LABELS[recorded.reason_code.value]
+
+
+@PBT
+@given(ch.manifest_objects())
+def test_plain_labels_are_distinct_per_reason_code(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 30: Grave detail rendering is complete and counts are consistent
+    # **Validates: Requirements 6.3**
+    # One Skipped_File for every Reason_Code in the closed set.
+    every = [SkippedFile(path=f"synthetic/skipped_{i}.txt", reason_code=c) for i, c in enumerate(ReasonCode)]
+    detail = view.to_grave_detail(replace(m, skipped_files=every))
+    labels = {s["reason_code"]: s["plain_label"] for s in detail["skipped_files"]}
+    assert set(labels) == {c.value for c in ReasonCode}
+    assert all(label.strip() for label in labels.values())
+    assert len(set(labels.values())) == len(ReasonCode)
+
+
+@PBT
+@given(ch.manifest_objects())
+def test_detail_restore_records_are_newest_first_with_every_field(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 30: Grave detail rendering is complete and counts are consistent
+    # **Validates: Requirements 6.5**
+    detail = view.to_grave_detail(m)
+    shown = detail["restore_records"]
+    assert len(shown) == len(m.restore_records)
+    # Same records, none lost or duplicated.
+    assert sorted(r["restore_id"] for r in shown) == sorted(r.restore_id for r in m.restore_records)
+    # Newest first.
+    times = [_parsed(r["created_at"]) for r in shown]
+    assert times == sorted(times, reverse=True)
+
+    by_id = {}
+    for record in m.restore_records:
+        by_id.setdefault(record.restore_id, []).append(record)
+    for record_view in shown:
+        candidates = by_id[record_view["restore_id"]]
+        match = [
+            r
+            for r in candidates
+            if r.created_at == record_view["created_at"]
+            and r.overwrite == record_view["overwrite"]
+            and [(e.path, _plain(e.outcome, True), _plain(e.outcome_reason, True)) for e in r.entries]
+            == [(e["path"], e["outcome"], e["outcome_reason"]) for e in record_view["entries"]]
+        ]
+        assert match, record_view["restore_id"]
+        assert isinstance(record_view["overwrite"], bool)
+        for entry in record_view["entries"]:
+            assert entry["badge"]["text"]
+
+    if m.restore_records:
+        assert detail["restore_empty_text"] is None
+    else:
+        assert detail["restore_empty_text"] == view.NO_RESTORE_TEXT
+
+
+@PBT
+@given(
+    ch.manifest_objects().flatmap(
+        lambda m: st.tuples(
+            st.just(m),
+            st.none() | preview_results(m),
+            st.none() | st.just({c.digest: True for c in m.captured_files}),
+            st.sampled_from([[], ["unrelated/synthetic.txt"]]),
+        )
+    )
+)
+def test_displayed_counts_always_add_up_to_the_candidate_count(
+    case: tuple[Manifest, Any, Any, list[str]],
+) -> None:
+    # Feature: crypt-dashboard, Property 30: Grave detail rendering is complete and counts are consistent
+    # **Validates: Requirements 6.4**
+    m, preview, present, candidates = case
+    # The recorded candidate list does not change what is displayed: the three
+    # numbers shown always agree with each other.
+    odd = replace(m, candidates=candidates)
+    for manifest in (m, odd):
+        detail = view.to_grave_detail(manifest, preview, present)
+        assert detail["captured_count"] == len(manifest.captured_files)
+        assert detail["skipped_count"] == len(manifest.skipped_files)
+        assert detail["captured_count"] + detail["skipped_count"] == detail["candidate_count"]
+        assert len(detail["captured_files"]) == detail["captured_count"]
+        assert len(detail["skipped_files"]) == detail["skipped_count"]
+    # A valid recorded Manifest shows the recorded candidate count.
+    assert view.to_grave_detail(m)["candidate_count"] == len(m.candidates)
+    summary = view.to_grave_summary(m).to_dict()
+    assert summary["captured_count"] + summary["skipped_count"] == summary["candidate_count"]
+
+
+def test_detail_restore_records_are_newest_first_for_a_fixed_example() -> None:
+    # **Validates: Requirements 6.5**
+    from reliquary.manifest import RestoreEntry, RestoreRecord
+
+    def record(rid: str, at: str) -> RestoreRecord:
+        entry = RestoreEntry(
+            path="synthetic/a.txt",
+            outcome=Outcome.RESTORED_VERIFIED,
+            outcome_reason=None,
+            verified=True,
+        )
+        return RestoreRecord(
+            restore_id=rid, created_at=at, overwrite=False, requested_paths=None,
+            summary={"restored_verified": 1}, entries=[entry],
+        )
+
+    base = _fixed_manifest()
+    m = replace(
+        base,
+        restore_records=[
+            record("r1", "2026-01-01T00:00:01Z"),
+            record("r3", "2026-01-01T00:00:03Z"),
+            record("r2", "2026-01-01T00:00:02Z"),
+        ],
+    )
+    assert [r["restore_id"] for r in view.to_grave_detail(m)["restore_records"]] == ["r3", "r2", "r1"]
+
+
+# ---------------------------------------------------------------------------
+# 7. Property 7: grave list ordering, status filter, limit bounds and total
+#    (task 4.9). Workspace scope is covered by the server list test (task 5.4).
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+# Validates: Requirements 4.1, 4.3, 4.4, 4.5, 4.6, 4.7
+
+_BASE_TIME = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def _expected_cap(limit: int) -> int:
+    return max(1, min(500, limit))
+
+
+def _bulk(base: Manifest, n: int, statuses_for: list[Status] | None = None) -> list[Manifest]:
+    """n cheap Manifests derived from one drawn Manifest, each with a unique id and time."""
+    out = []
+    for i in range(n):
+        status = statuses_for[i % len(statuses_for)] if statuses_for else base.status
+        # Status is only a recorded label here, so the other fields need not agree.
+        out.append(
+            replace(
+                base,
+                event_id=f"evt{i:05d}",
+                created_at=(_BASE_TIME + timedelta(seconds=i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                status=status,
+            )
+        )
+    return out
+
+
+def _ids(listing: dict) -> list[str]:
+    return [g["event_id"] for g in listing["graves"]]
+
+
+@st.composite
+def shuffled_manifests(draw: Any, **kwargs: Any) -> list[Manifest]:
+    items = draw(ch.manifest_lists(**kwargs))
+    return draw(st.permutations(items))
+
+
+@PBT
+@given(shuffled_manifests(max_size=6))
+def test_graves_are_ordered_newest_first_whatever_the_input_order(items: list[Manifest]) -> None:
+    # Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+    # **Validates: Requirements 4.1**
+    listing = view.to_grave_list(items)
+    expected = [m.event_id for m in sorted(items, key=lambda m: m.created_at, reverse=True)]
+    assert _ids(listing) == expected
+    times = [g["created_at"] for g in listing["graves"]]
+    assert times == sorted(times, reverse=True)
+
+
+@PBT
+@given(
+    st.lists(
+        st.tuples(
+            st.datetimes(min_value=datetime(2026, 1, 1), max_value=datetime(2026, 1, 1, 0, 5)),
+            st.sampled_from(["", ".5", ".25"]),
+        ),
+        min_size=0,
+        max_size=8,
+    ),
+    st.data(),
+)
+def test_fractional_seconds_are_parsed_and_ties_break_by_event_id(
+    times: list[tuple[datetime, str]], data: Any
+) -> None:
+    # Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+    # **Validates: Requirements 4.1**
+    base = data.draw(ch.manifest_objects())
+    items = []
+    for i, (when, fraction) in enumerate(times):
+        stamp = when.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%S") + fraction + "Z"
+        items.append(replace(base, event_id=f"evt{i:03d}", created_at=stamp))
+    items = data.draw(st.permutations(items))
+    listing = view.to_grave_list(items)
+
+    def key(m: Manifest) -> tuple[datetime, str]:
+        return (_parsed(m.created_at), m.event_id)
+
+    assert _ids(listing) == [m.event_id for m in sorted(items, key=key, reverse=True)]
+
+
+@PBT
+@given(shuffled_manifests(max_size=6), st.sampled_from(list(Status)), st.booleans())
+def test_status_filter_keeps_exactly_the_matching_subset(
+    items: list[Manifest], wanted: Status, as_value: bool
+) -> None:
+    # Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+    # **Validates: Requirements 4.3, 4.6**
+    listing = view.to_grave_list(items, status=_plain(wanted, as_value))
+    matching = [m for m in items if m.status is wanted]
+    assert sorted(_ids(listing)) == sorted(m.event_id for m in matching)
+    assert all(g["status"] == wanted.value for g in listing["graves"])
+    assert listing["total"] == len(matching)
+    # Newest first still holds inside the filtered result.
+    assert _ids(listing) == [m.event_id for m in sorted(matching, key=lambda m: m.created_at, reverse=True)]
+
+
+@PBT
+@given(shuffled_manifests(max_size=6), st.sampled_from([None, ""]))
+def test_no_status_filter_keeps_every_grave(items: list[Manifest], nothing: Any) -> None:
+    # Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+    # **Validates: Requirements 4.3**
+    listing = view.to_grave_list(items, status=nothing)
+    assert sorted(_ids(listing)) == sorted(m.event_id for m in items)
+    assert listing["total"] == len(items)
+
+
+@PBT
+@given(shuffled_manifests(max_size=6), st.text(max_size=12) | st.integers() | st.floats(allow_nan=True))
+def test_a_status_filter_outside_the_closed_set_matches_nothing(
+    items: list[Manifest], bad: Any
+) -> None:
+    # Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+    # **Validates: Requirements 4.3**
+    if bad in {s.value for s in Status} or bad == "":
+        return
+    listing = view.to_grave_list(items, status=bad)
+    assert listing["graves"] == [] and listing["total"] == 0
+
+
+@PBT
+@given(
+    ch.manifest_objects(),
+    st.integers(min_value=0, max_value=120),
+    st.integers(min_value=-1000, max_value=2000),
+)
+def test_limit_is_clamped_and_total_is_the_true_match_count(
+    base: Manifest, n: int, limit: int
+) -> None:
+    # Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+    # **Validates: Requirements 4.5, 4.6, 4.7**
+    items = _bulk(base, n)
+    listing = view.to_grave_list(items, limit=limit)
+    cap = _expected_cap(limit)
+    assert 1 <= listing["limit"] <= 500
+    assert listing["limit"] == cap
+    assert len(listing["graves"]) == min(n, cap) == listing["shown"]
+    assert listing["total"] == n
+    # The newest ones are the ones kept.
+    assert _ids(listing) == [m.event_id for m in sorted(items, key=lambda m: m.created_at, reverse=True)][:cap]
+    # The "shown N of total" text appears exactly when fewer are shown.
+    if listing["shown"] < n:
+        assert listing["count_text"]
+        assert str(listing["shown"]) in listing["count_text"] and str(n) in listing["count_text"]
+    else:
+        assert listing["count_text"] == ""
+
+
+@PBT
+@given(
+    ch.manifest_objects(),
+    st.integers(min_value=0, max_value=120),
+    st.sampled_from([None, "x", "10", 3.5, True, False, [], {}]),
+)
+def test_a_limit_that_is_not_an_int_gives_the_default_of_50(
+    base: Manifest, n: int, limit: Any
+) -> None:
+    # Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+    # **Validates: Requirements 4.5**
+    listing = view.to_grave_list(_bulk(base, n), limit=limit)
+    assert listing["limit"] == view.DEFAULT_LIMIT == 50
+    assert len(listing["graves"]) == min(n, 50)
+    assert listing["total"] == n
+
+
+def test_default_limit_is_50_and_the_maximum_is_500() -> None:
+    # **Validates: Requirements 4.5**
+    items = _bulk(_fixed_manifest(), 520)
+    default = view.to_grave_list(items)
+    assert len(default["graves"]) == 50 and default["total"] == 520
+    for asked, expected in ((10**6, 500), (501, 500), (500, 500), (0, 1), (-7, 1), (1, 1)):
+        listing = view.to_grave_list(items, limit=asked)
+        assert len(listing["graves"]) == expected, asked
+        assert listing["total"] == 520
+
+
+@PBT
+@given(
+    ch.manifest_objects(),
+    st.integers(min_value=0, max_value=90),
+    st.sampled_from(list(Status)),
+    st.integers(min_value=-5, max_value=120),
+)
+def test_total_counts_only_the_status_matches_whatever_the_limit(
+    base: Manifest, n: int, wanted: Status, limit: int
+) -> None:
+    # Feature: crypt-dashboard, Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds
+    # **Validates: Requirements 4.3, 4.6, 4.7**
+    items = _bulk(base, n, statuses_for=list(Status))
+    matching = [m for m in items if m.status is wanted]
+    listing = view.to_grave_list(items, status=wanted, limit=limit)
+    cap = _expected_cap(limit)
+    assert listing["total"] == len(matching)
+    assert len(listing["graves"]) == min(len(matching), cap)
+    assert all(g["status"] == wanted.value for g in listing["graves"])
+    # Same total whatever the limit.
+    assert view.to_grave_list(items, status=wanted, limit=500)["total"] == listing["total"]
+
+
+def test_empty_list_states_that_nothing_has_been_recorded() -> None:
+    # **Validates: Requirements 4.9**
+    listing = view.to_grave_list([])
+    assert listing["graves"] == [] and listing["total"] == 0 and listing["empty"] is True
+    assert listing["empty_text"] == view.EMPTY_LIST_TEXT
+
+
+# ---------------------------------------------------------------------------
+# 8. Property 8: a corrupted Manifest is reported, not fatal, in the list
+#    (task 4.10)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 8: A corrupted Manifest is reported, not fatal, in the list
+# Validates: Requirements 4.8
+
+
+@st.composite
+def good_and_bad(draw: Any) -> tuple[list[Manifest], list[ManifestParseError], list[Any]]:
+    """Well-formed Manifests, unreadable-file errors, and one mixed, shuffled input."""
+    good = draw(ch.manifest_lists(max_size=5))
+    n_bad = draw(st.integers(min_value=0, max_value=5))
+    bad = [
+        ManifestParseError(
+            f"/synthetic/manifests/bad{i}.json",
+            draw(st.sampled_from(["invalid JSON", "missing field: command", "unreadable file"])),
+        )
+        for i in range(n_bad)
+    ]
+    mixed = draw(st.permutations([*good, *bad]))
+    return good, bad, mixed
+
+
+@PBT
+@given(good_and_bad())
+def test_every_bad_file_is_reported_once_and_every_good_file_is_listed(
+    case: tuple[list[Manifest], list[ManifestParseError], list[Any]],
+) -> None:
+    # Feature: crypt-dashboard, Property 8: A corrupted Manifest is reported, not fatal, in the list
+    # **Validates: Requirements 4.8**
+    good, bad, mixed = case
+    listing = view.to_grave_list(mixed)
+    assert sorted(_ids(listing)) == sorted(m.event_id for m in good)
+    assert listing["total"] == len(good)
+    assert sorted(listing["errors"], key=lambda e: e["path"]) == sorted(
+        ({"path": e.path, "reason": e.reason} for e in bad), key=lambda e: e["path"]
+    )
+    # The good Graves are still newest first.
+    assert _ids(listing) == [m.event_id for m in sorted(good, key=lambda m: m.created_at, reverse=True)]
+
+
+@PBT
+@given(good_and_bad(), st.sampled_from([None, *Status]), st.integers(min_value=-3, max_value=10))
+def test_errors_are_reported_whatever_the_status_filter_and_limit(
+    case: tuple[list[Manifest], list[ManifestParseError], list[Any]],
+    wanted: Status | None,
+    limit: int,
+) -> None:
+    # Feature: crypt-dashboard, Property 8: A corrupted Manifest is reported, not fatal, in the list
+    # **Validates: Requirements 4.8**
+    good, bad, mixed = case
+    listing = view.to_grave_list(mixed, status=wanted, limit=limit)
+    assert len(listing["errors"]) == len(bad)
+    assert {e["path"] for e in listing["errors"]} == {e.path for e in bad}
+    matching = [m for m in good if wanted is None or m.status is wanted]
+    assert listing["total"] == len(matching)
+    assert len(listing["graves"]) == min(len(matching), _expected_cap(limit))
+
+
+@PBT
+@given(st.lists(st.text(alphabet="abc/._-", min_size=1, max_size=15), min_size=1, max_size=6))
+def test_a_list_with_only_unreadable_files_is_not_fatal(paths: list[str]) -> None:
+    # Feature: crypt-dashboard, Property 8: A corrupted Manifest is reported, not fatal, in the list
+    # **Validates: Requirements 4.8**
+    bad = [ManifestParseError(p, "invalid JSON") for p in paths]
+    listing = view.to_grave_list(bad)
+    assert listing["graves"] == [] and listing["total"] == 0
+    assert [e["path"] for e in listing["errors"]] == paths
+    assert all(e["reason"] == "invalid JSON" for e in listing["errors"])
+
+
+def test_an_error_entry_never_carries_the_offending_value() -> None:
+    # **Validates: Requirements 4.8**
+    err = ManifestParseError("/synthetic/manifests/x.json", "bad field", value="SECRET-SYNTHETIC-VALUE")
+    listing = view.to_grave_list([err])
+    assert listing["errors"] == [{"path": "/synthetic/manifests/x.json", "reason": "bad field"}]
+    assert "SECRET-SYNTHETIC-VALUE" not in repr(listing)
+
+
+def test_real_corrupt_files_flow_from_read_all_into_the_list(tmp_path: Any, monkeypatch: Any) -> None:
+    # **Validates: Requirements 4.8**
+    from reliquary import manifest as manifest_mod
+
+    store = ch.make_store(tmp_path, monkeypatch)
+    good = store.add_grave({"a.txt": b"synthetic one"}, event_id="good1")
+    store.add_grave({"b.txt": b"synthetic two"}, event_id="good2")
+    store.write_corrupt_manifest("broken1", "{ not json")
+    store.write_corrupt_manifest("broken2", "[]")
+
+    listing = view.to_grave_list(manifest_mod.read_all())
+    assert sorted(_ids(listing)) == ["good1", "good2"]
+    assert listing["total"] == 2
+    assert len(listing["errors"]) == 2
+    assert all(e["path"].endswith((".json")) and e["reason"] for e in listing["errors"])
+    assert good.event_id in _ids(listing)
+
+
+# ---------------------------------------------------------------------------
+# 13. Property 14: raise preview faithfully reflects restore.preview and never
+#     mutates (task 4.11)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 14: Raise preview faithfully reflects restore.preview and never mutates
+# Validates: Requirements 9.2, 9.4
+
+import copy  # noqa: E402
+import os  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from hypothesis import HealthCheck  # noqa: E402
+
+from reliquary import restore  # noqa: E402
+from reliquary.manifest import RestoreEntry  # noqa: E402
+
+PBT_FS = settings(
+    max_examples=100,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
+)
+
+
+def _entry_objects(entries: list[dict]) -> list[RestoreEntry]:
+    return [
+        RestoreEntry(
+            path=e["path"],
+            outcome=Outcome(e["outcome"]),
+            outcome_reason=OutcomeReason(e["outcome_reason"]) if e["outcome_reason"] else None,
+            skip_reason_code=ReasonCode(e["skip_reason_code"]) if e["skip_reason_code"] else None,
+        )
+        for e in entries
+    ]
+
+
+def _as_result(entries: list[dict], *, as_dict: bool, overwrite: bool = False, note: str | None = None) -> Any:
+    result = restore.RestoreResult(
+        event_id="synthetic-event",
+        is_preview=True,
+        overwrite=overwrite,
+        entries=_entry_objects(entries),
+        note=note,
+    )
+    return result.to_dict() if as_dict else result
+
+
+def _tally(entries: list[dict]) -> tuple[int, int]:
+    restorable = sum(1 for e in entries if e["outcome"] == Outcome.RESTORED_VERIFIED.value)
+    refused = sum(
+        1
+        for e in entries
+        if e["outcome"] not in (Outcome.RESTORED_VERIFIED.value, Outcome.NOT_REQUESTED.value)
+    )
+    return restorable, refused
+
+
+def _all_keys(obj: Any) -> list[str]:
+    keys: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            keys.append(str(k))
+            keys.extend(_all_keys(v))
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            keys.extend(_all_keys(v))
+    return keys
+
+
+@PBT
+@given(free_preview_entries(), st.booleans(), st.booleans())
+def test_raise_preview_entries_and_counts_match_the_result(
+    entries: list[dict], as_dict: bool, overwrite: bool
+) -> None:
+    # Feature: crypt-dashboard, Property 14: Raise preview faithfully reflects restore.preview and never mutates
+    # **Validates: Requirements 9.2, 9.4**
+    result = _as_result(entries, as_dict=as_dict, overwrite=overwrite)
+    before = copy.deepcopy(result.to_dict() if not as_dict else result)
+    preview = view.to_raise_preview(result)
+
+    # Entries are reproduced unchanged, in order.
+    assert [(e["path"], e["outcome"], e["outcome_reason"]) for e in preview["entries"]] == [
+        (e["path"], e["outcome"], e["outcome_reason"]) for e in entries
+    ]
+    # The fixed statement and the counts equal the actual tally.
+    assert preview["existing_files_note"] == "Existing files will not be overwritten"
+    restorable, refused = _tally(entries)
+    assert preview["restorable_count"] == restorable
+    assert preview["refused_count"] == refused
+    assert str(restorable) in preview["counts_text"] and str(refused) in preview["counts_text"]
+    assert preview["event_id"] == "synthetic-event"
+
+    # No overwrite option is offered anywhere, whatever the result said.
+    assert not [k for k in _all_keys(preview) if "overwrite" in k.lower()]
+
+    # The input is not mutated.
+    after = result if as_dict else result.to_dict()
+    assert after == before
+
+
+@PBT
+@given(free_preview_entries())
+def test_raise_preview_is_the_same_for_a_result_object_and_its_dict(entries: list[dict]) -> None:
+    # Feature: crypt-dashboard, Property 14: Raise preview faithfully reflects restore.preview and never mutates
+    # **Validates: Requirements 9.2, 9.4**
+    as_object = view.to_raise_preview(_as_result(entries, as_dict=False))
+    as_mapping = view.to_raise_preview(_as_result(entries, as_dict=True))
+    assert as_object == as_mapping
+
+
+def _tree_snapshot(root: Path) -> tuple[dict[str, bytes], frozenset[str]]:
+    """Relative path to bytes for every file, and the set of directories."""
+    files: dict[str, bytes] = {}
+    dirs: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root):
+        for d in dirnames:
+            dirs.add(os.path.relpath(os.path.join(dirpath, d), root))
+        for f in filenames:
+            p = os.path.join(dirpath, f)
+            files[os.path.relpath(p, root)] = Path(p).read_bytes()
+    return files, frozenset(dirs)
+
+
+@st.composite
+def real_graves(draw: Any) -> dict:
+    """A synthetic Grave spec: files with a kind, skipped paths, requested paths."""
+    n = draw(st.integers(min_value=0, max_value=4))
+    kinds = draw(
+        st.lists(st.sampled_from(["free", "exists", "missing_blob"]), min_size=n, max_size=n)
+    )
+    contents = draw(st.lists(st.binary(max_size=24), min_size=n, max_size=n))
+    files = {f"dir{i}/file{i}.bin": (kinds[i], contents[i]) for i in range(n)}
+    skipped = draw(
+        st.lists(st.sampled_from(list(ReasonCode)), max_size=2).map(
+            lambda codes: {f"skipped/s{i}.txt": c for i, c in enumerate(codes)}
+        )
+    )
+    pool = [*files, *skipped, "unknown/extra.txt"]
+    requested = draw(st.none() | st.lists(st.sampled_from(pool), max_size=len(pool), unique=True))
+    return {"files": files, "skipped": skipped, "requested": requested}
+
+
+@PBT_FS
+@given(real_graves())
+def test_raise_preview_matches_a_real_preview_and_changes_nothing(tmp_path: Path, spec: dict) -> None:
+    # Feature: crypt-dashboard, Property 14: Raise preview faithfully reflects restore.preview and never mutates
+    # **Validates: Requirements 9.2, 9.4**
+    with ch.scratch_store(tmp_path) as store:
+        m = store.add_grave(
+            {p: data for p, (_, data) in spec["files"].items()},
+            skipped=spec["skipped"],
+            missing_blobs={p for p, (kind, _) in spec["files"].items() if kind == "missing_blob"},
+        )
+        for path, (kind, data) in spec["files"].items():
+            if kind == "exists":
+                target = store.workspace / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"synthetic existing " + data)
+
+        ws_before = _tree_snapshot(store.workspace)
+        store_before = ch.store_snapshot(store.home)
+
+        result = restore.preview(m.event_id, spec["requested"], overwrite=False)
+        raised = view.to_raise_preview(result, captured_count=len(spec["files"]))
+        as_dict = view.to_raise_preview(result.to_dict(), captured_count=len(spec["files"]))
+
+        # Nothing in the workspace or the Store changed: no file, no Blob, no Restore_Record.
+        assert _tree_snapshot(store.workspace) == ws_before
+        assert ch.store_snapshot(store.home) == store_before
+        assert as_dict == raised
+
+        # Entries are the real preview's entries, unchanged.
+        assert [(e["path"], e["outcome"], e["outcome_reason"]) for e in raised["entries"]] == [
+            (
+                e.path,
+                e.outcome.value,
+                e.outcome_reason.value if e.outcome_reason else None,
+            )
+            for e in result.entries
+        ]
+        assert raised["existing_files_note"] == "Existing files will not be overwritten"
+        restorable = sum(e.outcome is Outcome.RESTORED_VERIFIED for e in result.entries)
+        refused = sum(
+            e.outcome not in (Outcome.RESTORED_VERIFIED, Outcome.NOT_REQUESTED)
+            for e in result.entries
+        )
+        assert (raised["restorable_count"], raised["refused_count"]) == (restorable, refused)
+
+        # The real engine predicts what the synthetic Grave was built to show.
+        by_path = {e["path"]: e for e in raised["entries"]}
+        for path, (kind, _) in spec["files"].items():
+            if spec["requested"] is not None and path not in spec["requested"]:
+                continue
+            if kind == "free":
+                assert by_path[path]["outcome"] == Outcome.RESTORED_VERIFIED.value
+            elif kind == "exists":
+                assert by_path[path]["outcome"] == Outcome.REFUSED_EXISTS.value
+
+
+# ---------------------------------------------------------------------------
+# 14. Property 15: default raise selection is exactly the restorable subset
+#     (task 4.12)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 15: Default raise selection is exactly the restorable subset
+# Validates: Requirements 9.5
+
+
+@PBT
+@given(free_preview_entries(), st.booleans())
+def test_default_selection_is_exactly_the_restorable_subset(
+    entries: list[dict], as_dict: bool
+) -> None:
+    # Feature: crypt-dashboard, Property 15: Default raise selection is exactly the restorable subset
+    # **Validates: Requirements 9.5**
+    preview = view.to_raise_preview(_as_result(entries, as_dict=as_dict))
+    expected = [e["path"] for e in entries if e["outcome"] == Outcome.RESTORED_VERIFIED.value]
+
+    # No more and no less, in the order of the preview.
+    assert preview["default_selected"] == expected
+    assert len(set(preview["default_selected"])) == len(preview["default_selected"])
+    assert preview["restorable_count"] == len(expected)
+
+    # The per-entry flag agrees with the list, and every other entry is unselected.
+    flagged = [e["path"] for e in preview["entries"] if e["selected_by_default"]]
+    assert flagged == expected
+    for e in preview["entries"]:
+        assert e["selected_by_default"] == (e["outcome"] == Outcome.RESTORED_VERIFIED.value)
+
+
+@PBT
+@given(free_preview_entries())
+def test_default_selection_gives_the_same_confirm_state_as_no_selection(entries: list[dict]) -> None:
+    # Feature: crypt-dashboard, Property 15: Default raise selection is exactly the restorable subset
+    # **Validates: Requirements 9.5**
+    result = _as_result(entries, as_dict=True)
+    preview = view.to_raise_preview(result)
+    assert view.raise_confirm_state(result, preview["default_selected"]) == view.raise_confirm_state(result)
+
+
+@PBT_FS
+@given(real_graves())
+def test_default_selection_of_a_real_preview_is_the_restorable_subset(tmp_path: Path, spec: dict) -> None:
+    # Feature: crypt-dashboard, Property 15: Default raise selection is exactly the restorable subset
+    # **Validates: Requirements 9.5**
+    with ch.scratch_store(tmp_path) as store:
+        m = store.add_grave(
+            {p: data for p, (_, data) in spec["files"].items()},
+            skipped=spec["skipped"],
+            missing_blobs={p for p, (kind, _) in spec["files"].items() if kind == "missing_blob"},
+        )
+        for path, (kind, data) in spec["files"].items():
+            if kind == "exists":
+                target = store.workspace / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"synthetic existing " + data)
+        result = restore.preview(m.event_id, None, overwrite=False)
+        preview = view.to_raise_preview(result, captured_count=len(spec["files"]))
+        expected = [e.path for e in result.entries if e.outcome is Outcome.RESTORED_VERIFIED]
+        assert preview["default_selected"] == expected
+        # A skipped file or unknown path is never in the default selection.
+        assert not set(preview["default_selected"]) & set(spec["skipped"])
+
+
+# ---------------------------------------------------------------------------
+# 15. Property 16: confirm enablement tracks selection restorability (task 4.13)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 16: Confirm enablement tracks selection restorability
+# Validates: Requirements 9.8
+
+
+@st.composite
+def entries_and_selection(draw: Any) -> tuple[list[dict], list[str]]:
+    entries = draw(free_preview_entries())
+    paths = [e["path"] for e in entries]
+    chosen = draw(st.lists(st.sampled_from(paths), unique=True) if paths else st.just([]))
+    stray = draw(st.lists(st.sampled_from(["unlisted/a.txt", "unlisted/b.txt"]), max_size=2))
+    selection = draw(st.permutations([*chosen, *stray]))
+    # Duplicates in the selection must not matter.
+    if selection and draw(st.booleans()):
+        selection = [*selection, selection[0]]
+    return entries, list(selection)
+
+
+@PBT
+@given(entries_and_selection(), st.booleans())
+def test_confirm_is_enabled_iff_a_selected_entry_is_restorable(
+    pair: tuple[list[dict], list[str]], as_dict: bool
+) -> None:
+    # Feature: crypt-dashboard, Property 16: Confirm enablement tracks selection restorability
+    # **Validates: Requirements 9.8**
+    entries, selection = pair
+    result = _as_result(entries, as_dict=as_dict)
+    state = view.raise_confirm_state(result, selection)
+
+    chosen = set(selection)
+    expected = any(
+        e["path"] in chosen and e["outcome"] == Outcome.RESTORED_VERIFIED.value for e in entries
+    )
+    assert state["confirm_enabled"] is expected
+    if expected:
+        assert state["nothing_text"] is None
+    else:
+        assert state["nothing_text"] == view.NOTHING_WOULD_BE_RESTORED_TEXT
+        assert "nothing would be restored" in state["nothing_text"].lower()
+
+
+@PBT
+@given(free_preview_entries(), st.sampled_from([set(), frozenset(), [], ()]))
+def test_an_empty_selection_disables_confirm(entries: list[dict], empty: Any) -> None:
+    # Feature: crypt-dashboard, Property 16: Confirm enablement tracks selection restorability
+    # **Validates: Requirements 9.8**
+    state = view.raise_confirm_state(_as_result(entries, as_dict=True), empty)
+    assert state == {
+        "confirm_enabled": False,
+        "nothing_text": view.NOTHING_WOULD_BE_RESTORED_TEXT,
+    }
+
+
+@PBT
+@given(free_preview_entries(), st.integers(min_value=0, max_value=6) | st.none())
+def test_default_preview_confirm_state_follows_restorability_and_captured_files(
+    entries: list[dict], captured_count: int | None
+) -> None:
+    # Feature: crypt-dashboard, Property 16: Confirm enablement tracks selection restorability
+    # **Validates: Requirements 9.8, 9.7**
+    preview = view.to_raise_preview(_as_result(entries, as_dict=True), captured_count)
+    any_restorable = any(e["outcome"] == Outcome.RESTORED_VERIFIED.value for e in entries)
+    if captured_count is None:
+        # Derived: skipped files and unknown paths do not count as Captured_Files.
+        captured_count = sum(
+            1 for e in entries if e["outcome_reason"] not in ("not_captured", "not_in_grave")
+        )
+    zero = captured_count == 0
+
+    assert preview["raise_disabled"] is zero
+    assert preview["confirm_enabled"] is (any_restorable and not zero)
+    if preview["confirm_enabled"]:
+        assert preview["nothing_text"] is None
+    else:
+        assert preview["nothing_text"] == view.NOTHING_WOULD_BE_RESTORED_TEXT
+    if zero:
+        assert preview["raise_disabled_text"] == view.NO_CAPTURED_FILES_TEXT
+        assert preview["raise_disabled_text"]
+    else:
+        assert preview["raise_disabled_text"] is None
+
+
+@PBT
+@given(ch.manifest_objects())
+def test_a_grave_with_zero_captured_files_shows_the_raise_control_disabled(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 16: Confirm enablement tracks selection restorability
+    # **Validates: Requirements 9.7, 9.8**
+    from dataclasses import replace
+
+    empty = replace(m, captured_files=[])
+    detail = view.to_grave_detail(empty)
+    assert detail["raise_control"]["disabled"] is True
+    assert view.NO_CAPTURED_FILES_TEXT in detail["raise_control"]["note"]
+    # A preview with no entries shows confirm disabled with the nothing text.
+    preview = view.to_raise_preview({"event_id": empty.event_id, "entries": []}, captured_count=0)
+    assert preview["raise_disabled"] is True and preview["confirm_enabled"] is False
+    assert preview["nothing_text"] == view.NOTHING_WOULD_BE_RESTORED_TEXT

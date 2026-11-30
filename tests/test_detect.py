@@ -2302,3 +2302,173 @@ def test_unparsable_wrapped_script_with_a_pattern_word_sets_parse_failure(
     result = match_command(f'{shell} -c "{script}"' if bad_tail != "\\" else f"{shell} -c '{script}'")
     assert result.tokenize_failed
     assert result.parse_failure
+
+
+# ---------------------------------------------------------------------------
+# Property 8: Unresolvable directory and target tokens are classified
+# consistently (task 2.12)
+#
+# One shared rule (is_unresolvable_token, built from has_dynamic_expansion and
+# is_glob) must classify a token the same way whether it is a Leading_Cd
+# directory, a non-leading cd directory or an Explicit_Target. Plain paths,
+# including "~" and absolute paths, stay resolvable. The cd operand "-" and a
+# cd with no operand are unresolvable, but that is a cd rule: "-" is an
+# ordinary file name as an rm operand.
+# ---------------------------------------------------------------------------
+
+P8_SETTINGS = settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
+)
+
+P8_BASE = "/ws/base"
+
+P8_NAME = st.from_regex(r"[a-z][a-z0-9_.]{0,6}", fullmatch=True)
+P8_PLAIN_PATH = st.builds(
+    lambda prefix, names: prefix + "/".join(names),
+    st.sampled_from(["", "/", "~/", "./", "../"]),
+    st.lists(P8_NAME, min_size=1, max_size=3),
+)
+P8_PLAIN = st.one_of(P8_PLAIN_PATH, st.just("~"))
+
+P8_DYNAMIC_FRAGMENTS = ("$HOME", "${x}", "$1", "$?", "$(date)", "`date`", "{a,b}", "{1..3}")
+P8_GLOB_FRAGMENTS = ("*", "?", "[ab]")
+P8_SUFFIX = st.from_regex(r"[a-z0-9_]{0,4}", fullmatch=True)
+
+
+def _p8_with_fragment(fragments):
+    return st.builds(
+        lambda prefix, frag, suffix: prefix + frag + suffix,
+        st.sampled_from(["", "x", "dir/", "/abs/", "~/"]),
+        st.sampled_from(fragments),
+        P8_SUFFIX,
+    )
+
+
+P8_DYNAMIC = _p8_with_fragment(P8_DYNAMIC_FRAGMENTS)
+P8_GLOB = _p8_with_fragment(P8_GLOB_FRAGMENTS)
+P8_UNRESOLVABLE = st.one_of(P8_DYNAMIC, P8_GLOB)
+P8_ANY = st.one_of(P8_PLAIN, P8_UNRESOLVABLE)
+P8_QUOTE = st.sampled_from(["", "'", '"'])
+
+
+def p8_target_unresolvable(token: str) -> bool:
+    """Whether an Explicit_Target token counts as unresolvable after resolution."""
+    (resolved,) = resolve_targets(P8_BASE, [token])
+    return resolved.path is None or resolved.glob
+
+
+def p8_leading_cd(token: str, quote: str) -> CdToken:
+    result = resolve_cd_chain(f"cd {quote}{token}{quote} && rm victim")
+    assert not result.parse_failure
+    assert len(result.leading) == 1
+    assert result.non_leading == ()
+    return result.leading[0]
+
+
+def p8_non_leading_cd(token: str, quote: str) -> CdToken:
+    result = resolve_cd_chain(f"true; cd {quote}{token}{quote}; rm victim")
+    assert not result.parse_failure
+    assert result.leading == ()
+    assert len(result.non_leading) == 1
+    return result.non_leading[0]
+
+
+def p8_rm_target(token: str, quote: str) -> str:
+    match = only(f"rm {quote}{token}{quote}")
+    assert match.pattern_id == PatternId.RM
+    assert len(match.raw_targets) == 1
+    return match.raw_targets[0]
+
+
+# Feature: reliquary-core, Property 8: Unresolvable directory and target tokens are classified consistently
+@P8_SETTINGS
+@given(P8_PLAIN)
+def test_plain_tokens_are_resolvable_everywhere(token):
+    assert not is_unresolvable_token(token)
+    assert not has_dynamic_expansion(token)
+    assert not is_glob(token)
+    assert not p8_target_unresolvable(token)
+    assert p8_leading_cd(token, "").resolvable
+    assert p8_non_leading_cd(token, "").resolvable
+
+
+# Feature: reliquary-core, Property 8: Unresolvable directory and target tokens are classified consistently
+@P8_SETTINGS
+@given(P8_DYNAMIC)
+def test_variable_substitution_and_brace_tokens_are_unresolvable(token):
+    assert has_dynamic_expansion(token)
+    assert is_unresolvable_token(token)
+
+
+# Feature: reliquary-core, Property 8: Unresolvable directory and target tokens are classified consistently
+@P8_SETTINGS
+@given(P8_GLOB)
+def test_glob_tokens_are_unresolvable(token):
+    assert is_glob(token)
+    assert is_unresolvable_token(token)
+
+
+# Feature: reliquary-core, Property 8: Unresolvable directory and target tokens are classified consistently
+@P8_SETTINGS
+@given(P8_ANY, P8_QUOTE)
+def test_leading_cd_non_leading_cd_and_target_agree_with_the_shared_rule(token, quote):
+    expected = is_unresolvable_token(token)
+    assert p8_leading_cd(token, quote).resolvable == (not expected)
+    assert p8_non_leading_cd(token, quote).resolvable == (not expected)
+    assert p8_target_unresolvable(p8_rm_target(token, quote)) == expected
+
+
+# Feature: reliquary-core, Property 8: Unresolvable directory and target tokens are classified consistently
+@P8_SETTINGS
+@given(P8_ANY, P8_QUOTE)
+def test_the_cd_token_text_is_the_token_as_written(token, quote):
+    assert p8_leading_cd(token, quote).token == token
+    assert p8_non_leading_cd(token, quote).token == token
+    assert p8_rm_target(token, quote) == token
+
+
+# Feature: reliquary-core, Property 8: Unresolvable directory and target tokens are classified consistently
+@P8_SETTINGS
+@given(P8_ANY)
+def test_later_segment_base_is_unresolvable_exactly_when_the_cd_token_is(token):
+    # Requirement 5.8: a non-leading cd that cannot be resolved makes the
+    # relative targets of later segments unresolvable.
+    result = resolve_cd_chain(f"true; cd {token}; rm victim")
+    segment = result.segments[-1]
+    expected = is_unresolvable_token(token)
+    assert segment.unresolvable == expected
+    base = resolve_segment_base(P8_BASE, segment)
+    assert (base is None) == expected
+    match = only("rm victim")
+    (target,) = resolve_match_targets(match, base)
+    assert (target.path is None) == expected
+
+
+# Feature: reliquary-core, Property 8: Unresolvable directory and target tokens are classified consistently
+@P8_SETTINGS
+@given(st.sampled_from(["", "-"]), P8_QUOTE)
+def test_cd_without_operand_or_with_dash_is_unresolvable_in_both_positions(operand, quote):
+    text = "" if operand == "" else f"{quote}{operand}{quote}"
+    leading = resolve_cd_chain(f"cd {text} && rm victim")
+    assert len(leading.leading) == 1
+    assert not leading.leading[0].resolvable
+    non_leading = resolve_cd_chain(f"true; cd {text}; rm victim")
+    assert len(non_leading.non_leading) == 1
+    assert not non_leading.non_leading[0].resolvable
+    assert non_leading.segments[-1].unresolvable
+
+
+# Feature: reliquary-core, Property 8: Unresolvable directory and target tokens are classified consistently
+@P8_SETTINGS
+@given(st.one_of(st.none(), st.just(""), st.integers(), st.binary(max_size=8)))
+def test_missing_empty_or_non_string_tokens_are_unresolvable(token):
+    assert is_unresolvable_token(token)  # type: ignore[arg-type]
+
+
+def test_dash_is_a_cd_only_rule_and_stays_a_plain_rm_operand():
+    assert not is_unresolvable_token("-")
+    assert only("rm -- -").raw_targets == ("-",)
+    assert not p8_target_unresolvable("-")
+    assert not resolve_cd_chain("cd - && rm victim").leading[0].resolvable
