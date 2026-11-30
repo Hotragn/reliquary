@@ -33,6 +33,10 @@ SCHEMA_VERSION = 1
 NOTHING_AT_RISK_TEXT = "no files were at risk, nothing was captured"
 NOTHING_TO_RESTORE_TEXT = "no files were at risk, nothing to restore"
 VERIFICATION_SCOPE_NOTE = "SHA-256 verifies file bytes only"
+IDENTICAL_TO_HEAD_NOTE = (
+    "this file is identical to the last commit, so replacing it only discards "
+    "content that is already committed"
+)
 
 # Status_Reason code and restore note that go with NOTHING_AT_RISK.
 REASON_NO_CANDIDATES = "no_candidates"
@@ -86,6 +90,8 @@ class OutcomeReason(str, Enum):
     NOT_SELECTED = "not_selected"
     NOT_CAPTURED = "not_captured"
     NOT_IN_GRAVE = "not_in_grave"
+    NOT_IN_HEAD = "not_in_head"  # replace_committed: git HEAD has no regular file at the path
+    HEAD_UNAVAILABLE = "head_unavailable"  # replace_committed: git could not answer
 
 
 # ---------------------------------------------------------------------------
@@ -152,8 +158,11 @@ class RestoreEntry:
     verified: bool | None = None  # None on preview, true or false on a real restore
     error_class: str | None = None
     skip_reason_code: ReasonCode | None = None  # set when reason is NOT_CAPTURED
-    displaced_blob: str | None = None  # sha256 digest, set only under overwrite
+    displaced_blob: str | None = None  # sha256 digest, set when an existing file was replaced
     leftover_temp_path: str | None = None  # set when a temp file could not be removed
+    # Head_Match (Requirement 29). Both are optional so older Manifests still parse.
+    matches_head: bool | None = None  # true or false when git answered, None otherwise
+    replace_committed_used: bool | None = None  # true when replace_committed authorized the replacement
 
 
 @dataclass
@@ -164,6 +173,7 @@ class RestoreRecord:
     requested_paths: list[str] | None
     summary: dict[str, int]  # count per Outcome value
     entries: list[RestoreEntry] = field(default_factory=list)
+    replace_committed: bool = False  # optional on disk, absent means false
 
 
 @dataclass(kw_only=True)
@@ -276,6 +286,8 @@ def _entry_to_dict(e: RestoreEntry) -> dict:
         "skip_reason_code": None if e.skip_reason_code is None else ReasonCode(e.skip_reason_code).value,
         "displaced_blob": e.displaced_blob,
         "leftover_temp_path": e.leftover_temp_path,
+        "matches_head": e.matches_head,
+        "replace_committed_used": e.replace_committed_used,
     }
 
 
@@ -287,6 +299,7 @@ def _record_to_dict(r: RestoreRecord) -> dict:
         "requested_paths": None if r.requested_paths is None else list(r.requested_paths),
         "summary": dict(r.summary),
         "entries": [_entry_to_dict(e) for e in r.entries],
+        "replace_committed": r.replace_committed,
     }
 
 
@@ -443,6 +456,8 @@ def _parse_entry(ctx: _Ctx, raw: object) -> RestoreEntry:
         skip_reason_code=skip,  # type: ignore[arg-type]
         displaced_blob=ctx.str_(d, "displaced_blob", "entries.", required=False, nullable=True),
         leftover_temp_path=ctx.str_(d, "leftover_temp_path", "entries.", required=False, nullable=True),
+        matches_head=ctx.bool_(d, "matches_head", "entries.", nullable=True, required=False),
+        replace_committed_used=ctx.bool_(d, "replace_committed_used", "entries.", nullable=True, required=False),
     )
 
 
@@ -460,6 +475,7 @@ def _parse_record(ctx: _Ctx, raw: object) -> RestoreRecord:
         requested_paths=ctx.str_list(d, "requested_paths", "restore_records.", nullable=True),
         summary=dict(summary),
         entries=[_parse_entry(ctx, e) for e in ctx.items(d, "entries", "restore_records.")],
+        replace_committed=bool(ctx.bool_(d, "replace_committed", "restore_records.", required=False)),
     )
 
 

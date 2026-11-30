@@ -1746,6 +1746,18 @@
         "executionId": "ddc1792f-1e1d-44f9-ac35-38d1b74605f4",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796082292857
+      },
+      {
+        "executionId": "ddc1792f-1e1d-44f9-ac35-38d1b74605f4",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796082838279
+      }
+    ],
+    "13. Add the opt-in `replace_committed` restore option": [
+      {
+        "executionId": "ddc1792f-1e1d-44f9-ac35-38d1b74605f4",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796082838284
       }
     ]
   }

@@ -360,6 +360,10 @@ def _entry_text(e: manifest.RestoreEntry) -> str:
         text += f" displaced_blob={e.displaced_blob}"
     if e.leftover_temp_path:
         text += f" leftover_temp={_safe(e.leftover_temp_path)}"
+    if e.matches_head is not None:
+        text += f" matches_head={_verified_text(e.matches_head)}"
+    if e.replace_committed_used:
+        text += " replace_committed_used=true"
     return text
 
 
@@ -398,7 +402,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
         event_id = resolve_event_id(args.event_id)
         paths = list(args.paths) if args.paths else None
         call = restore.preview if args.preview else restore.restore
-        result = call(event_id, paths, args.overwrite)
+        result = call(event_id, paths, args.overwrite, args.replace_committed)
     except EventIdError as exc:
         _err(str(exc))
         return EXIT_FAIL
@@ -421,6 +425,9 @@ def cmd_restore(args: argparse.Namespace) -> int:
         print("  " + _entry_text(e))
     for p in result.would_displace:
         print(f"  would capture the existing file first, then replace: {_safe(p)}")
+    if result.head_note:
+        for p in result.identical_to_head:
+            print(f"  note: {_safe(p)}: {result.head_note}")
 
     counts = " ".join(f"{o.value}={result.summary.get(o.value, 0)}" for o in Outcome)
     print(f"summary: {counts}. {result.verification_scope_note}.")
@@ -572,6 +579,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("paths", nargs="*", help="restrict the restore to these workspace-relative paths")
     p.add_argument("--preview", action="store_true", help="predict the outcome, change nothing")
     p.add_argument("--overwrite", action="store_true", help="replace an existing regular file after capturing it")
+    p.add_argument(
+        "--replace-committed",
+        action="store_true",
+        help="replace an existing regular file only if it is byte-identical to the last commit (git HEAD), after capturing it",
+    )
     p.set_defaults(func=cmd_restore)
 
     p = sub.add_parser("prune", help="delete old manifests and unreferenced blobs")

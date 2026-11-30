@@ -309,15 +309,70 @@ def test_restore_passes_overwrite_and_paths_through_unchanged(env, capsys, monke
     calls = []
     real = restore.restore
 
-    def spy(event_id, paths=None, overwrite=False):
+    def spy(event_id, paths=None, overwrite=False, replace_committed=False):
         calls.append((event_id, paths, overwrite))
-        return real(event_id, paths, overwrite)
+        assert replace_committed is False  # not given on the command line
+        return real(event_id, paths, overwrite, replace_committed)
 
     monkeypatch.setattr(restore, "restore", spy)
     code, _, _ = run(capsys, "restore", EID, "--overwrite", "a.txt")  # path after an option
     assert code == 0
     assert calls == [(EID, ["a.txt"], True)]
     assert (env / "a.txt").exists() and not (env / "b.txt").exists()
+
+
+def _git_grave(git_repo, monkeypatch, worktree: bytes):
+    """A grave of EDIT bytes for a.txt in a temp git repo whose HEAD holds HEAD bytes."""
+    git_repo.commit_files({"a.txt": b"committed bytes\n"})
+    (git_repo.path / "a.txt").write_bytes(worktree)
+    monkeypatch.chdir(git_repo.path)
+    make_grave(git_repo.path, EID, {"a.txt": b"captured edit bytes\n"})
+
+
+def test_restore_replace_committed_preview_and_restore(git_repo, capsys, monkeypatch):
+    _git_grave(git_repo, monkeypatch, b"committed bytes\n")
+    target = git_repo.path / "a.txt"
+
+    code, out, _ = run(capsys, "restore", EID, "--preview", "--replace-committed")
+    assert code == 0
+    assert "a.txt: restored_verified verified=null matches_head=true replace_committed_used=true" in out
+    assert f"note: a.txt: {manifest.IDENTICAL_TO_HEAD_NOTE}" in out
+    assert "nothing was written" in out
+    assert target.read_bytes() == b"committed bytes\n"
+    assert manifest.read(EID).restore_records == []
+
+    code, out, err = run(capsys, "restore", EID, "--replace-committed")
+    assert code == 0, err
+    assert "a.txt: restored_verified verified=true" in out and "matches_head=true" in out
+    assert "displaced_blob=" in out and f"note: a.txt: {manifest.IDENTICAL_TO_HEAD_NOTE}" in out
+    assert target.read_bytes() == b"captured edit bytes\n"
+    assert "committed bytes" not in out + err
+    assert manifest.read(EID).restore_records[0].replace_committed is True
+
+
+def test_restore_replace_committed_refuses_modified_file_with_unchanged_exit_code(git_repo, capsys, monkeypatch):
+    _git_grave(git_repo, monkeypatch, b"newer uncommitted work\n")
+    code, out, _ = run(capsys, "restore", EID, "--replace-committed")
+    assert code == 0  # a refusal is not a failure, as before
+    assert "a.txt: refused_exists reason=target_exists verified=false matches_head=false" in out
+    assert "note:" not in out
+    assert (git_repo.path / "a.txt").read_bytes() == b"newer uncommitted work\n"
+
+
+def test_restore_without_the_flag_prints_no_note_and_passes_the_flag_through(git_repo, capsys, monkeypatch):
+    _git_grave(git_repo, monkeypatch, b"committed bytes\n")
+    calls = []
+    real = restore.restore
+    monkeypatch.setattr(
+        restore, "restore",
+        lambda event_id, paths=None, overwrite=False, replace_committed=False: (
+            calls.append(replace_committed) or real(event_id, paths, overwrite, replace_committed)
+        ),
+    )
+    code, out, _ = run(capsys, "restore", EID)
+    assert code == 0 and "note:" not in out and "refused_exists reason=target_exists" in out
+    run(capsys, "restore", EID, "--replace-committed")
+    assert calls == [False, True]
 
 
 def test_restore_unknown_event_exits_nonzero(env, capsys):

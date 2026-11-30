@@ -57,6 +57,19 @@ def package_static_files() -> set[str]:
     return found
 
 
+def _all_json_keys(node) -> set[str]:
+    """Every dict key at any depth in a parsed JSON value."""
+    keys: set[str] = set()
+    if isinstance(node, dict):
+        for k, v in node.items():
+            keys.add(k)
+            keys |= _all_json_keys(v)
+    elif isinstance(node, list):
+        for v in node:
+            keys |= _all_json_keys(v)
+    return keys
+
+
 def files_under(root: Path) -> dict[str, bytes]:
     """Relative posix path to bytes for every regular file under root."""
     return {
@@ -154,7 +167,9 @@ def test_export_site_structure_is_complete(tmp_path, manifests, secret, with_rea
             assert secret not in data, rel
             assert token.encode("utf-8") not in data, rel
             if rel.startswith("data/") or rel == marker_rel:
-                assert b"session_token" not in data, rel
+                # A recorded command may legitimately contain the text
+                # "session_token", so check JSON keys, not raw substrings.
+                assert "session_token" not in _all_json_keys(json.loads(data)), rel
 
 
 # ---------------------------------------------------------------------------

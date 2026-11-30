@@ -371,7 +371,7 @@ Key decisions carried from the design:
     - Put in `tests/test_cli_crypt.py`; patch `server.serve` and `export.build` to assert they are never called on rejected input
     - **Validates: Requirements 20.2, 20.3**
 
-- [-] 9. Checkpoint - Ensure all tests pass
+- [x] 9. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 10. Boundary and integration checks

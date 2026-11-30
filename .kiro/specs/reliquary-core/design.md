@@ -199,19 +199,49 @@ def from_json(text: str) -> Manifest: ...       # raises ManifestParseError nami
 The only restore logic in the codebase (Requirement 20.9, 26.9, 22.7).
 
 ```python
-def preview(event_id: str, paths: list[str] | None, overwrite: bool) -> RestoreResult: ...
-def restore(event_id: str, paths: list[str] | None, overwrite: bool) -> RestoreResult: ...
+def preview(event_id: str, paths: list[str] | None, overwrite: bool, replace_committed: bool = False) -> RestoreResult: ...
+def restore(event_id: str, paths: list[str] | None, overwrite: bool, replace_committed: bool = False) -> RestoreResult: ...
 ```
 
-Both share a private `_plan_and_maybe_execute(event_id, paths, overwrite, execute: bool)` so the Outcome-prediction logic in preview can never drift from the Outcome logic in a real restore; `execute=False` skips every filesystem write and leaves `verified` null (Requirement 15.2, 15.3). Containment (`_resolve_target`), the write-verify-rename sequence (`_restore_one_file`), and the "no-op for `NOTHING_AT_RISK`" short-circuit are each a single private function so Requirements 16 to 20 are implemented once and exercised by both call paths.
+Both share a private `_plan_and_maybe_execute(event_id, paths, overwrite, execute: bool, replace_committed: bool = False)` so the Outcome-prediction logic in preview can never drift from the Outcome logic in a real restore; `execute=False` skips every filesystem write and leaves `verified` null (Requirement 15.2, 15.3). The Head_Match of Requirement 29 is one more private step of the same planner (`_HeadProber`), so the preview prediction and the real decision cannot drift. Containment (`_resolve_target`), the write-verify-rename sequence (`_restore_one_file`), and the "no-op for `NOTHING_AT_RISK`" short-circuit are each a single private function so Requirements 16 to 20 are implemented once and exercised by both call paths.
+
+#### Head_Match and `replace_committed` (Requirement 29)
+
+The default stays as it was: an existing target is refused. `replace_committed` adds one more way for an existing **regular file** to be replaceable: its bytes equal the blob of the same path in git HEAD of the recorded Workspace. This targets the observed `git reset --hard` case, where the files survive with their committed bytes and the captured edits are the data worth restoring. It does not enable a general overwrite.
+
+Decision for an existing target (the new column is the only change):
+
+| Target kind | Flags | Result |
+|---|---|---|
+| symlink, directory, other | any | refused with the type reason, git is not queried |
+| regular file | none | `refused_exists` / `target_exists` (preview still reports `matches_head`) |
+| regular file | `overwrite` | replaced after the Displaced_Blob capture, as before |
+| regular file | `replace_committed`, identical to HEAD | replaced after the Displaced_Blob capture |
+| regular file | `replace_committed`, differs from HEAD | `refused_exists` / `target_exists` |
+| regular file | `replace_committed`, HEAD has no regular blob at the path | `refused_exists` / `not_in_head` |
+| regular file | `replace_committed`, git cannot answer | `refused_exists` / `head_unavailable` |
+| regular file | both | replaced, `replace_committed_used` true when it matched HEAD |
+
+`_HeadProber` (private, one per plan, created lazily):
+
+- Runs `git ls-tree -z -l HEAD -- <relpath>` and, only when the HEAD blob size equals the file size, `git cat-file blob <oid>`. Both are read-only, run without a shell with `cwd` set to the real Workspace, the path made relative to the Workspace from the resolved target (so a symlinked directory inside the Workspace cannot make the lookup and the file read disagree), and `stdin` closed.
+- Environment: inherited, minus `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE` and `GIT_PREFIX`. Added: `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GIT_NO_REPLACE_OBJECTS=1` and `GIT_CEILING_DIRECTORIES=<parent of the Workspace>`, so git never discovers a repository above the Workspace.
+- Each call has a timeout of `GIT_TIMEOUT_SECONDS` (10 s) capped by an overall `HEAD_PROBE_DEADLINE_SECONDS` (30 s) per plan. Any failure (git missing, timeout, a non-zero exit such as no repository or no HEAD) marks the prober dead, so the remaining files of that plan get `head_unavailable` without further spawns.
+- Only a mode `100644` or `100755` blob entry counts. A tree, a symlink (`120000`) or a submodule entry is `not_in_head`. An empty `ls-tree` result is `not_in_head`.
+- Bytes are compared by SHA-256 (file read with `O_NOFOLLOW`, then the `cat-file` output), never by printing. The comparison is on stored blob bytes, so a work tree file that differs only through line ending conversion is not identical and is refused.
+- The probe returns the SHA-256 of the HEAD blob. At execution, after the file's bytes are captured as the Displaced_Blob, the digest of the captured bytes must equal that value. If it does not (the file changed between the check and the capture) and `overwrite` is not set, the file is left unchanged and refused as `target_exists` with `matches_head` false. This closes the check-then-act gap without a second git call.
+
+When the probe runs: always in `preview` for existing regular-file targets, because it is cheap and helps the agent decide, but acted on only when `replace_committed` is true. In a real `restore` the prober is created only when `replace_committed` is true, so a restore without the flag spawns no git process (Requirement 29.11).
+
+`RestoreResult` gains `replace_committed` (the requested flag), `identical_to_head` (paths whose `matches_head` is true) and `head_note` (the plain-words text of Requirement 29.10, set only when the flag is set and `identical_to_head` is not empty). The text is the constant `manifest.IDENTICAL_TO_HEAD_NOTE`. `would_displace` also lists the files that would be replaced under the flag.
 
 ### `mcp_server.py`
 
-A hand-rolled stdio JSON-RPC 2.0 loop (`for line in sys.stdin: ...`, `json.dumps(...)` to stdout), no SDK. Exposes exactly four tools (Requirement 21.3): `list_graves`, `show_manifest`, `preview_restore`, `restore`. Each tool handler is a thin wrapper: parse/validate arguments (invalid -> `-32602`), call into `manifest.py`/`restore.py`, serialize the result. No restore logic lives here (Requirement 22.7).
+A hand-rolled stdio JSON-RPC 2.0 loop (`for line in sys.stdin: ...`, `json.dumps(...)` to stdout), no SDK. Exposes exactly four tools (Requirement 21.3): `list_graves`, `show_manifest`, `preview_restore`, `restore`. `preview_restore` and `restore` take an additional optional boolean `replace_committed` (default false), validated like `overwrite` (a non-boolean gives `-32602`) and passed through to `restore.preview` and `restore.restore`. Their descriptions carry the guidance of Requirement 29.15 so an agent that meets `target_exists` after `git reset --hard` knows what to do next. Each tool handler is a thin wrapper: parse/validate arguments (invalid -> `-32602`), call into `manifest.py`/`restore.py`, serialize the result. No restore logic lives here (Requirement 22.7).
 
 ### `cli.py`
 
-`argparse`-based with subcommands `install`, `list`, `show`, `restore`, `prune`, mapping 1:1 to Requirements 23 to 27. Every subcommand is a thin wrapper over `manifest.py`, `store.py` and `restore.py`; `install` is the only subcommand with CLI-specific logic (merging into Kiro's hook/MCP config files) since no other module needs to know about Kiro's config file formats.
+`argparse`-based with subcommands `install`, `list`, `show`, `restore`, `prune`, mapping 1:1 to Requirements 23 to 27. `restore` has the extra flag `--replace-committed`, which works with `--preview` and is passed to the Restore_Engine as `replace_committed=True`. Entry lines gain `matches_head=true|false` when the value is not null, and `replace_committed_used=true` when set. For each path in `identical_to_head` the CLI prints the plain-words note. The CLI computes none of it. Every subcommand is a thin wrapper over `manifest.py`, `store.py` and `restore.py`; `install` is the only subcommand with CLI-specific logic (merging into Kiro's hook/MCP config files) since no other module needs to know about Kiro's config file formats.
 
 #### `install` and Kiro configuration shapes
 
@@ -276,6 +306,8 @@ class OutcomeReason(str, Enum):
     NOT_SELECTED = "not_selected"
     NOT_CAPTURED = "not_captured"
     NOT_IN_GRAVE = "not_in_grave"
+    NOT_IN_HEAD = "not_in_head"            # replace_committed: HEAD has no regular blob at the path
+    HEAD_UNAVAILABLE = "head_unavailable"  # replace_committed: git could not answer
 ```
 
 ### Candidate, Captured_File, Skipped_File
@@ -316,7 +348,10 @@ class RestoreEntry:
     verified: bool | None                   # null on preview; true/false on a real restore
     error_class: str | None
     skip_reason_code: ReasonCode | None     # set when outcome_reason is NOT_CAPTURED
-    displaced_blob: str | None              # sha256 digest, set only under overwrite
+    displaced_blob: str | None              # sha256 digest, set only when an existing file was replaced
+    leftover_temp_path: str | None
+    matches_head: bool | None = None        # Head_Match, null when not checked or not applicable
+    replace_committed_used: bool | None = None  # true when the Replace_Committed_Flag authorized the replacement
 
 @dataclass
 class RestoreRecord:
@@ -325,6 +360,7 @@ class RestoreRecord:
     overwrite: bool
     requested_paths: list[str] | None
     summary: dict[str, int]                 # count per Outcome
+    replace_committed: bool = False         # optional on disk, absent means false
     entries: list[RestoreEntry]
 
 @dataclass
@@ -336,6 +372,9 @@ class RestoreResult:
     all_selected_verified: bool
     entries: list[RestoreEntry]
     verification_scope_note: str = "SHA-256 verifies file bytes only"
+    replace_committed: bool = False
+    identical_to_head: list[str] = field(default_factory=list)
+    head_note: str | None = None            # manifest.IDENTICAL_TO_HEAD_NOTE, only with the flag and a match
 ```
 
 ### Config
@@ -820,6 +859,12 @@ The acceptance criteria prework identified many closely related criteria that ar
 
 **Validates: Requirements 22.6, 27.5**
 
+### Property 70: `replace_committed` replaces exactly the files identical to HEAD
+
+*For any* temporary git repository with a few commits and any set of files whose current states are chosen independently as identical to HEAD, modified, untracked or absent, a restore with `replace_committed` true and `overwrite` false replaces exactly the existing regular files that are byte-identical to their HEAD blob and refuses every other existing file unchanged (`target_exists` for a modified file, `not_in_head` for an untracked one), restores every absent file, and for every replaced file stores the displaced bytes as a Blob whose digest is recorded on the entry and that can itself be restored afterward. *For all* such restores, each replaced or created file has the captured bytes and `verified: true`, the entry records `matches_head` true and `replace_committed_used` true for replaced files, the Restore_Record holds the flag, and a preview made before the restore predicts the same Outcome and Outcome_Reason for every file while writing nothing. *For the same states without the flag*, every existing file is refused and left byte-identical.
+
+**Validates: Requirements 29.1, 29.2, 29.3, 29.4, 29.7, 29.9, 29.12**
+
 ## Error Handling
 
 Error handling in Reliquary is organized by how far an input has already been trusted, since the product's central promise is that a Reliquary fault must never become a second data-loss event on top of the one it was trying to prevent.
@@ -828,13 +873,15 @@ Error handling in Reliquary is organized by how far an input has already been tr
 
 **Restore boundary (trusted Manifest data, writes must be reversible or refused).** `restore.py` never lets a partially-written file become visible: every restored byte sequence is written to a temporary file in the target's directory, hashed, and only `os.replace`d onto the target after the hash matches the Manifest's recorded digest (Requirement 19.1, 19.2). A hash mismatch, a missing Blob, or a write failure each removes the temporary file, leaves the target path exactly as it was, and records a distinct Outcome/Outcome_Reason pair (`restored_hash_mismatch`/`hash_mismatch`, `failed`/`blob_missing`, `failed`/`write_failed` with the error class) rather than ever reporting a partial write as success. Containment errors (`outside_workspace`) and overwrite refusals (`refused_exists` with a type-specific reason) are checked before any byte is written, so the failure mode for an unsafe request is "nothing happened" rather than "something happened and was then undone." If the Manifest cannot be updated with the new Restore_Record after a restore completes, the function still returns its `RestoreResult`, but with `recorded: false` and an explanatory message, so a caller can distinguish "the restore worked but the record of it may be lost" from "the restore itself failed" (Requirement 19.11).
 
+**Head_Match failures never loosen a refusal.** Every way the check can fail (no repository, no HEAD, git missing, a timeout, a non-zero exit, an unreadable file, an unexpected `ls-tree` shape, a size mismatch between the listing and the `cat-file` output) yields `matches_head` null and, under `replace_committed`, `refused_exists` with `head_unavailable`. The default restore never reaches this code in a real restore. A path git answers for but that has no regular blob in HEAD gives `not_in_head`. A file that differs from HEAD keeps the old `target_exists`. A leaked exception from the prober is caught per file and treated as `head_unavailable`, so one bad file cannot stop the rest of the restore.
+
 **MCP and CLI boundary (surfacing errors to an agent or a human).** `mcp_server.py` maps malformed JSON-RPC input to standard error codes (-32700 for unparsable lines, -32601 for unknown methods, -32602 for missing/invalid tool arguments) and never lets a tool's internal exception propagate as a protocol-level crash: a tool handler catches its own exceptions and returns `isError: true` with a message built only from paths, counts, and Reason_Codes (Requirement 21.9, 14.1). `cli.py` mirrors this with process exit codes: 0 for success, non-zero with a stderr message for any failure, including an ambiguous or unknown Event_Id argument (Requirement 25.6), an unparsable `install` target config (Requirement 24.5), a `prune` call missing `--older-than` (Requirement 27.3), and a restore result containing a hash mismatch, a non-`not_captured` failure, or `recorded: false` (Requirement 26.6, 26.7).
 
 **Parsing errors are isolated, not fatal to the whole operation.** `manifest.read_all`, used by `list`/`list_graves`/`prune`, treats one corrupted Manifest file as a per-file error (naming the path and the reason) and continues with every other file in the Store (Requirement 12.7); `prune` additionally refuses to delete a Manifest it cannot parse, or any Blob that Manifest might reference, erring on the side of keeping data rather than losing it on an ambiguous read (Requirement 27.6).
 
 ## Testing Strategy
 
-**Dual approach.** Unit and integration tests cover the specific scenarios, fixed-shape outputs, and narrow failure-injection cases the prework marked as not profitably randomized (for example, the exact JSON shape of an `initialize` response, or a mocked `os.replace` failure mid-restore). Hypothesis property tests, implementing the 69 properties above, cover every rule that is supposed to hold across a wide input space, matching the pattern already set by `testing.md`'s round-trip, no-overwrite, and idempotence invariants.
+**Dual approach.** Unit and integration tests cover the specific scenarios, fixed-shape outputs, and narrow failure-injection cases the prework marked as not profitably randomized (for example, the exact JSON shape of an `initialize` response, or a mocked `os.replace` failure mid-restore). Hypothesis property tests, implementing the 70 properties above, cover every rule that is supposed to hold across a wide input space, matching the pattern already set by `testing.md`'s round-trip, no-overwrite, and idempotence invariants.
 
 **Library and configuration.** Property tests use `hypothesis` (already a declared dev dependency in `tech.md`/`pyproject.toml`'s `dev` extra). Every property test is configured for a minimum of 100 examples (`@settings(max_examples=100)` or higher where the input space is large, such as Property 2's pattern-family generators or Property 35's file-set generator) and is tagged with a comment naming the feature and the property it implements, for example:
 

@@ -111,6 +111,23 @@ def test_tools_list_has_exactly_four_tools_with_schemas(reliquary_home):
         assert by_name[name]["required"] == ["event_id"]
     assert by_name["list_graves"]["properties"]["status"]["enum"] == [s.value for s in manifest.Status]
     assert by_name["restore"]["properties"]["overwrite"]["default"] is False
+    for name in ("preview_restore", "restore"):
+        flag = by_name[name]["properties"]["replace_committed"]
+        assert flag["type"] == "boolean" and flag["default"] is False
+        assert "HEAD" in flag["description"]
+
+
+def test_restore_tool_descriptions_guide_an_agent_to_replace_committed(reliquary_home):
+    (resp,) = rpc({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    text = {t["name"]: t["description"] for t in resp["result"]["tools"]}
+    for name in ("preview_restore", "restore"):
+        d = text[name]
+        for needle in ("replace_committed", "git reset --hard", "git checkout", "last commit", "target_exists"):
+            assert needle in d, (name, needle)
+        assert "file bytes only" in d
+    assert "preview_restore" in text["restore"] and "byte-identical" in text["restore"]
+    assert "saved first" in text["restore"] and "still refused" in text["restore"]
+    assert "matches_head" in text["preview_restore"] and "Nothing is written" in text["preview_restore"]
 
 
 def test_unknown_method_is_32601(reliquary_home):
@@ -180,6 +197,8 @@ def test_list_graves_defaults_to_server_cwd(workspace, monkeypatch):
         ("show_manifest", {"event_id": 5}),
         ("preview_restore", {"event_id": "x", "paths": "a.txt"}),
         ("restore", {"event_id": "x", "overwrite": "yes"}),
+        ("restore", {"event_id": "x", "replace_committed": "yes"}),
+        ("preview_restore", {"event_id": "x", "replace_committed": 1}),
         ("restore", {"event_id": "x", "paths": [1]}),
         ("no_such_tool", {}),
     ],
@@ -236,6 +255,42 @@ def test_preview_then_restore_round_trip_and_refusal(workspace):
     again = tool_payload(call("restore", {"event_id": event_id}))
     assert again["entries"][0]["outcome"] == "refused_exists"
     assert (workspace / "sub" / "a.bin").read_bytes() == payload
+
+
+def test_replace_committed_is_passed_through_and_works_end_to_end(git_repo, monkeypatch):
+    event_id = "20260101T000000000000000Z-eeeeeeee"
+    head, edit = b"committed bytes\n", b"captured edit bytes\n"
+    git_repo.commit_files({"a.txt": head})
+    make_grave(git_repo.path, {"a.txt": edit}, event_id)
+
+    # The default refuses the existing file.
+    default = tool_payload(call("restore", {"event_id": event_id}))
+    assert default["entries"][0]["outcome_reason"] == "target_exists"
+    assert default["replace_committed"] is False and default["head_note"] is None
+
+    seen = []
+    real = mcp_server.restore.restore
+    monkeypatch.setattr(
+        mcp_server.restore, "restore",
+        lambda event_id, paths=None, overwrite=False, replace_committed=False: (
+            seen.append((paths, overwrite, replace_committed)) or real(event_id, paths, overwrite, replace_committed)
+        ),
+    )
+
+    preview = tool_payload(call("preview_restore", {"event_id": event_id, "replace_committed": True}))
+    assert preview["is_preview"] is True and preview["replace_committed"] is True
+    entry = preview["entries"][0]
+    assert entry["matches_head"] is True and entry["outcome"] == "restored_verified" and entry["verified"] is None
+    assert preview["identical_to_head"] == ["a.txt"]
+    assert preview["head_note"] == manifest.IDENTICAL_TO_HEAD_NOTE
+    assert (git_repo.path / "a.txt").read_bytes() == head
+
+    done = tool_payload(call("restore", {"event_id": event_id, "replace_committed": True}))
+    assert seen == [(None, False, True)]
+    assert done["entries"][0]["outcome"] == "restored_verified" and done["entries"][0]["verified"] is True
+    assert done["entries"][0]["replace_committed_used"] is True and done["recorded"] is True
+    assert (git_repo.path / "a.txt").read_bytes() == edit
+    assert store.read_blob(done["entries"][0]["displaced_blob"]) == head
 
 
 def test_restore_nothing_at_risk(workspace):

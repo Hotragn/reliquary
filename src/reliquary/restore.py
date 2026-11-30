@@ -11,8 +11,9 @@ the Manifest, so the outcome a preview predicts and the outcome a restore
 records cannot drift apart.
 
 Public API (the only entry points the MCP server and CLI use):
-``preview(event_id, paths, overwrite)``, ``restore(event_id, paths, overwrite)``
-and ``RestoreResult`` (with ``to_dict()``).
+``preview(event_id, paths, overwrite, replace_committed)``,
+``restore(event_id, paths, overwrite, replace_committed)`` and ``RestoreResult``
+(with ``to_dict()``).
 
 Decision order for a selected Captured_File:
 
@@ -21,7 +22,9 @@ Decision order for a selected Captured_File:
    request.
 2. An existing target is refused (``refused_exists``) with a reason that names
    its type. Only an existing regular file can be replaced, and only when the
-   Overwrite_Flag is set. Links, directories and other types are always refused.
+   Overwrite_Flag is set, or when the Replace_Committed_Flag is set and the file
+   is byte-identical to its blob in git HEAD of the Workspace (Requirement 29).
+   Links, directories and other types are always refused.
 3. A missing Blob gives ``failed`` with ``blob_missing``.
 4. Otherwise the file is predicted as ``restored_verified``.
 
@@ -29,6 +32,8 @@ Safety notes:
 - Nothing here deletes from the Store. Planning and preview write nothing.
 - Errors and entries carry paths, digests, counts and error class names only,
   never file contents.
+- The HEAD check uses read-only git calls only (``ls-tree``, ``cat-file``).
+  A real restore without ``replace_committed`` runs no git command.
 - SHA-256 verifies file bytes only. Permissions, ownership and timestamps are
   not verified.
 """
@@ -39,7 +44,9 @@ import dataclasses
 import hashlib
 import itertools
 import os
+import re
 import stat
+import time
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -85,7 +92,13 @@ class RestoreResult:
 
     ``would_displace`` lists the paths whose existing regular file would first
     be captured as a Displaced_Blob and then replaced (overwrite case). It is
-    filled on a preview only.
+    filled on a preview only. Under ``replace_committed`` it also lists the
+    files that would be replaced because they are identical to HEAD.
+
+    ``replace_committed`` echoes the requested option. ``identical_to_head``
+    lists the paths whose entry has ``matches_head`` true. ``head_note`` is the
+    plain-words text ``manifest.IDENTICAL_TO_HEAD_NOTE``, set only when the
+    option was requested and ``identical_to_head`` is not empty.
     """
 
     event_id: str
@@ -100,6 +113,9 @@ class RestoreResult:
     message: str | None = None
     would_displace: list[str] = field(default_factory=list)
     verification_scope_note: str = manifest.VERIFICATION_SCOPE_NOTE
+    replace_committed: bool = False
+    identical_to_head: list[str] = field(default_factory=list)
+    head_note: str | None = None
 
     def to_dict(self) -> dict:
         """Return a JSON-serializable dict of the result.
@@ -109,9 +125,11 @@ class RestoreResult:
         contents. Keys: ``event_id``, ``is_preview``, ``overwrite``,
         ``requested_paths``, ``entries`` (each with ``path``, ``outcome``,
         ``outcome_reason``, ``verified``, ``error_class``, ``skip_reason_code``,
-        ``displaced_blob``, ``leftover_temp_path``), ``summary`` (a count for
-        every Outcome), ``all_selected_verified``, ``note``, ``recorded``,
-        ``message``, ``would_displace`` and ``verification_scope_note``.
+        ``displaced_blob``, ``leftover_temp_path``, ``matches_head``,
+        ``replace_committed_used``), ``summary`` (a count for every Outcome),
+        ``all_selected_verified``, ``note``, ``recorded``, ``message``,
+        ``would_displace``, ``verification_scope_note``, ``replace_committed``,
+        ``identical_to_head`` and ``head_note``.
         """
         return {
             "event_id": self.event_id,
@@ -126,6 +144,9 @@ class RestoreResult:
             "message": self.message,
             "would_displace": list(self.would_displace),
             "verification_scope_note": self.verification_scope_note,
+            "replace_committed": self.replace_committed,
+            "identical_to_head": list(self.identical_to_head),
+            "head_note": self.head_note,
         }
 
 
@@ -219,6 +240,154 @@ def _classify_target(target: Path) -> tuple[str, str | None]:
 
 
 # ---------------------------------------------------------------------------
+# Head_Match (Requirement 29): read-only comparison with git HEAD
+# ---------------------------------------------------------------------------
+
+GIT_TIMEOUT_SECONDS = 10.0  # per git call
+HEAD_PROBE_DEADLINE_SECONDS = 30.0  # all git calls of one plan together
+_GIT_BLOB_MODES = frozenset({b"100644", b"100755"})
+_GIT_DROPPED_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+)
+
+_HEAD_IDENTICAL = "identical"
+_HEAD_DIFFERS = "differs"
+_HEAD_NOT_IN_HEAD = "not_in_head"
+_HEAD_UNAVAILABLE = "unavailable"
+
+
+@dataclass
+class _HeadProbe:
+    """The finding for one file. ``matches`` is None when git could not answer."""
+
+    matches: bool | None
+    why: str
+    sha256: str | None = None  # SHA-256 of the HEAD blob, set when it matched
+
+
+class _HeadProber:
+    """Compares existing files with their blobs in git HEAD of the Workspace.
+
+    Only read-only git commands are used (``ls-tree`` and ``cat-file``). They
+    run without a shell, with the real Workspace as the working directory and
+    the path made relative to it, with ``GIT_OPTIONAL_LOCKS=0`` and a ceiling
+    directory so no repository above the Workspace is ever used. Any failure
+    (git missing, timeout, no repository, no HEAD) turns the prober off for the
+    rest of the plan, so later files report ``unavailable`` without new
+    processes. File bytes are compared by SHA-256 and never printed.
+    """
+
+    def __init__(self, workspace: str) -> None:
+        self.real_ws = os.path.realpath(workspace)
+        self.deadline = time.monotonic() + HEAD_PROBE_DEADLINE_SECONDS
+        self.dead = False
+        env = {k: v for k, v in os.environ.items() if k not in _GIT_DROPPED_ENV}
+        env["GIT_OPTIONAL_LOCKS"] = "0"
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GIT_NO_REPLACE_OBJECTS"] = "1"
+        parent = os.path.dirname(self.real_ws)
+        if parent and parent != self.real_ws:
+            env["GIT_CEILING_DIRECTORIES"] = parent
+        else:
+            env.pop("GIT_CEILING_DIRECTORIES", None)
+        self.env = env
+
+    def _git(self, args: list[str]) -> bytes | None:
+        """Run one read-only git command and return stdout, or None on any failure."""
+        import subprocess
+
+        remaining = self.deadline - time.monotonic()
+        if self.dead or remaining <= 0:
+            self.dead = True
+            return None
+        try:
+            proc = subprocess.run(
+                ["git", *args],
+                cwd=self.real_ws,
+                env=self.env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=min(GIT_TIMEOUT_SECONDS, remaining),
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError, ValueError):
+            self.dead = True
+            return None
+        if proc.returncode != 0:
+            self.dead = True
+            return None
+        return proc.stdout
+
+    def probe(self, target: Path) -> _HeadProbe:
+        """Return the Head_Match finding for an existing regular file at ``target``."""
+        unavailable = _HeadProbe(None, _HEAD_UNAVAILABLE)
+        try:
+            rel = os.path.relpath(target, self.real_ws)
+        except ValueError:
+            return unavailable
+        parts = rel.split(os.sep)
+        if not rel or rel == "." or ".." in parts or os.path.isabs(rel):
+            return unavailable
+        rel_posix = "/".join(parts)
+
+        listing = self._git(["ls-tree", "-z", "-l", "HEAD", "--", rel_posix])
+        if listing is None:
+            return unavailable
+        records = [r for r in listing.split(b"\0") if r]
+        if not records:
+            return _HeadProbe(False, _HEAD_NOT_IN_HEAD)
+        if len(records) != 1:
+            return unavailable
+        meta, _, name = records[0].partition(b"\t")
+        fields = meta.split()
+        if os.fsdecode(name) != rel_posix or len(fields) != 4:
+            return unavailable
+        mode, kind, oid, size_text = fields
+        if kind != b"blob" or mode not in _GIT_BLOB_MODES:
+            return _HeadProbe(False, _HEAD_NOT_IN_HEAD)
+        if not re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", oid) or not size_text.isdigit():
+            return unavailable
+        head_size = int(size_text)
+
+        try:
+            fd = os.open(target, os.O_RDONLY | _NOFOLLOW)
+            with os.fdopen(fd, "rb") as handle:
+                st = os.fstat(handle.fileno())
+                if not stat.S_ISREG(st.st_mode):
+                    return unavailable
+                if st.st_size != head_size:
+                    return _HeadProbe(False, _HEAD_DIFFERS)
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+        except OSError:
+            return unavailable
+        file_sha = digest.hexdigest()
+
+        head_bytes = self._git(["cat-file", "blob", oid.decode("ascii")])
+        if head_bytes is None or len(head_bytes) != head_size:
+            return unavailable
+        head_sha = hashlib.sha256(head_bytes).hexdigest()
+        if head_sha == file_sha:
+            return _HeadProbe(True, _HEAD_IDENTICAL, head_sha)
+        return _HeadProbe(False, _HEAD_DIFFERS)
+
+
+_HEAD_REFUSAL_REASON = {
+    _HEAD_DIFFERS: OutcomeReason.TARGET_EXISTS,
+    _HEAD_NOT_IN_HEAD: OutcomeReason.NOT_IN_HEAD,
+    _HEAD_UNAVAILABLE: OutcomeReason.HEAD_UNAVAILABLE,
+}
+
+
+# ---------------------------------------------------------------------------
 # Planning
 # ---------------------------------------------------------------------------
 
@@ -234,7 +403,9 @@ class _PendingFile:
     entry_index: int
     captured: CapturedFile
     target: Path
-    replace_existing: bool  # an existing regular file is there and overwrite is set
+    replace_existing: bool  # an existing regular file is there and may be replaced
+    head_authorized: bool = False  # replace_committed authorized the replacement
+    head_sha256: str | None = None  # SHA-256 of the HEAD blob that matched
 
 
 @dataclass
@@ -246,6 +417,7 @@ class _Plan:
     pending: list[_PendingFile]
     would_displace: list[str]
     nothing_to_restore: bool
+    replace_committed: bool = False
 
 
 def _entry(
@@ -266,40 +438,79 @@ def _entry(
     )
 
 
-def _plan_one(captured: CapturedFile, workspace: str, overwrite: bool):
+def _plan_one(
+    captured: CapturedFile,
+    workspace: str,
+    overwrite: bool,
+    replace_committed: bool,
+    prober: _HeadProber | None,
+):
     """Decide the predicted result for one selected Captured_File.
 
-    Returns ``(entry, target, replace_existing)``. ``target`` and
-    ``replace_existing`` are set only when the entry is predicted
-    ``restored_verified``.
+    Returns ``(entry, pending)``. ``pending`` is set only when the entry is
+    predicted ``restored_verified``. ``prober`` is given for a preview and for a
+    restore with ``replace_committed``, and None for a restore without it, so a
+    plain restore runs no git command.
     """
     path = captured.path
     target = _resolve_target(workspace, path)
     if target is None:
-        return _entry(path, Outcome.FAILED, OutcomeReason.OUTSIDE_WORKSPACE), None, False
+        return _entry(path, Outcome.FAILED, OutcomeReason.OUTSIDE_WORKSPACE), None
 
     kind, error_class = _classify_target(target)
     if kind == _ERROR:
-        return (
-            _entry(path, Outcome.FAILED, OutcomeReason.WRITE_FAILED, error_class=error_class),
-            None,
-            False,
-        )
+        return _entry(path, Outcome.FAILED, OutcomeReason.WRITE_FAILED, error_class=error_class), None
 
     replace_existing = False
+    head_authorized = False
+    probe: _HeadProbe | None = None
     if kind != _ABSENT:
-        if kind == _FILE and overwrite:
+        if kind != _FILE:
+            return _entry(path, Outcome.REFUSED_EXISTS, _REFUSAL_REASON[kind]), None
+        if prober is not None:
+            try:
+                probe = prober.probe(target)
+            except Exception:
+                probe = _HeadProbe(None, _HEAD_UNAVAILABLE)
+        head_ok = replace_committed and probe is not None and probe.matches is True
+        if overwrite or head_ok:
             replace_existing = True
+            head_authorized = head_ok
         else:
-            return _entry(path, Outcome.REFUSED_EXISTS, _REFUSAL_REASON[kind]), None, False
+            reason = OutcomeReason.TARGET_EXISTS
+            if replace_committed and probe is not None:
+                reason = _HEAD_REFUSAL_REASON[probe.why]
+            refused = _entry(path, Outcome.REFUSED_EXISTS, reason)
+            refused.matches_head = None if probe is None else probe.matches
+            return refused, None
 
+    matches_head = None if probe is None else probe.matches
     if not store.blob_exists(captured.digest):
-        return _entry(path, Outcome.FAILED, OutcomeReason.BLOB_MISSING), None, False
+        failed = _entry(path, Outcome.FAILED, OutcomeReason.BLOB_MISSING)
+        failed.matches_head = matches_head
+        return failed, None
 
-    return _entry(path, Outcome.RESTORED_VERIFIED, None), target, replace_existing
+    entry = _entry(path, Outcome.RESTORED_VERIFIED, None)
+    entry.matches_head = matches_head
+    entry.replace_committed_used = True if head_authorized else None
+    pending = _PendingFile(
+        entry_index=-1,  # set by the caller once the entry has a position
+        captured=captured,
+        target=target,
+        replace_existing=replace_existing,
+        head_authorized=head_authorized,
+        head_sha256=probe.sha256 if head_authorized and probe is not None else None,
+    )
+    return entry, pending
 
 
-def _build_plan(m: manifest.Manifest, paths: list[str] | None, overwrite: bool, execute: bool) -> _Plan:
+def _build_plan(
+    m: manifest.Manifest,
+    paths: list[str] | None,
+    overwrite: bool,
+    execute: bool,
+    replace_committed: bool = False,
+) -> _Plan:
     """Build the per-file plan for an Event. Writes nothing.
 
     One Restore_Entry is produced for every Captured_File and every Skipped_File
@@ -312,7 +523,7 @@ def _build_plan(m: manifest.Manifest, paths: list[str] | None, overwrite: bool, 
     # restore. A preview says so whatever the selection. A restore says so when
     # no selection was given.
     if m.status == Status.NOTHING_AT_RISK and (not execute or paths is None):
-        return _Plan(m, overwrite, paths, [], [], [], True)
+        return _Plan(m, overwrite, paths, [], [], [], True, replace_committed)
 
     selected = None if paths is None else set(paths)
 
@@ -323,16 +534,21 @@ def _build_plan(m: manifest.Manifest, paths: list[str] | None, overwrite: bool, 
     pending: list[_PendingFile] = []
     would_displace: list[str] = []
     known: set[str] = set()
+    # A preview always probes existing regular files so it can report matches_head.
+    # A real restore probes only when replace_committed is set, so a plain restore
+    # runs no git command.
+    prober = _HeadProber(m.workspace) if (not execute or replace_committed) else None
 
     for captured in m.captured_files:
         known.add(captured.path)
         if not is_selected(captured.path):
             entries.append(_entry(captured.path, Outcome.NOT_REQUESTED, OutcomeReason.NOT_SELECTED))
             continue
-        entry, target, replace_existing = _plan_one(captured, m.workspace, overwrite)
-        if target is not None:
-            pending.append(_PendingFile(len(entries), captured, target, replace_existing))
-            if replace_existing:
+        entry, pend = _plan_one(captured, m.workspace, overwrite, replace_committed, prober)
+        if pend is not None:
+            pend.entry_index = len(entries)
+            pending.append(pend)
+            if pend.replace_existing:
                 would_displace.append(captured.path)
         entries.append(entry)
 
@@ -355,7 +571,7 @@ def _build_plan(m: manifest.Manifest, paths: list[str] | None, overwrite: bool, 
             if path not in known:
                 entries.append(_entry(path, Outcome.FAILED, OutcomeReason.NOT_IN_GRAVE))
 
-    return _Plan(m, overwrite, paths, entries, pending, would_displace, False)
+    return _Plan(m, overwrite, paths, entries, pending, would_displace, False, replace_committed)
 
 
 # ---------------------------------------------------------------------------
@@ -395,7 +611,11 @@ def _build_result(plan: _Plan, is_preview: bool) -> RestoreResult:
         summary=_summarize(plan.entries),
         all_selected_verified=_all_selected_verified(plan),
         would_displace=list(plan.would_displace) if is_preview else [],
+        replace_committed=plan.replace_committed,
+        identical_to_head=[e.path for e in plan.entries if e.matches_head is True],
     )
+    if plan.replace_committed and result.identical_to_head:
+        result.head_note = manifest.IDENTICAL_TO_HEAD_NOTE
     if plan.nothing_to_restore:
         result.note = manifest.NOTE_NOTHING_TO_RESTORE
     return result
@@ -544,7 +764,7 @@ def _restore_one(plan: _Plan, pending: _PendingFile) -> None:
     if kind == _ERROR:
         _fail(entry, Outcome.FAILED, OutcomeReason.WRITE_FAILED, error_class)
         return
-    if kind == _FILE and plan.overwrite:
+    if kind == _FILE and (plan.overwrite or pending.head_authorized):
         replace = True
     elif kind != _ABSENT:
         _refuse(entry, kind)
@@ -599,6 +819,16 @@ def _restore_one(plan: _Plan, pending: _PendingFile) -> None:
             _fail(entry, Outcome.FAILED, OutcomeReason.OVERWRITE_CAPTURE_FAILED, type(exc).__name__)
             entry.leftover_temp_path = _remove_own_temp(tmp)
             return
+        if pending.head_authorized and entry.displaced_blob != pending.head_sha256:
+            # The file changed after the HEAD check. Without the Overwrite_Flag
+            # the replacement was authorized only by that check, so refuse.
+            entry.matches_head = False
+            entry.replace_committed_used = None
+            if not plan.overwrite:
+                entry.displaced_blob = None
+                entry.leftover_temp_path = _remove_own_temp(tmp)
+                _refuse(entry, _FILE)
+                return
         kind, _ = _classify_target(target)
         if kind != _FILE:
             entry.leftover_temp_path = _remove_own_temp(tmp)
@@ -650,6 +880,9 @@ def _execute_plan(plan: _Plan) -> None:
                 OutcomeReason.WRITE_FAILED,
                 type(exc).__name__,
             )
+        entry = plan.entries[pending.entry_index]
+        if entry.outcome != Outcome.RESTORED_VERIFIED:
+            entry.replace_committed_used = None  # nothing was replaced under the flag
 
 
 # ---------------------------------------------------------------------------
@@ -676,6 +909,7 @@ def _build_record(plan: _Plan) -> manifest.RestoreRecord:
         requested_paths=None if plan.requested is None else list(plan.requested),
         summary=_summarize(plan.entries),
         entries=[dataclasses.replace(e) for e in plan.entries],
+        replace_committed=plan.replace_committed,
     )
 
 
@@ -701,6 +935,7 @@ def _plan_and_maybe_execute(
     paths: list[str] | None,
     overwrite: bool,
     execute: bool,
+    replace_committed: bool = False,
 ) -> RestoreResult:
     """Plan a restore and, when ``execute`` is true, carry it out and record it.
 
@@ -714,17 +949,20 @@ def _plan_and_maybe_execute(
     Event has no Manifest, and ``manifest.ManifestParseError`` (naming the file)
     when the Manifest cannot be read. Both are raised before any file operation.
     Raises ``TypeError`` for an ``overwrite`` that is not a bool or ``paths`` that
-    is not None or a list of strings.
+    is not None or a list of strings, or for a ``replace_committed`` that is not
+    a bool.
     """
     if not isinstance(overwrite, bool):
         raise TypeError("overwrite must be a bool")
+    if not isinstance(replace_committed, bool):
+        raise TypeError("replace_committed must be a bool")
     if paths is not None:
         if isinstance(paths, (str, bytes)) or not all(isinstance(p, str) for p in paths):
             raise TypeError("paths must be None or a list of strings")
         paths = list(paths)
 
     m = manifest.read(event_id)
-    plan = _build_plan(m, paths, overwrite, execute)
+    plan = _build_plan(m, paths, overwrite, execute, replace_committed)
     if execute and not plan.nothing_to_restore:
         _execute_plan(plan)
     result = _build_result(plan, is_preview=not execute)
@@ -740,29 +978,58 @@ def _plan_and_maybe_execute(
 # ---------------------------------------------------------------------------
 
 
-def preview(event_id: str, paths: list[str] | None = None, overwrite: bool = False) -> RestoreResult:
+def preview(
+    event_id: str,
+    paths: list[str] | None = None,
+    overwrite: bool = False,
+    replace_committed: bool = False,
+) -> RestoreResult:
     """Predict what ``restore`` would do for an Event, changing nothing.
 
     ``paths`` limits the selection to those Workspace-relative paths, None
-    selects every Captured_File. ``overwrite`` predicts the Overwrite_Flag case.
+    selects every Captured_File. ``overwrite`` predicts the Overwrite_Flag case
+    and ``replace_committed`` predicts the Replace_Committed_Flag case.
+
+    For every existing regular-file target the preview reports ``matches_head``
+    (true or false when git answered, None otherwise), whether or not
+    ``replace_committed`` is set, because the answer helps the caller decide. It
+    is acted on only when ``replace_committed`` is true. This costs read-only git
+    calls and writes nothing.
+
     Every file in the Workspace, every Blob and every Manifest stays unchanged
     and no Restore_Record is appended. ``verified`` is None on every entry.
 
     Raises ``manifest.ManifestNotFoundError`` or ``manifest.ManifestParseError``
     for an Event that cannot be read, and ``TypeError`` for bad argument types.
     """
-    return _plan_and_maybe_execute(event_id, paths, overwrite, execute=False)
+    return _plan_and_maybe_execute(event_id, paths, overwrite, execute=False, replace_committed=replace_committed)
 
 
-def restore(event_id: str, paths: list[str] | None = None, overwrite: bool = False) -> RestoreResult:
+def restore(
+    event_id: str,
+    paths: list[str] | None = None,
+    overwrite: bool = False,
+    replace_committed: bool = False,
+) -> RestoreResult:
     """Restore the captured files of an Event and record the result in its Manifest.
 
     Never overwrites an existing file unless ``overwrite`` is True, and then only
     an existing regular file, whose bytes are captured as a Displaced_Blob first.
+
+    With ``replace_committed`` an existing regular file is also replaced when its
+    bytes are byte-identical to the blob of the same path in git HEAD of the
+    recorded Workspace. The current bytes are captured as a Displaced_Blob first.
+    Any other existing file is refused as without the option: ``target_exists``
+    when it differs from HEAD, ``not_in_head`` when HEAD has no regular file at
+    the path, ``head_unavailable`` when git cannot answer. The option does not
+    enable a general overwrite. When both options are set, a file identical to
+    HEAD is replaced under either, and a file that differs only under
+    ``overwrite``. Without ``replace_committed`` no git command is run.
+
     Every restored file is verified against its recorded SHA-256 digest. Exactly
     one Restore_Record is appended to the Manifest. When that cannot be done the
     result has ``recorded`` False and a message, and the restore itself stands.
 
     Raises the same errors as ``preview``, always before any file operation.
     """
-    return _plan_and_maybe_execute(event_id, paths, overwrite, execute=True)
+    return _plan_and_maybe_execute(event_id, paths, overwrite, execute=True, replace_committed=replace_committed)

@@ -97,7 +97,15 @@ TOOLS: list[dict[str, Any]] = [
         "name": "preview_restore",
         "description": (
             "Predict what a restore would do for each file, without writing anything. "
-            "An existing target is refused unless overwrite is true and the target is a regular file."
+            "The default refuses every existing file (target_exists). After git reset --hard or "
+            "git checkout the lost edits are captured but the files still exist with their "
+            "committed content, so call this with replace_committed true to see which existing "
+            "files are byte-identical to the last commit (matches_head true). Those can then be "
+            "restored with replace_committed true. Files that differ from the last commit, are "
+            "not in it, or cannot be checked are still refused, and links and directories are "
+            "always refused. Nothing is written by this tool. matches_head is reported for every "
+            "existing regular file, and null means git could not answer. Verification covers "
+            "file bytes only."
         ),
         "inputSchema": {
             "type": "object",
@@ -113,6 +121,14 @@ TOOLS: list[dict[str, Any]] = [
                     "default": False,
                     "description": "Predict the overwrite case.",
                 },
+                "replace_committed": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Predict replacing existing regular files that are byte-identical to "
+                        "the last commit (git HEAD). Does not allow any other overwrite."
+                    ),
+                },
             },
             "required": ["event_id"],
             "additionalProperties": False,
@@ -121,10 +137,16 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "restore",
         "description": (
-            "Restore captured files of a grave into the original workspace. Never overwrites an "
-            "existing file unless overwrite is true, and then only a regular file, whose bytes "
-            "are saved first. Each restored file is checked against its SHA-256 digest "
-            "(file bytes only; permissions, ownership and timestamps are not verified)."
+            "Restore captured files of a grave into the original workspace. The default refuses "
+            "every existing file (target_exists). After git reset --hard or git checkout the "
+            "files exist with their committed content, so first call preview_restore with "
+            "replace_committed true to see which files match the last commit, then call restore "
+            "with replace_committed true. That replaces only files that are byte-identical to the "
+            "last commit (git HEAD), the current bytes are saved first, and everything else is "
+            "still refused. overwrite true replaces any existing regular file (bytes saved "
+            "first) and should be used only on purpose. Each restored file is checked against its "
+            "SHA-256 digest (file bytes only; permissions, ownership and timestamps are not "
+            "verified)."
         ),
         "inputSchema": {
             "type": "object",
@@ -138,7 +160,16 @@ TOOLS: list[dict[str, Any]] = [
                 "overwrite": {
                     "type": "boolean",
                     "default": False,
-                    "description": "Allow replacing an existing regular file.",
+                    "description": "Allow replacing any existing regular file.",
+                },
+                "replace_committed": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Allow replacing an existing regular file only if it is byte-identical to "
+                        "the last commit (git HEAD). The current bytes are saved first. Files that "
+                        "differ from the last commit are still refused."
+                    ),
                 },
             },
             "required": ["event_id"],
@@ -178,12 +209,12 @@ def _opt_paths(args: dict) -> list[str] | None:
     return list(value)
 
 
-def _opt_overwrite(args: dict) -> bool:
-    value = args.get("overwrite")
+def _opt_flag(args: dict, key: str) -> bool:
+    value = args.get(key)
     if value is None:
         return False
     if not isinstance(value, bool):
-        raise _InvalidParams("argument 'overwrite' must be a boolean")
+        raise _InvalidParams(f"argument '{key}' must be a boolean")
     return value
 
 
@@ -254,11 +285,12 @@ def _prepare_show_manifest(args: dict) -> Callable[[], dict]:
 def _prepare_restore_call(args: dict, execute: bool) -> Callable[[], dict]:
     event_id = _req_event_id(args)
     paths = _opt_paths(args)
-    overwrite = _opt_overwrite(args)
+    overwrite = _opt_flag(args, "overwrite")
+    replace_committed = _opt_flag(args, "replace_committed")
 
     def run() -> dict:
         fn = restore.restore if execute else restore.preview
-        result = fn(event_id, paths, overwrite)
+        result = fn(event_id, paths, overwrite, replace_committed)
         out = result.to_dict()
         if result.note == manifest.NOTE_NOTHING_TO_RESTORE:
             out["text"] = manifest.NOTHING_TO_RESTORE_TEXT

@@ -1936,3 +1936,506 @@ def test_property_44_unknown_event_id_performs_no_file_operation(
         assert _workspace_files(env.workspace) == set(existing)
         for rel, data in existing.items():
             assert (env.workspace / rel).read_bytes() == data
+
+
+# ---------------------------------------------------------------------------
+# replace_committed (Requirement 29, task 13.1)
+# ---------------------------------------------------------------------------
+
+import subprocess  # noqa: E402
+
+_GIT_ISOLATION = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT")
+_GIT_IDENTITY = ["-c", "user.name=Reliquary Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class GitEnv:
+    """A grave Env whose Workspace is a git work tree with isolated git config."""
+
+    def __init__(self, env: Env) -> None:
+        self.env = env
+
+    def git(self, *args: str) -> str:
+        done = subprocess.run(
+            ["git", *_GIT_IDENTITY, *args],
+            cwd=str(self.env.workspace),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        return done.stdout
+
+    def commit(self, files: dict[str, bytes], message: str = "synthetic") -> None:
+        for rel, data in files.items():
+            put(self.env, rel, data)
+        self.git("add", "--", *files)
+        self.git("commit", "-q", "-m", message)
+
+
+@contextmanager
+def git_env(init_repo: bool = True):
+    """Yield a ``GitEnv``: a temp Store plus a temp git repo as the Workspace.
+
+    The git configuration is isolated (global and system config point at an
+    empty file) and the previous environment is restored on exit, so it is safe
+    inside Hypothesis tests. With ``init_repo`` false the Workspace is a plain
+    directory.
+    """
+    saved = {k: os.environ.get(k) for k in _GIT_ISOLATION}
+    with grave_env() as env:
+        empty = env.base / "empty_gitconfig"
+        empty.write_text("", encoding="utf-8")
+        os.environ.update(
+            GIT_CONFIG_GLOBAL=str(empty), GIT_CONFIG_SYSTEM=str(empty),
+            GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
+        )
+        try:
+            g = GitEnv(env)
+            if init_repo:
+                g.git("init", "-q")
+            yield g
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+@pytest.fixture
+def genv():
+    with git_env() as g:
+        yield g
+
+
+HEAD_BYTES = b"committed bytes\n"
+EDIT_BYTES = b"captured edit bytes\n"
+
+
+def _reset_like_grave(g: GitEnv, rel: str = "a.txt"):
+    """Commit HEAD_BYTES, capture EDIT_BYTES, leave HEAD_BYTES in the work tree."""
+    g.commit({rel: HEAD_BYTES})
+    return make_grave(g.env, {rel: EDIT_BYTES})
+
+
+def test_replace_committed_replaces_file_identical_to_head(genv):
+    grave = _reset_like_grave(genv)
+    target = genv.env.workspace / "a.txt"
+
+    result = restore.restore(grave.event_id, replace_committed=True)
+
+    entry = entry_for(result, "a.txt")
+    assert entry.outcome == Outcome.RESTORED_VERIFIED
+    assert entry.outcome_reason is None
+    assert entry.verified is True
+    assert entry.matches_head is True
+    assert entry.replace_committed_used is True
+    assert target.read_bytes() == EDIT_BYTES
+    # The current (committed) bytes were saved first and can be read back.
+    assert entry.displaced_blob == _sha(HEAD_BYTES)
+    assert store.read_blob(entry.displaced_blob) == HEAD_BYTES
+    assert result.replace_committed is True
+    assert result.identical_to_head == ["a.txt"]
+    assert result.head_note == manifest.IDENTICAL_TO_HEAD_NOTE
+    assert result.recorded is True and result.all_selected_verified is True
+    assert restore_temp_files(genv.env.workspace) == []
+    # The outcome is written to the Manifest and survives the JSON round trip.
+    record = grave.manifest().restore_records[0]
+    assert record.replace_committed is True and record.overwrite is False
+    recorded = record.entries[0]
+    assert (recorded.matches_head, recorded.replace_committed_used) == (True, True)
+    assert recorded.displaced_blob == _sha(HEAD_BYTES)
+    again = manifest.from_json(manifest.to_json(grave.manifest()))
+    assert again.restore_records[0].entries[0].matches_head is True
+
+
+def test_replace_committed_refuses_file_modified_since_head(genv):
+    grave = _reset_like_grave(genv)
+    target = put(genv.env, "a.txt", b"my newer uncommitted work\n")
+
+    result = restore.restore(grave.event_id, replace_committed=True)
+
+    entry = entry_for(result, "a.txt")
+    assert entry.outcome == Outcome.REFUSED_EXISTS
+    assert entry.outcome_reason == OutcomeReason.TARGET_EXISTS
+    assert entry.matches_head is False
+    assert entry.replace_committed_used is None
+    assert entry.displaced_blob is None
+    assert result.head_note is None and result.identical_to_head == []
+    assert target.read_bytes() == b"my newer uncommitted work\n"
+
+
+def test_replace_committed_same_size_modification_is_refused(genv):
+    grave = _reset_like_grave(genv)
+    flipped = bytes([HEAD_BYTES[0] ^ 1]) + HEAD_BYTES[1:]
+    target = put(genv.env, "a.txt", flipped)
+
+    entry = entry_for(restore.restore(grave.event_id, replace_committed=True), "a.txt")
+
+    assert entry.outcome_reason == OutcomeReason.TARGET_EXISTS and entry.matches_head is False
+    assert target.read_bytes() == flipped
+
+
+def test_replace_committed_still_refuses_symlink_and_directory(genv):
+    genv.commit({"link.txt": HEAD_BYTES, "dir.txt": HEAD_BYTES, "other.txt": HEAD_BYTES})
+    grave = make_grave(genv.env, {"link.txt": EDIT_BYTES, "dir.txt": EDIT_BYTES})
+    (genv.env.workspace / "link.txt").unlink()
+    (genv.env.workspace / "link.txt").symlink_to("other.txt")
+    (genv.env.workspace / "dir.txt").unlink()
+    (genv.env.workspace / "dir.txt").mkdir()
+
+    for call in (restore.preview, restore.restore):
+        result = call(grave.event_id, replace_committed=True)
+        link, directory = entry_for(result, "link.txt"), entry_for(result, "dir.txt")
+        assert (link.outcome, link.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_IS_SYMLINK)
+        assert (directory.outcome, directory.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_IS_DIRECTORY)
+        assert link.matches_head is None and directory.matches_head is None
+    assert (genv.env.workspace / "link.txt").is_symlink()
+    assert (genv.env.workspace / "other.txt").read_bytes() == HEAD_BYTES
+
+
+def test_replace_committed_untracked_path_is_not_in_head(genv):
+    genv.commit({"tracked.txt": HEAD_BYTES})
+    grave = make_grave(genv.env, {"new.txt": EDIT_BYTES})
+    target = put(genv.env, "new.txt", b"untracked current bytes\n")
+
+    result = restore.restore(grave.event_id, replace_committed=True)
+
+    entry = entry_for(result, "new.txt")
+    assert entry.outcome == Outcome.REFUSED_EXISTS
+    assert entry.outcome_reason == OutcomeReason.NOT_IN_HEAD
+    assert entry.matches_head is False
+    assert target.read_bytes() == b"untracked current bytes\n"
+
+
+def test_replace_committed_without_any_commit_is_head_unavailable():
+    with git_env() as g:  # a repo with no commit: HEAD does not exist
+        grave = make_grave(g.env, {"a.txt": EDIT_BYTES})
+        target = put(g.env, "a.txt", HEAD_BYTES)
+        preview = restore.preview(grave.event_id, replace_committed=True)
+        result = restore.restore(grave.event_id, replace_committed=True)
+    for r in (preview, result):
+        entry = entry_for(r, "a.txt")
+        assert entry.outcome == Outcome.REFUSED_EXISTS
+        assert entry.outcome_reason == OutcomeReason.HEAD_UNAVAILABLE
+        assert entry.matches_head is None
+    assert target.name == "a.txt"
+
+
+def test_replace_committed_outside_a_git_repo_is_head_unavailable():
+    with git_env(init_repo=False) as g:
+        grave = make_grave(g.env, {"a.txt": EDIT_BYTES})
+        target = put(g.env, "a.txt", HEAD_BYTES)
+        entry = entry_for(restore.restore(grave.event_id, replace_committed=True), "a.txt")
+        assert entry.outcome_reason == OutcomeReason.HEAD_UNAVAILABLE
+        assert target.read_bytes() == HEAD_BYTES
+
+
+def test_replace_committed_ignores_a_repository_above_the_workspace():
+    with git_env() as g:  # the outer directory is a repo, the Workspace is a plain subdirectory
+        g.commit({"sub/a.txt": HEAD_BYTES})
+        inner = g.env.workspace / "sub"
+        env2 = Env(base=g.env.base, home=g.env.home, workspace=inner)
+        grave = make_grave(env2, {"a.txt": EDIT_BYTES})
+        entry = entry_for(restore.restore(grave.event_id, replace_committed=True), "a.txt")
+        assert entry.outcome_reason == OutcomeReason.HEAD_UNAVAILABLE
+        assert (inner / "a.txt").read_bytes() == HEAD_BYTES
+
+
+def test_default_restore_is_unchanged_and_runs_no_git(genv, monkeypatch):
+    grave = _reset_like_grave(genv)
+    calls = []
+    real_run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(a) or real_run(*a, **k))
+
+    result = restore.restore(grave.event_id)
+
+    entry = entry_for(result, "a.txt")
+    assert (entry.outcome, entry.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_EXISTS)
+    assert entry.matches_head is None and entry.replace_committed_used is None
+    assert result.replace_committed is False and result.head_note is None
+    assert calls == []  # a restore without the option spawns no process
+    assert (genv.env.workspace / "a.txt").read_bytes() == HEAD_BYTES
+    assert grave.manifest().restore_records[0].replace_committed is False
+
+
+def test_preview_reports_matches_head_and_note_and_writes_nothing(genv):
+    genv.commit({"b.txt": HEAD_BYTES})
+    grave = make_grave(genv.env, {"a.txt": EDIT_BYTES, "b.txt": EDIT_BYTES, "c.txt": EDIT_BYTES})
+    put(genv.env, "a.txt", HEAD_BYTES)  # untracked, differs in path only: not in HEAD
+    put(genv.env, "b.txt", b"b changed\n")  # tracked and modified
+    before_blobs, before_manifest = blob_files(), grave.manifest()
+    before_files = {p.name: p.read_bytes() for p in genv.env.workspace.iterdir() if p.is_file()}
+
+    plain = restore.preview(grave.event_id)
+    flagged = restore.preview(grave.event_id, replace_committed=True)
+
+    # matches_head is reported with or without the option, the note only with it.
+    assert entry_for(plain, "b.txt").matches_head is False
+    assert plain.head_note is None
+    assert (entry_for(plain, "b.txt").outcome_reason) == OutcomeReason.TARGET_EXISTS
+    assert entry_for(flagged, "a.txt").outcome_reason == OutcomeReason.NOT_IN_HEAD
+    assert entry_for(flagged, "c.txt").matches_head is None  # absent target, nothing to compare
+    assert entry_for(flagged, "c.txt").outcome == Outcome.RESTORED_VERIFIED
+    assert flagged.head_note is None  # nothing is identical to HEAD here
+
+    # An identical file gets the plain-words note, and the preview predicts the replacement.
+    put(genv.env, "b.txt", HEAD_BYTES)
+    identical = restore.preview(grave.event_id, ["b.txt"], replace_committed=True)
+    entry = entry_for(identical, "b.txt")
+    assert entry.outcome == Outcome.RESTORED_VERIFIED and entry.verified is None
+    assert entry.matches_head is True and entry.replace_committed_used is True
+    assert identical.identical_to_head == ["b.txt"] and identical.would_displace == ["b.txt"]
+    assert "identical to the last commit" in identical.head_note
+    assert "already committed" in identical.head_note
+    assert identical.to_dict()["head_note"] == identical.head_note
+    assert [e["matches_head"] for e in identical.to_dict()["entries"] if e["path"] == "b.txt"] == [True]
+
+    # Nothing was written: files, blobs and Manifest records are unchanged.
+    after_files = {p.name: p.read_bytes() for p in genv.env.workspace.iterdir() if p.is_file()}
+    assert after_files == {**before_files, "b.txt": HEAD_BYTES}
+    assert blob_files() == before_blobs
+    assert grave.manifest().restore_records == before_manifest.restore_records == []
+
+
+def test_both_flags_replace_identical_under_either_and_others_only_under_overwrite(genv):
+    genv.commit({"same.txt": HEAD_BYTES, "diff.txt": HEAD_BYTES})
+    grave = make_grave(genv.env, {"same.txt": EDIT_BYTES, "diff.txt": EDIT_BYTES})
+    put(genv.env, "diff.txt", b"changed\n")
+
+    result = restore.restore(grave.event_id, overwrite=True, replace_committed=True)
+
+    same, diff = entry_for(result, "same.txt"), entry_for(result, "diff.txt")
+    assert same.outcome == diff.outcome == Outcome.RESTORED_VERIFIED
+    assert (same.matches_head, same.replace_committed_used) == (True, True)
+    assert (diff.matches_head, diff.replace_committed_used) == (False, None)
+    assert store.read_blob(same.displaced_blob) == HEAD_BYTES
+    assert store.read_blob(diff.displaced_blob) == b"changed\n"
+    record = grave.manifest().restore_records[0]
+    assert record.overwrite is True and record.replace_committed is True
+
+
+def test_overwrite_alone_still_replaces_without_checking_head(genv, monkeypatch):
+    grave = _reset_like_grave(genv)
+    calls = []
+    real_run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(a) or real_run(*a, **k))
+
+    entry = entry_for(restore.restore(grave.event_id, overwrite=True), "a.txt")
+
+    assert entry.outcome == Outcome.RESTORED_VERIFIED
+    assert entry.matches_head is None and entry.replace_committed_used is None
+    assert calls == []
+
+
+def test_git_missing_is_head_unavailable_and_file_untouched(genv, monkeypatch, tmp_path):
+    grave = _reset_like_grave(genv)
+    nowhere = tmp_path / "no-git-here"
+    nowhere.mkdir()
+    monkeypatch.setenv("PATH", str(nowhere))
+
+    result = restore.restore(grave.event_id, replace_committed=True)
+
+    entry = entry_for(result, "a.txt")
+    assert (entry.outcome, entry.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.HEAD_UNAVAILABLE)
+    assert entry.matches_head is None
+    assert (genv.env.workspace / "a.txt").read_bytes() == HEAD_BYTES
+
+
+def test_git_timeout_is_head_unavailable_and_later_files_skip_git(genv, monkeypatch):
+    genv.commit({"a.txt": HEAD_BYTES, "b.txt": HEAD_BYTES})
+    grave = make_grave(genv.env, {"a.txt": EDIT_BYTES, "b.txt": EDIT_BYTES})
+    monkeypatch.setattr(restore, "GIT_TIMEOUT_SECONDS", 1e-6)
+
+    result = restore.restore(grave.event_id, replace_committed=True)
+
+    for rel in ("a.txt", "b.txt"):
+        entry = entry_for(result, rel)
+        assert entry.outcome_reason == OutcomeReason.HEAD_UNAVAILABLE and entry.matches_head is None
+        assert (genv.env.workspace / rel).read_bytes() == HEAD_BYTES
+
+
+def test_file_changed_after_the_head_check_is_refused_without_overwrite(genv, monkeypatch):
+    grave = _reset_like_grave(genv)
+    target = put(genv.env, "a.txt", b"changed after the check\n")
+    # Simulate a check that saw HEAD bytes, while the file now holds other bytes.
+    monkeypatch.setattr(
+        restore._HeadProber, "probe",
+        lambda self, t: restore._HeadProbe(True, "identical", _sha(HEAD_BYTES)),
+    )
+
+    result = restore.restore(grave.event_id, replace_committed=True)
+
+    entry = entry_for(result, "a.txt")
+    assert (entry.outcome, entry.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_EXISTS)
+    assert entry.matches_head is False and entry.replace_committed_used is None
+    assert entry.displaced_blob is None
+    assert target.read_bytes() == b"changed after the check\n"
+    assert restore_temp_files(genv.env.workspace) == []
+
+
+def test_replace_committed_must_be_a_bool(genv):
+    grave = _reset_like_grave(genv)
+    with pytest.raises(TypeError):
+        restore.preview(grave.event_id, replace_committed="yes")
+    with pytest.raises(TypeError):
+        restore.restore(grave.event_id, replace_committed=1)
+
+
+def test_old_manifest_without_new_fields_parses_and_unknown_reason_is_rejected(genv):
+    grave = _reset_like_grave(genv)
+    restore.restore(grave.event_id, replace_committed=True)
+    data = manifest.manifest_to_dict(grave.manifest())
+    record = data["restore_records"][0]
+    del record["replace_committed"]
+    for e in record["entries"]:
+        del e["matches_head"], e["replace_committed_used"]
+    old = manifest.from_json(__import__("json").dumps(data))
+    assert old.schema_version == 1
+    assert old.restore_records[0].replace_committed is False
+    assert old.restore_records[0].entries[0].matches_head is None
+    record["entries"][0]["outcome_reason"] = "not_a_reason"
+    with pytest.raises(manifest.ManifestParseError):
+        manifest.from_json(__import__("json").dumps(data), "x.json")
+
+
+def test_end_to_end_git_reset_hard_then_replace_committed(git_repo, reliquary_home, run_hook):
+    """Mirrors the failed trials: capture, real `git reset --hard`, then recover."""
+    from test_hook import capture_only, run_for_real, write_config
+
+    write_config(reliquary_home, time_budget_ms=10_000)
+    head = {"src/a.py": b"head a\n", "src/b.py": b"head b\n", "c.txt": b"head c\n"}
+    edits = {rel: data.replace(b"head", b"edited") for rel, data in head.items()}
+    git_repo.commit_files(head)
+    git_repo.write(edits)
+    root = Path(git_repo.path)
+
+    m = capture_only(run_hook, git_repo, "git reset --hard")
+    assert m.status == Status.PROTECTED and {c.path for c in m.captured_files} == set(head)
+    run_for_real(git_repo, "git reset --hard")
+    assert {rel: (root / rel).read_bytes() for rel in head} == head
+
+    # The default restore refuses every file, as in the trials.
+    default = restore.preview(m.event_id)
+    assert {e.outcome_reason for e in default.entries} == {OutcomeReason.TARGET_EXISTS}
+
+    preview = restore.preview(m.event_id, replace_committed=True)
+    assert all(e.matches_head is True and e.outcome == Outcome.RESTORED_VERIFIED for e in preview.entries)
+    assert sorted(preview.identical_to_head) == sorted(head) and preview.head_note
+    assert {rel: (root / rel).read_bytes() for rel in head} == head  # preview wrote nothing
+
+    result = restore.restore(m.event_id, replace_committed=True)
+    assert result.recorded is True and result.all_selected_verified is True
+    for entry in result.entries:
+        assert entry.outcome == Outcome.RESTORED_VERIFIED and entry.verified is True
+        assert entry.replace_committed_used is True
+        assert store.read_blob(entry.displaced_blob) == head[entry.path]
+    assert {rel: (root / rel).read_bytes() for rel in head} == edits
+
+
+# --- Property 70 ------------------------------------------------------------
+
+_P70_NAMES = ["a.txt", "dir/b.bin", "dir/sub/c", "d e.txt", "-dash.txt", "ünï.txt"]
+_p70_bytes = st.binary(max_size=24)
+
+
+@st.composite
+def _p70_cases(draw):
+    names = draw(st.lists(st.sampled_from(_P70_NAMES), min_size=1, max_size=5, unique=True))
+    return [
+        {
+            "rel": rel,
+            "state": draw(st.sampled_from(["identical", "modified", "untracked", "absent"])),
+            "head": draw(_p70_bytes),
+            "edit": draw(_p70_bytes),
+            "other": draw(_p70_bytes),
+            "flip": draw(st.booleans()),
+        }
+        for rel in names
+    ]
+
+
+# Feature: reliquary-core, Property 70: replace_committed replaces exactly the files identical to HEAD
+@settings(max_examples=40, deadline=None)
+@given(cases=_p70_cases())
+def test_property_70_replace_committed_replaces_exactly_files_identical_to_head(cases):
+    """**Validates: Requirements 29.1, 29.2, 29.3, 29.4, 29.7, 29.9, 29.12**"""
+    with git_env() as g:
+        env = g.env
+        tracked = [c for c in cases if c["state"] != "untracked"]
+        # Always commit something, so HEAD exists even when every file is untracked.
+        g.commit({"seed.txt": b"seed\n", **{c["rel"]: c["head"] + b"v0" for c in tracked}}, "first")
+        g.commit({"seed.txt": b"seed two\n", **{c["rel"]: c["head"] for c in tracked}}, "second")
+        expected = {}  # rel -> (outcome, reason, matches_head, bytes after restore)
+        for c in cases:
+            rel, head = c["rel"], c["head"]
+            modified = (head[:-1] + bytes([head[-1] ^ 1])) if (c["flip"] and head) else head + b"m"
+            if c["state"] == "identical":
+                expected[rel] = (Outcome.RESTORED_VERIFIED, None, True, c["edit"])
+            elif c["state"] == "modified":
+                put(env, rel, modified)
+                expected[rel] = (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_EXISTS, False, modified)
+            elif c["state"] == "untracked":
+                put(env, rel, c["other"])
+                expected[rel] = (Outcome.REFUSED_EXISTS, OutcomeReason.NOT_IN_HEAD, False, c["other"])
+            else:  # absent: committed, then deleted
+                (env.workspace / rel).unlink()
+                expected[rel] = (Outcome.RESTORED_VERIFIED, None, None, c["edit"])
+        grave = make_grave(env, {c["rel"]: c["edit"] for c in cases})
+
+        def tree():
+            return {
+                p.relative_to(env.workspace).as_posix(): p.read_bytes()
+                for p in env.workspace.rglob("*")
+                if p.is_file() and ".git" not in p.relative_to(env.workspace).parts
+            }
+
+        before = tree()
+        # Without the flag every existing file is refused. A preview writes nothing.
+        plain = restore.preview(grave.event_id)
+        for c in cases:
+            e = entry_for(plain, c["rel"])
+            if c["state"] == "absent":
+                assert e.outcome == Outcome.RESTORED_VERIFIED
+            else:
+                assert (e.outcome, e.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_EXISTS)
+        preview = restore.preview(grave.event_id, replace_committed=True)
+        assert tree() == before and grave.manifest().restore_records == []
+
+        result = restore.restore(grave.event_id, replace_committed=True)
+
+        assert result.recorded is True
+        after = tree()
+        for c in cases:
+            rel = c["rel"]
+            outcome, reason, matches, final = expected[rel]
+            e, p = entry_for(result, rel), entry_for(preview, rel)
+            assert (e.outcome, e.outcome_reason, e.matches_head) == (outcome, reason, matches)
+            assert (p.outcome, p.outcome_reason, p.matches_head) == (outcome, reason, matches)  # preview agrees
+            assert after[rel] == final
+            if outcome == Outcome.RESTORED_VERIFIED:
+                assert e.verified is True and _sha(after[rel]) == _sha(c["edit"])
+            else:
+                assert e.verified is False
+            if c["state"] == "identical":
+                # The displaced bytes are stored, recorded and readable.
+                assert e.replace_committed_used is True and e.displaced_blob == _sha(c["head"])
+                assert store.read_blob(e.displaced_blob) == c["head"]
+            else:
+                assert e.replace_committed_used is None and e.displaced_blob is None
+        assert set(result.identical_to_head) == {c["rel"] for c in cases if c["state"] == "identical"}
+        record = grave.manifest().restore_records[0]
+        assert record.replace_committed is True and len(record.entries) == len(cases)
+        for c in cases:  # recorded entries carry the same decision
+            rec = next(x for x in record.entries if x.path == c["rel"])
+            assert rec.outcome == expected[c["rel"]][0] and rec.matches_head == expected[c["rel"]][2]
+
+        # Afterwards the default restore refuses every file and leaves the bytes alone.
+        settled = tree()
+        again = restore.restore(grave.event_id)
+        assert {e.outcome for e in again.entries} == {Outcome.REFUSED_EXISTS}
+        assert tree() == settled
