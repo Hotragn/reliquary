@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reliquary"
+version = "0.1.0"
+description = "A verified undo layer for AI coding agents."
+requires-python = ">=3.11"
+# No runtime dependencies: standard library only.
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "hypothesis",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+markers = [
+    "slow_timing: hook timing test, may be skipped on slow CI (deselect with -m 'not slow_timing')",
+]
