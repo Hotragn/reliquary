@@ -198,7 +198,7 @@ Conventions that apply to every task:
     - When not in a git work tree, capture Explicit_Targets that lie inside the Workspace
     - _Requirements: 5.8, 6.4, 7.5, 7.6, 7.7, 7.8, 7.9, 7.10, 7.11_
 
-  - [~] 6.5 Implement classification, capture, status and Manifest write
+  - [-] 6.5 Implement classification, capture, status and Manifest write
     - Classify each Candidate in order: `.git` internal, outside the Workspace (including through an ancestor symlink), symlink, not a regular file, ignored unless an allowlist pattern matches, unreadable, per-file cap, per-event cap, time budget. Give each Skipped_File exactly one Reason_Code
     - Copy bytes for passing Candidates, compute the digest from the bytes copied, record mode and mtime, and call `store.write_blob`. A write failure becomes `write_failed` and capture continues
     - Compute Status with `manifest.compute_status`, attach Status_Reasons, config warnings and the matched Pattern_Ids, and write the Manifest atomically. Fall back to the one-line record and then stderr as in task 6.1
@@ -348,7 +348,7 @@ Conventions that apply to every task:
     - **Property 35: Snapshot and restore round trip**
     - **Validates: Requirements 16.5, 19.1, 19.2**
 
-  - [~] 7.6 Write property test for corrupted blobs
+  - [-] 7.6 Write property test for corrupted blobs
     - **Property 36: Corrupted blobs are always caught, never reported as success**
     - **Validates: Requirements 19.3, 19.9**
 
