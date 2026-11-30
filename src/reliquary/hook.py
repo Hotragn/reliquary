@@ -1034,11 +1034,33 @@ def _find_start_candidates(ev: _Event, starts: list[str], pid: str) -> list[_Can
     return [_unresolvable_candidate(_workspace_rel(ev, _lexical_abs(p)), pid) for p in starts]
 
 
+def _find_start_arg(target: detect.ResolvedTarget, path: str, run_dir: str) -> str:
+    """The start path to hand to the read-only find, as the command wrote it.
+
+    GNU find matches ``-path``, ``-wholename`` and ``-regex`` against the path as
+    printed, which begins with the start path as written, so a relative start
+    path must stay relative and find must run in the directory the real command
+    runs in. A glob operand is expanded by the shell before find sees it, so each
+    match is made relative to that directory again when the operand was relative.
+    ``~`` is expanded by the shell, so the expanded form is used. A name that
+    begins with ``-`` gets a ``./`` prefix so find does not read it as an option.
+    """
+    if target.raw.startswith("~"):
+        arg = path
+    elif target.glob and not os.path.isabs(target.raw):
+        prefix = run_dir.rstrip("/") + "/"
+        arg = path[len(prefix) :] if path.startswith(prefix) else path
+    else:
+        arg = target.raw
+    return "./" + arg if arg.startswith("-") else arg
+
+
 def _resolve_find(ev: _Event, match: detect.PatternMatch, base: str | None, pid: str) -> list[_Candidate]:
     """Candidates for ``find ... -delete`` by a read-only evaluation (Requirement 7.8).
 
     The expression is rewritten by ``_find_read_only`` and run with ``find`` on
-    the existing start paths, bounded by the remaining Time_Budget. Nothing is
+    the existing start paths, as written in the command and from the directory
+    the command runs in, bounded by the remaining Time_Budget. Nothing is
     deleted or executed: an expression with ``-exec``, ``-ok`` or a file-writing
     action is not run at all. Directories in the output are dropped, since
     ``-delete`` removes only empty ones and the files inside are listed on their
@@ -1057,13 +1079,25 @@ def _resolve_find(ev: _Event, match: detect.PatternMatch, base: str | None, pid:
     options = argv[1:index]
     expression = argv[index + len(match.raw_targets) :]
 
+    cwd = os.path.expanduser(base) if base else None
+    if cwd is not None and not os.path.isdir(cwd):
+        cwd = None
+    run_dir = cwd if cwd is not None else _process_cwd()
+
     out: list[_Candidate] = []
-    starts: list[str] = []
+    starts: list[str] = []  # absolute forms, for existence checks and gap reports
+    start_args: list[str] = []  # forms handed to find, as the command wrote them
     raw_starts = match.raw_targets or (".",)
     for target in detect.resolve_targets(base, raw_starts):
+        if target.raw == "":
+            continue  # find rejects an empty start path, so nothing is deleted for it
         paths, bad = _expand_target(target, base, pid)
         out.extend(bad)
-        starts.extend(p for p in paths if os.path.lexists(p))
+        for path in paths:
+            if not os.path.lexists(path):
+                continue
+            starts.append(path)
+            start_args.append(_find_start_arg(target, path, run_dir))
     if not starts:
         return out
 
@@ -1079,12 +1113,9 @@ def _resolve_find(ev: _Event, match: detect.PatternMatch, base: str | None, pid:
 
     import subprocess
 
-    cwd = os.path.expanduser(base) if base else None
-    if cwd is not None and not os.path.isdir(cwd):
-        cwd = None
     env = dict(os.environ)
     env["LC_ALL"] = "C"
-    command = ["find", *options, *starts, "-depth", *rewritten]
+    command = ["find", *options, *start_args, "-depth", *rewritten]
     try:
         result = subprocess.run(
             command,
@@ -1106,7 +1137,10 @@ def _resolve_find(ev: _Event, match: detect.PatternMatch, base: str | None, pid:
     for raw in result.stdout.split(b"\0"):
         if not raw:
             continue
-        absolute = _lexical_abs(os.fsdecode(raw))
+        printed = os.fsdecode(raw)
+        if not os.path.isabs(printed):
+            printed = os.path.join(run_dir, printed)  # find ran in run_dir
+        absolute = _lexical_abs(printed)
         try:
             if stat.S_ISDIR(os.lstat(absolute).st_mode):
                 continue

@@ -293,8 +293,12 @@ class CryptRequestHandler(BaseHTTPRequestHandler):
         payload: Any,
         extra_headers: dict[str, str] | None = None,
     ) -> None:
-        body = json.dumps(payload, ensure_ascii=True).encode("utf-8")
-        self._send_bytes(status, "application/json", body, extra_headers)
+        text = json.dumps(payload, ensure_ascii=True)
+        # A client can make the server echo a value it sent (an Event_Id or a
+        # requested path). The Session_Token must reach no response but the root
+        # page (which is not built here), so scrub it from every JSON body.
+        text = auth.redact_for_log(text, self.session_token)
+        self._send_bytes(status, "application/json", text.encode("utf-8"), extra_headers)
 
     def send_json_error(self, status: int, message: str, **fields: Any) -> None:
         """Send {"error": message, ...fields}. Messages must be fixed strings."""

@@ -17,7 +17,7 @@ import re
 from typing import Any
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 import crypt_helpers as ch
@@ -2042,3 +2042,530 @@ def test_real_engine_restore_announces_and_reloads(tmp_path: Path) -> None:
         response = view.to_raise_response(result)
         assert response["reload"] is True
         assert "2 restored and SHA-256 verified" in response["announcement"]
+
+
+# ---------------------------------------------------------------------------
+# 19. Property 31: metaphor terms are paired with their plain meaning at first
+#     use (task 4.17)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 31: Metaphor terms are paired with their plain meaning at first use
+# Validates: Requirements 15.2
+#
+# Model of a rendered view: the shared page header (title and intro, which sit
+# before <main> and so are present on every view) followed by the text that
+# view.py authors for that view. The first occurrence of each term in that text
+# must be followed by its plain-language pairing. view.py holds two fixed texts
+# that name a term without a pairing (the export Raise note, whose wording is
+# fixed by Requirement 18.2, and the "Not part of this Grave" label). They are
+# later uses, after the paired first use in the header, and are the only
+# unpaired uses a view output may contain.
+
+import base64  # noqa: E402
+import html as _html  # noqa: E402
+import json  # noqa: E402
+import random as _random  # noqa: E402
+
+from reliquary import manifest as manifest_mod  # noqa: E402
+from reliquary import store as store_mod  # noqa: E402
+
+EXPECTED_PAIRINGS = {
+    "Grave": "destructive command",
+    "Raise": "restore files",
+    "Crypt": "recorded commands",
+}
+INDEX_HTML = Path(view.__file__).parent / "static" / "index.html"
+LATER_USES = (view.EXPORT_RAISE_DISABLED_NOTE, view.LABEL_NOT_IN_GRAVE)
+_TERM = re.compile(r"\b(Grave|Raise|Crypt)")
+
+
+def _page_text(source: str) -> str:
+    """Visible text of an HTML fragment: no comments, scripts, styles, svg or tags."""
+    s = re.sub(r"<!--.*?-->", " ", source, flags=re.S)
+    s = re.sub(r"<(script|style|svg)\b.*?</\1\s*>", " ", s, flags=re.S | re.I)
+    s = re.sub(r"<[^>]+>", "", s)
+    return re.sub(r"\s+", " ", _html.unescape(s)).strip()
+
+
+def _is_paired(text: str, match: re.Match) -> bool:
+    """True when the term at ``match`` is followed by ``(plain meaning)``."""
+    plain = EXPECTED_PAIRINGS[match.group(1)]
+    return re.match(rf"\s*\({re.escape(plain)}\)", text[match.end():]) is not None
+
+
+def first_use_problems(text: str) -> list[str]:
+    """Terms whose first occurrence in ``text`` is not followed by its pairing."""
+    problems = []
+    for term in EXPECTED_PAIRINGS:
+        m = re.search(rf"\b({term})", text)
+        if m is not None and not _is_paired(text, m):
+            problems.append(term)
+    return problems
+
+
+def unpaired_uses(text: str) -> list[str]:
+    """Every term occurrence in ``text`` that is not followed by its pairing."""
+    return [m.group(1) for m in _TERM.finditer(text) if not _is_paired(text, m)]
+
+
+def _header_html() -> str:
+    source = INDEX_HTML.read_text(encoding="utf-8")
+    start = source.index('<header id="site-header"')
+    return source[start : source.index("</header>", start)]
+
+
+def _title_html() -> str:
+    source = INDEX_HTML.read_text(encoding="utf-8")
+    return re.search(r"<title>.*?</title>", source, flags=re.S).group(0)
+
+
+def rendered_view_text(authored: list[str]) -> str:
+    """Page header text followed by the strings view.py authored for the view."""
+    header = _page_text(_title_html() + _header_html())
+    return " ".join([header, *authored])
+
+
+def _without_later_uses(text: str) -> str:
+    for fixed in LATER_USES:
+        text = text.replace(fixed, " ")
+    return text
+
+
+@st.composite
+def view_outputs(draw: Any) -> tuple[str, Any]:
+    """One output of every kind of view function, with its authored strings."""
+    kind = draw(
+        st.sampled_from(["list", "detail_live", "detail_export", "preview", "response"])
+    )
+    if kind == "list":
+        items: list[Any] = draw(st.lists(ch.manifest_objects(), max_size=4))
+        items += [ManifestParseError("/synthetic/manifests/bad.json", "invalid JSON")] * draw(
+            st.integers(min_value=0, max_value=2)
+        )
+        out = view.to_grave_list(
+            items,
+            status=draw(st.none() | statuses),
+            limit=draw(st.integers(min_value=-5, max_value=600)),
+        )
+        return kind, out
+    if kind in ("detail_live", "detail_export"):
+        m = draw(ch.manifest_objects())
+        if kind == "detail_live":
+            preview = draw(st.none() | preview_results(m) | free_preview_entries().map(lambda e: {"entries": e}))
+            return kind, view.to_grave_detail(m, preview)
+        present = {c.digest: draw(st.booleans()) for c in m.captured_files}
+        return kind, view.to_grave_detail(m, None, blob_present=present)
+    if kind == "preview":
+        entries = draw(free_preview_entries())
+        result = _as_result(entries, as_dict=draw(st.booleans()))
+        return kind, view.to_raise_preview(result)
+    spec = draw(raise_results())
+    return kind, view.to_raise_response(_build_raise_result(spec, as_dict=draw(st.booleans())))
+
+
+def authored_strings_of(kind: str, out: dict) -> list[str]:
+    if kind == "list":
+        grave_text = [t for g in out["graves"] for t in authored_strings_of_summary(g)]
+        rest = {k: v for k, v in out.items() if k not in ("graves", "errors")}
+        return _strings(rest) + grave_text
+    if kind in ("detail_live", "detail_export"):
+        return authored_strings_of_detail(out)
+    return _strings(out)
+
+
+def test_metaphor_pairing_table_and_phrase_helper() -> None:
+    # **Validates: Requirements 15.2**
+    assert view.METAPHOR_PAIRINGS == EXPECTED_PAIRINGS
+    for term, plain in EXPECTED_PAIRINGS.items():
+        assert view.metaphor_phrase(term) == f"{term} ({plain})"
+    with pytest.raises(KeyError):
+        view.metaphor_phrase("Tomb")
+
+
+def test_pairing_checker_detects_a_missing_pairing() -> None:
+    # Sanity check of the scanner itself.
+    # **Validates: Requirements 15.2**
+    assert first_use_problems("Raise files now") == ["Raise"]
+    assert first_use_problems("Raise (restore files) now. Raise again") == []
+    assert first_use_problems("A Grave (restore files)") == ["Grave"]
+    assert first_use_problems("Reliquary Crypt (recorded commands)") == []
+    assert first_use_problems("no terms here, only grave and raise in lower case") == []
+
+
+def test_index_html_first_uses_carry_the_plain_term() -> None:
+    # **Validates: Requirements 15.2**
+    source = INDEX_HTML.read_text(encoding="utf-8")
+    text = _page_text(source)
+    for term in EXPECTED_PAIRINGS:
+        assert re.search(rf"\b{term}", text), term
+    assert first_use_problems(text) == []
+    # The first uses sit in the title and the header, which come before <main>
+    # and carry no hidden attribute, so they are visible on every view.
+    assert source.index('<header id="site-header"') < source.index("<main")
+    header_open = re.search(r'<header id="site-header"[^>]*>', source).group(0)
+    assert "hidden" not in header_open
+    header_text = _page_text(_title_html() + _header_html())
+    assert first_use_problems(header_text) == []
+    for term, plain in EXPECTED_PAIRINGS.items():
+        assert f"{term} ({plain})" in header_text, term
+
+
+@PBT
+@given(view_outputs())
+def test_first_use_in_every_rendered_view_is_paired(pair: tuple[str, Any]) -> None:
+    # Feature: crypt-dashboard, Property 31: Metaphor terms are paired with their plain meaning at first use
+    # **Validates: Requirements 15.2**
+    kind, out = pair
+    authored = authored_strings_of(kind, out)
+    assert first_use_problems(rendered_view_text(authored)) == []
+
+
+@PBT
+@given(view_outputs())
+def test_view_outputs_use_a_term_unpaired_only_in_the_known_later_uses(
+    pair: tuple[str, Any],
+) -> None:
+    # Feature: crypt-dashboard, Property 31: Metaphor terms are paired with their plain meaning at first use
+    # **Validates: Requirements 15.2**
+    kind, out = pair
+    for text in authored_strings_of(kind, out):
+        assert unpaired_uses(_without_later_uses(text)) == [], text
+
+
+def test_the_known_later_uses_name_one_term_each() -> None:
+    # They are only acceptable because the paired first use precedes them.
+    # **Validates: Requirements 15.2**
+    assert unpaired_uses(view.EXPORT_RAISE_DISABLED_NOTE) == ["Raise"]
+    assert unpaired_uses(view.LABEL_NOT_IN_GRAVE) == ["Grave"]
+    assert first_use_problems(rendered_view_text([view.EXPORT_RAISE_DISABLED_NOTE, view.LABEL_NOT_IN_GRAVE])) == []
+
+
+def test_every_fixed_view_text_pairs_or_avoids_the_terms() -> None:
+    # **Validates: Requirements 15.2**
+    fixed: list[str] = []
+    for name in view.__all__:
+        value = getattr(view, name)
+        if isinstance(value, str):
+            fixed.append(value)
+        elif isinstance(value, dict):
+            fixed.extend(v for v in value.values() if isinstance(v, str))
+    assert fixed
+    for text in fixed:
+        if text in EXPECTED_PAIRINGS or text in EXPECTED_PAIRINGS.values():
+            continue  # the pairing table itself
+        assert unpaired_uses(_without_later_uses(text)) == [], text
+
+
+# ---------------------------------------------------------------------------
+# 20. Property 32: the honesty statement is on every view (task 4.18)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 32: The honesty statement is on every view
+# Validates: Requirements 16.1
+
+STATEMENT = "Tested on kiro-cli 3.8.0 (V3) on Linux only"
+
+
+def _element(source: str, tag: str) -> tuple[str, str]:
+    """Opening tag and inner HTML of the first ``tag`` element."""
+    m = re.search(rf"(<{tag}\b[^>]*>)(.*?)</{tag}\s*>", source, flags=re.S)
+    assert m is not None, tag
+    return m.group(1), m.group(2)
+
+
+def test_the_honest_statement_constant_is_exact_and_dash_free() -> None:
+    # **Validates: Requirements 16.1**
+    assert view.HONEST_STATEMENT == STATEMENT
+    assert "\u2014" not in STATEMENT and "\u2013" not in STATEMENT
+
+
+@PBT
+@given(view_outputs())
+def test_every_view_model_carries_the_exact_honest_statement(pair: tuple[str, Any]) -> None:
+    # Feature: crypt-dashboard, Property 32: The honesty statement is on every view
+    # **Validates: Requirements 16.1**
+    kind, out = pair
+    assert out["honest_statement"] == STATEMENT
+    assert STATEMENT in json.dumps(out)
+
+
+@PBT
+@given(
+    st.lists(ch.manifest_objects(), max_size=3),
+    st.none() | statuses | st.text(max_size=6),
+    st.one_of(st.integers(), st.none(), st.text(max_size=3)),
+)
+def test_the_list_carries_the_statement_empty_filtered_or_with_errors(
+    items: list[Manifest], status: Any, limit: Any
+) -> None:
+    # Feature: crypt-dashboard, Property 32: The honesty statement is on every view
+    # **Validates: Requirements 16.1**
+    bad = ManifestParseError("/synthetic/manifests/bad.json", "invalid JSON")
+    for batch in ([], items, [*items, bad], [bad]):
+        out = view.to_grave_list(batch, status=status, limit=limit)
+        assert out["honest_statement"] == STATEMENT
+
+
+@PBT
+@given(ch.manifest_objects(), st.booleans())
+def test_the_export_mode_detail_carries_the_statement(m: Manifest, present: bool) -> None:
+    # Feature: crypt-dashboard, Property 32: The honesty statement is on every view
+    # **Validates: Requirements 16.1**
+    out = view.to_grave_detail(m, None, blob_present={c.digest: present for c in m.captured_files})
+    assert out["export"] is True
+    assert out["honest_statement"] == STATEMENT
+
+
+def test_index_html_footer_and_raise_dialog_show_the_statement() -> None:
+    # **Validates: Requirements 16.1**
+    source = INDEX_HTML.read_text(encoding="utf-8")
+    footer_open, footer_inner = _element(source, "footer")
+    assert 'id="site-footer"' in footer_open and "hidden" not in footer_open
+    assert STATEMENT in _page_text(footer_inner)
+    dialog_open, dialog_inner = _element(source, "dialog")
+    assert 'id="raise-dialog"' in dialog_open
+    assert STATEMENT in _page_text(dialog_inner)
+    # The footer sits outside every view section, so it is shown in each view
+    # and in the export, where the banner is shown in addition to it.
+    assert source.index("</main>") < source.index(footer_open)
+    assert "honest-statement" in footer_inner
+
+
+# ---------------------------------------------------------------------------
+# 21. Property 13: no file content ever appears in a crypt output, at the view
+#     model level (task 4.19)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 13: No file content ever appears in a crypt output
+# Validates: Requirements 8.1, 8.2, 8.3
+#
+# Detector: a secret leaks when it shares any 8 character window with an output
+# in one of its text forms (utf-8 text, latin-1 text, hex, upper case hex,
+# base64, and the JSON escaped text forms). Any leaked substring of 8 or more
+# characters therefore counts, wherever it sits. Windows that also occur in the
+# allowed text (view wording, the Manifest's own paths and digests, the
+# workspace path) are ignored, so a path or digest is never read as a leak.
+# Failure messages name a file index and a form, never the content.
+
+_GRAM = 8
+
+
+def _grams(text: str) -> set[str]:
+    return {text[i : i + _GRAM] for i in range(len(text) - _GRAM + 1)}
+
+
+def _forms(content: bytes) -> dict[str, str]:
+    """Text forms of file bytes that a leak could take."""
+    forms = {
+        "latin1": content.decode("latin-1"),
+        "hex": content.hex(),
+        "HEX": content.hex().upper(),
+        "b64": base64.b64encode(content).decode("ascii"),
+    }
+    forms["latin1_escaped"] = json.dumps(forms["latin1"])[1:-1]
+    try:
+        forms["utf8"] = content.decode("utf-8")
+        forms["utf8_escaped"] = json.dumps(forms["utf8"])[1:-1]
+    except UnicodeDecodeError:
+        pass
+    return forms
+
+
+def build_secrets(contents: list[bytes]) -> list[tuple[int, str, set[str]]]:
+    """(file index, form name, windows) for every text form of every content."""
+    return [
+        (i, name, _grams(text))
+        for i, content in enumerate(contents)
+        for name, text in _forms(content).items()
+    ]
+
+
+def _view_vocabulary() -> str:
+    """Every fixed string and string table of view.py, as one text."""
+    parts: list[str] = []
+    for value in vars(view).values():
+        if isinstance(value, str):
+            parts.append(value)
+        elif isinstance(value, dict):
+            parts.extend(str(v) for v in value.values() if isinstance(v, str))
+            parts.extend(str(k) for k in value if isinstance(k, str))
+    return "\n".join(parts)
+
+
+def allowed_text(manifests: list[Manifest], *extra: str) -> str:
+    """Text a view may legitimately show: wording, Manifest fields, and ``extra``."""
+    dumps = [json.dumps(manifest_mod.manifest_to_dict(m)) for m in manifests]
+    return "\n".join([_view_vocabulary(), *dumps, *extra])
+
+
+def _haystack(output: Any) -> str:
+    return "\n".join(
+        [
+            json.dumps(output, ensure_ascii=False),
+            json.dumps(output, ensure_ascii=True),
+            repr(output),
+        ]
+    )
+
+
+def find_leaks(
+    output: Any, secrets: list[tuple[int, str, set[str]]], allowed: set[str]
+) -> list[str]:
+    """Descriptions ("file 0 hex") of every secret form that shares a window with ``output``."""
+    seen = _grams(_haystack(output)) - allowed
+    if not seen:
+        return []
+    return [f"file {i} {name}" for i, name, grams in secrets if not grams.isdisjoint(seen)]
+
+
+@st.composite
+def secret_contents(draw: Any) -> bytes:
+    """Random, large, binary or unicode bytes of at least 12 bytes."""
+    kind = draw(st.sampled_from(["random", "large", "unicode", "text_unicode"]))
+    if kind == "random":
+        return draw(st.binary(min_size=16, max_size=600))
+    if kind == "large":
+        seed = draw(st.integers(min_value=0, max_value=2**32))
+        size = draw(st.integers(min_value=8_000, max_value=40_000))
+        return _random.Random(seed).randbytes(size)
+    text = draw(
+        st.text(
+            alphabet=st.characters(
+                blacklist_categories=("Cs",),
+                min_codepoint=0x80 if kind == "unicode" else 0x20,
+            ),
+            min_size=12,
+            max_size=1500,
+        )
+    )
+    return text.encode("utf-8")
+
+
+@st.composite
+def content_graves(draw: Any) -> dict:
+    """Files with secret bytes and a kind, skipped paths, and bytes of existing targets."""
+    n = draw(st.integers(min_value=1, max_value=3))
+    contents = [draw(secret_contents()) for _ in range(n)]
+    kinds = draw(
+        st.lists(st.sampled_from(["free", "exists", "missing_blob"]), min_size=n, max_size=n)
+    )
+    existing = [draw(st.binary(min_size=16, max_size=300)) for _ in range(n)]
+    skipped = draw(
+        st.lists(st.sampled_from(list(ReasonCode)), max_size=2).map(
+            lambda codes: {f"skipped/s{i}.txt": c for i, c in enumerate(codes)}
+        )
+    )
+    return {"contents": contents, "kinds": kinds, "existing": existing, "skipped": skipped}
+
+
+def _all_view_outputs(store: Any, m: Manifest, files: dict[str, bytes], phase: str) -> list[Any]:
+    """Every list, detail, preview and raise structure for the current Store state."""
+    current = manifest_mod.read(m.event_id)
+    preview = restore.preview(m.event_id, None, overwrite=False)
+    present = {c.digest: store_mod.blob_exists(c.digest) for c in current.captured_files}
+    return [
+        view.to_grave_list(list(manifest_mod.read_all())),
+        view.to_grave_list(list(manifest_mod.read_all(str(store.workspace))), status=current.status, limit=1),
+        view.to_grave_detail(current, preview),
+        view.to_grave_detail(current, preview.to_dict()),
+        view.to_grave_detail(current),
+        view.to_grave_detail(current, None, blob_present=present),
+        view.to_raise_preview(preview, captured_count=len(files)),
+        view.to_raise_preview(preview.to_dict()),
+        view.to_raise_preview(restore.preview(m.event_id, list(files)[:1], overwrite=False)),
+    ]
+
+
+@PBT_FS
+@given(content_graves())
+def test_no_view_output_contains_file_content(tmp_path: Path, spec: dict) -> None:
+    # Feature: crypt-dashboard, Property 13: No file content ever appears in a crypt output
+    # **Validates: Requirements 8.1, 8.2, 8.3**
+    with ch.scratch_store(tmp_path) as store:
+        files = {f"dir{i}/file{i}.bin": data for i, data in enumerate(spec["contents"])}
+        missing = {p for (p, _), k in zip(files.items(), spec["kinds"]) if k == "missing_blob"}
+        m = store.add_grave(files, skipped=spec["skipped"], missing_blobs=missing)
+        for (path, _), kind, other in zip(files.items(), spec["kinds"], spec["existing"]):
+            if kind == "exists":
+                target = store.workspace / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(other)
+
+        contents = list(spec["contents"]) + [
+            other for kind, other in zip(spec["kinds"], spec["existing"]) if kind == "exists"
+        ]
+        secrets = build_secrets(contents)
+
+        outputs = _all_view_outputs(store, m, files, "before")
+
+        # A real restore through the shared engine, then the response models.
+        result = restore.restore(m.event_id, None, overwrite=False)
+        outputs.append(view.to_raise_response(result))
+        outputs.append(view.to_raise_response(result.to_dict()))
+        outputs.extend(_all_view_outputs(store, m, files, "after"))
+
+        after = manifest_mod.read(m.event_id)
+        assert after.restore_records, "the restore must have been recorded"
+        allowed = _grams(allowed_text([m, after], str(store.root), str(store.workspace)))
+        for n, out in enumerate(outputs):
+            assert find_leaks(out, secrets, allowed) == [], f"output {n}"
+
+
+@PBT_FS
+@given(content_graves())
+def test_restored_files_are_verified_but_their_bytes_stay_out_of_the_response(
+    tmp_path: Path, spec: dict
+) -> None:
+    # Feature: crypt-dashboard, Property 13: No file content ever appears in a crypt output
+    # **Validates: Requirements 8.1, 8.2**
+    with ch.scratch_store(tmp_path) as store:
+        files = {f"dir{i}/file{i}.bin": data for i, data in enumerate(spec["contents"])}
+        m = store.add_grave(files)
+        result = restore.restore(m.event_id, None, overwrite=False)
+        response = view.to_raise_response(result)
+        # The engine did restore real bytes, so a clean response is not vacuous.
+        for path, data in files.items():
+            assert (store.workspace / path).read_bytes() == data
+        assert response["summary"].get("restored_verified") == len(files)
+        allowed = _grams(allowed_text([manifest_mod.read(m.event_id)], str(store.root)))
+        assert find_leaks(response, build_secrets(list(files.values())), allowed) == []
+
+
+@PBT
+@given(
+    secret_contents(),
+    st.sampled_from(["latin1", "hex", "HEX", "b64", "utf8"]),
+    st.sampled_from(["top_level", "nested_list", "dict_key"]),
+    st.data(),
+)
+def test_the_scanner_detects_leaked_bytes_in_every_form_and_place(
+    content: bytes, form: str, place: str, data: st.DataObject
+) -> None:
+    # Sanity check of the scanner: it must flag a leak and stay quiet otherwise.
+    # Feature: crypt-dashboard, Property 13: No file content ever appears in a crypt output
+    # **Validates: Requirements 8.1, 8.2, 8.3**
+    forms = _forms(content)
+    if form not in forms:
+        form = "latin1"
+    text = forms[form]
+    m = data.draw(ch.manifest_objects())
+    allowed = _grams(allowed_text([m]))
+    clean = view.to_grave_detail(m)
+    secrets = build_secrets([content])
+
+    assert find_leaks(clean, secrets, allowed) == []
+
+    # Leak any slice of at least 8 characters, from the whole text down to 8.
+    length = data.draw(st.integers(min_value=_GRAM, max_value=min(len(text), 4000)))
+    start = data.draw(st.integers(min_value=0, max_value=len(text) - length))
+    piece = text[start : start + length]
+    assume(not _grams(piece) <= allowed)
+
+    leaky = copy.deepcopy(clean)
+    if place == "top_level":
+        leaky["note"] = f"see {piece} here"
+    elif place == "nested_list":
+        leaky["captured_files"] = [*leaky["captured_files"], {"path": "x", "extra": [piece]}]
+    else:
+        leaky["status"] = {**leaky["status"], piece: "x"}
+    assert find_leaks(leaky, secrets, allowed) != []

@@ -745,3 +745,303 @@ def test_export_never_mutates_the_store(
 
         assert summary.ok
         assert full_snapshot(synth.home) == before
+
+
+# ---------------------------------------------------------------------------
+# Property 44: Export completion summary is accurate
+# ---------------------------------------------------------------------------
+#
+# export.py has no summary formatter: the one-line text is printed by the CLI
+# (task 8.1). These tests cover the ExportSummary fields only, checked against
+# what the run actually wrote and reported.
+
+_SKIPPED_LINE = re.compile(r"^skipped manifest ")
+
+
+# Feature: crypt-dashboard, Property 44: Export completion summary is accurate
+@EXPORT_SETTINGS
+@given(
+    manifests=helpers.manifest_lists(min_size=0, max_size=4, workspaces=[_WS_MAIN, _WS_SIBLING]),
+    n_corrupt=st.integers(min_value=0, max_value=3),
+    source=st.sampled_from(["store", "store_ws", "dir", "dir_ws"]),
+    redact_enabled=st.booleans(),
+    dotted_dest=st.booleans(),
+)
+def test_export_summary_matches_what_was_written(
+    tmp_path, capsys, manifests, n_corrupt, source, redact_enabled, dotted_dest
+):
+    """**Validates: Requirements 17.14**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        from_dir = source.startswith("dir")
+        scoped = source.endswith("_ws")
+        corrupt_names = [f"corrupt{i}" for i in range(n_corrupt)]
+        manifests_dir = None
+        if from_dir:
+            manifests_dir = synth.root / "manifests_src"
+            manifests_dir.mkdir()
+            for m in manifests:
+                (manifests_dir / f"{m.event_id}.json").write_text(
+                    manifest_mod.to_json(m), encoding="utf-8"
+                )
+            for name in corrupt_names:
+                (manifests_dir / f"{name}.json").write_text("{", encoding="utf-8")
+        else:
+            for m in manifests:
+                synth.write_manifest(m)
+            for name in corrupt_names:
+                synth.write_corrupt_manifest(name, "{")
+
+        selected = [m for m in manifests if not scoped or m.workspace == _WS_MAIN]
+        if dotted_dest:
+            (synth.root / "side").mkdir()
+            dest = synth.root / "side" / ".." / "export"
+        else:
+            dest = synth.root / "export"
+        capsys.readouterr()
+
+        summary = export.build(
+            dest,
+            workspace=_WS_MAIN if scoped else None,
+            manifests_dir=manifests_dir,
+            redact_enabled=redact_enabled,
+        )
+        err_lines = capsys.readouterr().err.splitlines()
+
+        assert summary.ok is True and summary.error is None and summary.exit_code == 0
+
+        # dest is the resolved directory that was actually written.
+        assert summary.dest == Path(os.path.realpath(dest))
+        written = files_under(summary.dest)
+        assert export.EXPORT_MARKER_NAME in written
+
+        # exported_count equals the Grave files on disk and the list file total.
+        grave_files = {r for r in written if r.startswith("data/graves/")}
+        assert summary.exported_count == len(grave_files) == len(selected)
+        listing = json.loads(written["data/graves.json"])
+        assert summary.exported_count == listing["total"] == len(listing["graves"])
+
+        # skipped_count equals the files reported as skipped on stderr and in the list file.
+        reported = [line for line in err_lines if _SKIPPED_LINE.match(line)]
+        assert summary.skipped_count == len(reported) == n_corrupt
+        assert summary.skipped_count == listing["skipped_count"]
+
+        # redacted equals the flag that was applied and recorded.
+        assert summary.redacted is redact_enabled
+        assert listing["redacted"] is redact_enabled
+        assert json.loads(written[export.EXPORT_MARKER_NAME])["redacted"] is redact_enabled
+
+
+# Feature: crypt-dashboard, Property 44: Export completion summary is accurate
+@EXPORT_SETTINGS
+@given(
+    names=_flat_names,
+    n_graves=st.integers(min_value=0, max_value=2),
+    redact_enabled=st.booleans(),
+)
+def test_refused_export_summary_reports_nothing_exported(
+    tmp_path, capsys, names, n_graves, redact_enabled
+):
+    """**Validates: Requirements 17.14**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for i in range(n_graves):
+            synth.add_grave({f"keep{i}.txt": b"synthetic-%d" % i})
+        dest = synth.root / "elsewhere"
+        dest.mkdir()
+        for name in sorted(names):
+            (dest / name).write_bytes(b"synthetic")
+        before = tree_snapshot(dest)
+        capsys.readouterr()
+
+        summary = export.build(dest, redact_enabled=redact_enabled)
+        capsys.readouterr()
+
+        assert summary.ok is False and summary.exit_code != 0
+        assert summary.dest == Path(os.path.realpath(dest))
+        assert summary.exported_count == 0
+        assert summary.skipped_count == 0
+        assert summary.redacted is redact_enabled
+        assert tree_snapshot(dest) == before
+
+
+# ---------------------------------------------------------------------------
+# Property 50: The redaction note is printed if and only if the command contains the prefix
+# ---------------------------------------------------------------------------
+
+_NOTE_LINE = re.compile(
+    r"^Note: commands are exported as recorded and may contain absolute paths "
+    r"\(event id (?P<event_id>.+)\)\.$"
+)
+
+
+@st.composite
+def _prefix_and_command(draw):
+    """A prefix and a command built from pieces that include the prefix, a sibling and noise."""
+    pair = draw(helpers.prefix_pairs())
+    pieces = st.one_of(
+        st.text(alphabet="abc xyz-_", max_size=6),
+        st.sampled_from(
+            [
+                pair.prefix,
+                pair.prefix + "/sub/file.txt",
+                pair.sibling,
+                pair.sibling + "/file.txt",
+                "/unrelated/place",
+                "rm -rf ",
+                " && ",
+            ]
+        ),
+    )
+    command = "".join(draw(st.lists(pieces, min_size=0, max_size=5)))
+    return pair, command
+
+
+# Feature: crypt-dashboard, Property 50: The redaction note is printed if and only if the command contains the prefix
+@EXPORT_SETTINGS
+@given(case=_prefix_and_command(), swap=st.booleans())
+def test_command_mentions_prefix_is_a_plain_substring_test(case, swap):
+    """**Validates: Requirements 19.4**"""
+    pair, command = case
+    prefix = pair.sibling if swap else pair.prefix
+    # Documented behavior: a plain substring test, not boundary-aware. A command
+    # that only names a longer sibling path still contains the shorter prefix.
+    assert redact.command_mentions_prefix(command, prefix) is (prefix in command)
+    # Trailing separators on the prefix are ignored.
+    assert redact.command_mentions_prefix(command, prefix + "/") is (prefix in command)
+    # An empty or separator-only prefix never matches, and a non-string command never matches.
+    assert redact.command_mentions_prefix(command, "") is False
+    assert redact.command_mentions_prefix(command, "/") is False
+    assert redact.command_mentions_prefix(None, prefix) is False
+    assert redact.command_mentions_prefix(123, prefix) is False
+
+
+def test_command_mentions_prefix_sibling_examples():
+    """**Validates: Requirements 19.4**"""
+    assert redact.command_mentions_prefix("rm -rf /home/user/x", "/home/user") is True
+    # The sibling path contains the shorter prefix as a substring, so this is True by design.
+    assert redact.command_mentions_prefix("rm -rf /home/username/x", "/home/user") is True
+    # The longer prefix is not inside a command that names only the shorter path.
+    assert redact.command_mentions_prefix("rm -rf /home/user/x", "/home/username") is False
+    assert redact.command_mentions_prefix("rm -rf relative/path", "/home/user") is False
+
+
+@st.composite
+def _note_cases(draw):
+    pair = draw(helpers.prefix_pairs())
+    base = draw(helpers.manifest_lists(min_size=0, max_size=4))
+    pool = [pair.prefix, pair.sibling, "/reliquary-synthetic/other"]
+    pieces = st.one_of(
+        st.text(alphabet="abc xyz-_", max_size=5),
+        st.sampled_from(
+            [
+                pair.prefix,
+                pair.prefix + "/a.txt",
+                pair.sibling,
+                pair.sibling + "/b.txt",
+                "/reliquary-synthetic/other",
+                "git clean -fd ",
+            ]
+        ),
+    )
+    out = []
+    for m in base:
+        workspace = draw(st.sampled_from(pool))
+        command = "".join(draw(st.lists(pieces, min_size=0, max_size=4)))
+        out.append(replace(m, workspace=workspace, command=command))
+    return out
+
+
+# Feature: crypt-dashboard, Property 50: The redaction note is printed if and only if the command contains the prefix
+@EXPORT_SETTINGS
+@given(manifests=_note_cases())
+def test_build_prints_note_exactly_for_commands_containing_their_own_prefix(tmp_path, capsys, manifests):
+    """**Validates: Requirements 19.4**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        expected = {m.event_id for m in manifests if m.workspace in m.command}
+        # The helper agrees with the substring rule on every manifest.
+        for m in manifests:
+            assert redact.command_mentions_prefix(m.command, m.workspace) is (m.workspace in m.command)
+        capsys.readouterr()
+
+        # Redaction on: one note per such manifest, none for the others.
+        summary = export.build(synth.root / "export", redact_enabled=True)
+        err = capsys.readouterr().err
+        assert summary.ok
+        note_ids = [
+            mt.group("event_id")
+            for mt in (_NOTE_LINE.match(line) for line in err.splitlines())
+            if mt is not None
+        ]
+        assert len(note_ids) == len(set(note_ids))
+        assert set(note_ids) == expected
+        assert err.count("Note: commands are exported") == len(expected)
+
+        # The command itself is exported as recorded.
+        for m in manifests:
+            data = json.loads((summary.dest / "data" / "graves" / f"{m.event_id}.json").read_text("utf-8"))
+            assert data["command"] == m.command
+
+
+# ---------------------------------------------------------------------------
+# Property 51: Disabling redaction leaves every field unchanged and always warns
+# ---------------------------------------------------------------------------
+
+_NO_REDACT_WARNING = "contains absolute workspace paths"
+
+
+# Feature: crypt-dashboard, Property 51: Disabling redaction leaves every field unchanged and always warns
+@EXPORT_SETTINGS
+@given(
+    manifests=_fidelity_cases(),
+    n_corrupt=st.integers(min_value=0, max_value=2),
+    repeat=st.booleans(),
+)
+def test_disabled_redaction_changes_nothing_and_warns_once(tmp_path, capsys, manifests, n_corrupt, repeat):
+    """**Validates: Requirements 19.6**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        for i in range(n_corrupt):
+            synth.write_corrupt_manifest(f"corrupt{i}", "{")
+
+        dest = synth.root / "export"
+        runs = 2 if repeat else 1
+        for _ in range(runs):
+            capsys.readouterr()
+            summary = export.build(dest, redact_enabled=False)
+            err_lines = capsys.readouterr().err.splitlines()
+
+            assert summary.ok and summary.redacted is False
+            assert summary.exported_count == len(manifests)
+
+            # The warning is printed exactly once per run, whatever the manifest count.
+            warnings = [line for line in err_lines if _NO_REDACT_WARNING in line]
+            assert len(warnings) == 1
+            # With redaction off there is no command note.
+            assert not any(line.startswith("Note: commands are exported") for line in err_lines)
+
+            # Every exported field equals the unredacted view model output.
+            written = files_under(summary.dest)
+            for m in manifests:
+                exported = json.loads(written[f"data/graves/{m.event_id}.json"])
+                assert exported == _expected_detail(m, False), m.event_id
+                assert exported["workspace"] == m.workspace
+            listing = json.loads(written["data/graves.json"])
+            assert listing["redacted"] is False
+            assert json.loads(written[export.EXPORT_MARKER_NAME])["redacted"] is False
+
+
+# Feature: crypt-dashboard, Property 51: Disabling redaction leaves every field unchanged and always warns
+@EXPORT_SETTINGS
+@given(manifests=_fidelity_cases())
+def test_enabled_redaction_never_prints_the_no_redact_warning(tmp_path, capsys, manifests):
+    """**Validates: Requirements 19.6**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        capsys.readouterr()
+        summary = export.build(synth.root / "export", redact_enabled=True)
+        err = capsys.readouterr().err
+        assert summary.ok and summary.redacted is True
+        assert _NO_REDACT_WARNING not in err

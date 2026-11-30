@@ -10,12 +10,16 @@ Hypothesis example. RELIQUARY_HOME always points at a tmp path.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import http.client
 import http.server
 import json
+import inspect
 import os
+import random
 import re
+import shutil
 import signal
 import socket
 import string
@@ -25,7 +29,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 from unittest import mock
 from urllib.parse import quote
 
@@ -1845,3 +1849,796 @@ class TestStoreNeverShrinksExamples:
             assert (syn.workspace / "p" / "a.txt").read_bytes() == b"synthetic a"
         assert before != after
         _assert_store_never_shrank(before, after)
+
+
+# ---------------------------------------------------------------------------
+# Shared helpers for Properties 24, 28 and 13 (tasks 5.16 to 5.18)
+# ---------------------------------------------------------------------------
+
+
+class LogCapture:
+    """A stand-in for sys.stderr that keeps every access log write."""
+
+    def __init__(self) -> None:
+        self.chunks: list[str] = []
+
+    def write(self, text: str) -> int:
+        self.chunks.append(text)
+        return len(text)
+
+    def flush(self) -> None:
+        pass
+
+    def isatty(self) -> bool:
+        return False
+
+    @property
+    def text(self) -> str:
+        return "".join(self.chunks)
+
+    @property
+    def lines(self) -> list[str]:
+        return self.text.splitlines()
+
+
+@contextlib.contextmanager
+def capture_access_log() -> Iterator[LogCapture]:
+    """Capture what the server writes to stderr.
+
+    The server logs inside `send_response`, before the body is written, so every
+    log line of a request is in the capture by the time `request` returns.
+    """
+    capture = LogCapture()
+    with mock.patch.object(sys, "stderr", capture):
+        yield capture
+
+
+class Exchanges:
+    """Every (status, headers, body) the client saw, in order."""
+
+    def __init__(self) -> None:
+        self.items: list[tuple[int, dict[str, str], bytes]] = []
+
+    def add(self, item: tuple[int, dict[str, str], bytes]) -> tuple[int, dict[str, str], bytes]:
+        self.items.append(item)
+        return item
+
+    def haystack(self, log: LogCapture) -> bytes:
+        """Bodies, header lines and access log lines as one byte string."""
+        parts: list[bytes] = []
+        for _status, headers, body in self.items:
+            parts.append(body)
+            parts.append("\n".join(f"{k}: {v}" for k, v in headers.items()).encode("utf-8", "replace"))
+        parts.append(log.text.encode("utf-8", "replace"))
+        return b"\n".join(parts)
+
+
+# (route kind, module, attribute) for every place a handler calls into the Store
+# readers, the Restore_Engine or the view functions.
+_FAULT_POINTS: dict[str, list[tuple[Any, str]]] = {
+    "list": [(manifest_mod, "read_all"), (view, "to_grave_list")],
+    "detail": [
+        (manifest_mod, "read"),
+        (restore_mod, "preview"),
+        (view, "to_grave_detail"),
+    ],
+    "preview": [
+        (manifest_mod, "read"),
+        (restore_mod, "preview"),
+        (view, "to_raise_preview"),
+    ],
+    "raise": [
+        (manifest_mod, "read"),
+        (restore_mod, "restore"),
+        (view, "to_raise_response"),
+    ],
+}
+_FAULT_CASES: list[tuple[str, Any, str]] = [
+    (kind, module, attr) for kind, points in _FAULT_POINTS.items() for module, attr in points
+]
+
+
+def route_path(kind: str, event_id: str) -> str:
+    if kind == "list":
+        return "/api/graves"
+    if kind == "detail":
+        return f"/api/graves/{event_id}"
+    return f"/api/graves/{event_id}/{kind}"
+
+
+def route_request(live: Live, kind: str, event_id: str) -> tuple[int, dict[str, str], bytes]:
+    """One request to the route of `kind` (list, detail, preview or raise)."""
+    path = route_path(kind, event_id)
+    if kind in ("list", "detail"):
+        return request(live, "GET", path)
+    return request(
+        live,
+        "POST",
+        path,
+        headers=_json_post_headers(live),
+        body=b'{"paths": null}',
+    )
+
+
+def _hostile_text(self: object) -> str:
+    raise ValueError("hostile __str__ was called")
+
+
+_BUILTIN_EXCEPTIONS: list[type[Exception]] = [
+    ValueError,
+    KeyError,
+    RuntimeError,
+    OSError,
+    FileNotFoundError,
+    PermissionError,
+    ZeroDivisionError,
+    AssertionError,
+    RecursionError,
+    NotImplementedError,
+    UnicodeError,
+    LookupError,
+    TypeError,
+    AttributeError,
+    ImportError,
+    OverflowError,
+    EOFError,
+    ConnectionError,
+    ConnectionRefusedError,
+    ConnectionAbortedError,
+]
+
+_exception_names = st.text(
+    alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\x00"),
+    min_size=1,
+    max_size=40,
+)
+
+
+def build_exception(mode: str, name: str, builtin_index: int, message: str) -> Exception:
+    """An exception of a builtin class, a custom class, or a custom class whose
+    `__str__` and `__repr__` raise (so any code that formats it would fail)."""
+    if mode == "builtin":
+        return _BUILTIN_EXCEPTIONS[builtin_index % len(_BUILTIN_EXCEPTIONS)](message)
+    namespace: dict[str, Any] = {}
+    if mode == "hostile":
+        namespace = {"__str__": _hostile_text, "__repr__": _hostile_text}
+    return type(name, (Exception,), namespace)(message)
+
+
+@st.composite
+def _exceptions(draw: Any, message_text: Any = None) -> tuple[Exception, str]:
+    """(exception, message). The message is wrapped so it is easy to look for."""
+    inner = draw(message_text if message_text is not None else st.text(max_size=60))
+    message = f"MSG<<{inner}>>"
+    mode = draw(st.sampled_from(["builtin", "custom", "hostile"]))
+    name = draw(_exception_names)
+    index = draw(st.integers(min_value=0, max_value=len(_BUILTIN_EXCEPTIONS) - 1))
+    return build_exception(mode, name, index, message), message
+
+
+@contextlib.contextmanager
+def inject_fault(module: Any, attr: str, exc: BaseException) -> Iterator[mock.Mock]:
+    """Make `module.attr` raise `exc`. The yielded mock records whether it was reached."""
+    boom = mock.Mock(side_effect=exc)
+    with mock.patch.object(module, attr, boom):
+        yield boom
+
+
+def message_forms(message: str) -> list[bytes]:
+    """Raw and JSON escaped forms of an exception message."""
+    return [
+        message.encode("utf-8", "replace"),
+        json.dumps(message)[1:-1].encode("ascii"),
+        json.dumps(message, ensure_ascii=False)[1:-1].encode("utf-8", "replace"),
+    ]
+
+
+def assert_no_forms(forms: Iterable[bytes], haystack: bytes, what: str) -> None:
+    """Fail if any form is in the haystack, without printing the forms."""
+    hits = [i for i, form in enumerate(forms) if form and form in haystack]
+    assert not hits, f"{what}: {len(hits)} forbidden value(s) found (form indexes {hits[:5]})"
+
+
+# ---------------------------------------------------------------------------
+# Task 5.16: Property 24 (the session token leaks nowhere but the root page)
+# ---------------------------------------------------------------------------
+
+_TOKEN = "@@TOKEN@@"
+
+_P24_GET_PATHS = [
+    "/api/graves",
+    f"/api/graves?limit={_TOKEN}",
+    f"/api/graves?status={_TOKEN}",
+    f"/api/graves?{_TOKEN}=1",
+    "/api/graves/@@ID0@@",
+    f"/api/graves/{_TOKEN}",
+    f"/api/graves/@@ID1@@?t={_TOKEN}",
+    f"/api/graves/{_TOKEN}/raise",
+    "/api/graves/@@ID0@@/raise",
+    "/static/js/app.js",
+    f"/static/{_TOKEN}",
+    f"/static/css/theme.css?v={_TOKEN}",
+    f"/{_TOKEN}",
+    f"/api/{_TOKEN}",
+    "/api",
+    "/nope",
+]
+_P24_METHODS = ["PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "POST", "TRACE"]
+_P24_METHOD_PATHS = _P24_GET_PATHS + ["/", f"/?t={_TOKEN}"]
+_P24_ID_TEMPLATES = [
+    "@@ID0@@",
+    "@@ID1@@",
+    "@@ID2@@",
+    _TOKEN,
+    f"{_TOKEN}{_TOKEN}",
+    f"..{_TOKEN}",
+]
+_P24_BODIES = [
+    '{"paths": null}',
+    f'{{"paths": ["{_TOKEN}"]}}',
+    f'{{"paths": ["r/a.txt", "{_TOKEN}"], "overwrite": false}}',
+    f'{{"paths": null, "note": "{_TOKEN}"}}',
+    f'{{"paths": null, "overwrite": "{_TOKEN}"}}',
+    f'{{"paths": [1, "{_TOKEN}"]}}',
+    f'{{"{_TOKEN}": 1}}',
+    _TOKEN,
+    "",
+]
+_P24_POST_MODES = ["valid", "no_token", "bad_token", "bad_origin", "bad_content_type"]
+
+_p24_ops = st.one_of(
+    st.tuples(st.just("get"), st.sampled_from(_P24_GET_PATHS)),
+    st.tuples(st.just("method"), st.sampled_from(_P24_METHODS), st.sampled_from(_P24_METHOD_PATHS)),
+    st.tuples(st.just("badhost"), st.sampled_from(_P24_GET_PATHS)),
+    st.tuples(
+        st.just("post"),
+        st.sampled_from(["preview", "raise"]),
+        st.sampled_from(_P24_ID_TEMPLATES),
+        st.sampled_from(_P24_POST_MODES),
+        st.sampled_from(_P24_BODIES),
+    ),
+    st.tuples(
+        st.just("fault"),
+        st.integers(min_value=0, max_value=len(_FAULT_CASES) - 1),
+        st.integers(min_value=0, max_value=2),
+    ),
+)
+
+
+def _p24_fill(text: str, live: Live, ids: list[str]) -> str:
+    out = text.replace(_TOKEN, live.token)
+    for index, event_id in enumerate(ids):
+        out = out.replace(f"@@ID{index}@@", event_id)
+    return out
+
+
+def _token_bearing_headers(live: Live) -> dict[str, str]:
+    """Headers a client might send that carry the token, none of which may be echoed."""
+    return {
+        "Referer": f"http://127.0.0.1:{live.port}/?t={live.token}",
+        "Cookie": f"session={live.token}",
+    }
+
+
+def _p24_run(live: Live, ids: list[str], op: tuple, exchanges: Exchanges) -> None:
+    def fill(text: str) -> str:
+        return _p24_fill(text, live, ids)
+
+    extra = _token_bearing_headers(live)
+    kind = op[0]
+    if kind == "get":
+        exchanges.add(request(live, "GET", fill(op[1]), headers=dict(extra)))
+    elif kind == "method":
+        _k, method, path = op
+        body = b"{}" if method in ("POST", "PUT", "PATCH") else None
+        exchanges.add(request(live, method, fill(path), headers=dict(extra), body=body))
+    elif kind == "badhost":
+        headers = dict(extra)
+        headers["X-Reliquary-Session-Token"] = live.token
+        exchanges.add(request(live, "GET", fill(op[1]), host="evil.test", headers=headers))
+    elif kind == "post":
+        _k, route, id_template, mode, body_template = op
+        headers = _json_post_headers(live)
+        if mode == "no_token":
+            headers.pop("X-Reliquary-Session-Token")
+        elif mode == "bad_token":
+            headers["X-Reliquary-Session-Token"] = live.token[::-1]
+        elif mode == "bad_origin":
+            headers["Origin"] = "http://evil.test"
+        elif mode == "bad_content_type":
+            headers["Content-Type"] = "text/plain"
+        headers.update(extra)
+        exchanges.add(
+            request(
+                live,
+                "POST",
+                f"/api/graves/{fill(id_template)}/{route}",
+                headers=headers,
+                body=fill(body_template).encode("utf-8"),
+            )
+        )
+    else:
+        _k, case_index, id_index = op
+        fault_kind, module, attr = _FAULT_CASES[case_index]
+        exc = RuntimeError(f"failure that mentions {live.token}")
+        with inject_fault(module, attr, exc):
+            exchanges.add(route_request(live, fault_kind, ids[id_index]))
+
+
+def assert_token_absent(live: Live, exchanges: Exchanges, log: LogCapture) -> None:
+    token = live.token
+    token_bytes = token.encode("ascii")
+    for status, headers, body in exchanges.items:
+        assert token_bytes not in body, f"token in a response body (status {status})"
+        for name, value in headers.items():
+            assert token not in name and token not in value, f"token in header {name}"
+    assert token not in log.text, "token in an access log line"
+
+
+# Feature: crypt-dashboard, Property 24: The session token leaks nowhere but the root page
+@PBT
+@given(ops=st.lists(_p24_ops, min_size=1, max_size=8))
+def test_property_24_session_token_leaks_nowhere_but_the_root_page(
+    live: Live, raise_store: RaiseStore, ops: list[tuple]
+) -> None:
+    """**Validates: Requirements 12.3, 13.5**"""
+    exchanges = Exchanges()
+    with use_home(raise_store.home), capture_access_log() as log:
+        for op in ops:
+            _p24_run(live, raise_store.event_ids, op, exchanges)
+    assert len(exchanges.items) == len(ops)
+    # The log is not vacuous: every request produced at least one line.
+    assert len(log.lines) >= len(ops)
+    assert_token_absent(live, exchanges, log)
+
+
+class TestTokenLeakExamples:
+    def test_root_page_is_the_one_place_the_token_appears(self, live: Live) -> None:
+        with capture_access_log() as log:
+            status, headers, body = request(live, "GET", "/")
+        assert status == 200
+        assert body.count(live.token.encode()) == 1
+        assert all(live.token not in f"{k}{v}" for k, v in headers.items())
+        assert live.token not in log.text
+
+    def test_every_static_file_is_free_of_the_token(self, live: Live) -> None:
+        files = [p for p in server.STATIC_ROOT.rglob("*") if p.is_file()]
+        assert files
+        for path in files:
+            rel = path.relative_to(server.STATIC_ROOT).as_posix()
+            with capture_access_log() as log:
+                status, headers, body = request(live, "GET", f"/static/{rel}")
+            assert status == 200, rel
+            assert body == path.read_bytes()
+            exchanges = Exchanges()
+            exchanges.add((status, headers, body))
+            assert_token_absent(live, exchanges, log)
+
+    def test_token_in_the_url_is_scrubbed_from_the_log_and_not_echoed(
+        self, live: Live, raise_store: RaiseStore
+    ) -> None:
+        exchanges = Exchanges()
+        with use_home(raise_store.home), capture_access_log() as log:
+            exchanges.add(request(live, "GET", f"/api/graves/{live.token}"))
+            exchanges.add(
+                request(
+                    live,
+                    "POST",
+                    f"/api/graves/{raise_store.event_ids[0]}/preview",
+                    headers=_json_post_headers(live),
+                    body=json.dumps({"paths": [live.token]}).encode(),
+                )
+            )
+        assert [s for s, _h, _b in exchanges.items][0] == 404
+        assert "[redacted]" in log.text
+        assert_token_absent(live, exchanges, log)
+
+    def test_token_in_an_exception_message_does_not_reach_the_500(
+        self, live: Live, raise_store: RaiseStore
+    ) -> None:
+        exchanges = Exchanges()
+        with use_home(raise_store.home), capture_access_log() as log:
+            with inject_fault(manifest_mod, "read_all", RuntimeError(live.token)):
+                status, _h, body = exchanges.add(route_request(live, "list", ""))
+        assert status == 500
+        assert json.loads(body) == {"error": "RuntimeError"}
+        assert_token_absent(live, exchanges, log)
+
+
+# ---------------------------------------------------------------------------
+# Task 5.17: Property 28 (an unhandled exception degrades one request, not the server)
+# ---------------------------------------------------------------------------
+
+
+def _assert_clean_500(
+    kind: str, event_id: str, response: tuple[int, dict[str, str], bytes], exc: Exception
+) -> None:
+    status, headers, body = response
+    assert status == 500
+    assert headers.get("content-type") == "application/json"
+    # Only the class name: no message, no traceback, nothing else.
+    assert json.loads(body.decode("utf-8")) == {"error": type(exc).__name__}
+    assert_hardened(route_path(kind, event_id), headers)
+
+
+# Feature: crypt-dashboard, Property 28: An unhandled exception degrades one request, not the server
+@PBT
+@given(
+    case_index=st.integers(min_value=0, max_value=len(_FAULT_CASES) - 1),
+    exc_and_message=_exceptions(),
+    id_index=st.integers(min_value=0, max_value=2),
+)
+def test_property_28_unhandled_exception_degrades_one_request_not_the_server(
+    live: Live,
+    raise_store: RaiseStore,
+    case_index: int,
+    exc_and_message: tuple[Exception, str],
+    id_index: int,
+) -> None:
+    """**Validates: Requirements 13.1**"""
+    exc, message = exc_and_message
+    kind, module, attr = _FAULT_CASES[case_index]
+    event_id = raise_store.event_ids[id_index]
+    exchanges = Exchanges()
+    with use_home(raise_store.home), capture_access_log() as log:
+        with inject_fault(module, attr, exc) as boom:
+            first = exchanges.add(route_request(live, kind, event_id))
+            # The injection point was really reached.
+            assert boom.called
+            _assert_clean_500(kind, event_id, first, exc)
+            # The same failure again: the server did not change state.
+            _assert_clean_500(kind, event_id, exchanges.add(route_request(live, kind, event_id)), exc)
+            # Unrelated requests are served normally while the fault is active.
+            static_status, _h, static_body = exchanges.add(request(live, "GET", "/static/js/app.js"))
+            assert static_status == 200 and static_body
+            assert exchanges.add(request(live, "GET", "/"))[0] == 200
+        # With the fault gone, the request that failed now succeeds.
+        recovered = exchanges.add(route_request(live, kind, event_id))
+        assert recovered[0] == 200
+        json.loads(recovered[2].decode("utf-8"))
+    # The message never reaches a response or a log line.
+    haystack = exchanges.haystack(log)
+    assert_no_forms(message_forms(message), haystack, "exception message")
+    assert any("unhandled" in line for line in log.lines)
+
+
+class TestExceptionIsolationExamples:
+    def test_every_fault_point_gives_a_500_naming_only_the_class(
+        self, live: Live, raise_store: RaiseStore
+    ) -> None:
+        for kind, module, attr in _FAULT_CASES:
+            exc = ValueError("secret message that must not appear")
+            with use_home(raise_store.home), inject_fault(module, attr, exc) as boom:
+                response = route_request(live, kind, raise_store.event_ids[0])
+            assert boom.called, (kind, attr)
+            _assert_clean_500(kind, raise_store.event_ids[0], response, exc)
+            assert b"secret" not in response[2]
+
+    def test_exception_whose_str_raises_still_gives_a_clean_500(
+        self, live: Live, raise_store: RaiseStore
+    ) -> None:
+        exc = build_exception("hostile", "HostileError", 0, "MSG<<hostile>>")
+        with use_home(raise_store.home), inject_fault(manifest_mod, "read", exc):
+            response = route_request(live, "detail", raise_store.event_ids[0])
+        _assert_clean_500("detail", raise_store.event_ids[0], response, exc)
+        assert request(live, "GET", "/api/graves")[0] == 200
+
+    def test_client_disconnect_class_errors_do_not_stop_the_server(
+        self, live: Live, raise_store: RaiseStore
+    ) -> None:
+        # BrokenPipeError, ConnectionResetError and TimeoutError are treated as
+        # a client that went away: the connection is closed without a body. The
+        # server keeps serving, which is the part of Property 28 that matters
+        # for them. They are not part of the 500 property.
+        for exc_class in (BrokenPipeError, ConnectionResetError, TimeoutError):
+            with use_home(raise_store.home), inject_fault(manifest_mod, "read_all", exc_class("x")):
+                with pytest.raises((http.client.HTTPException, OSError)):
+                    request(live, "GET", "/api/graves")
+            with use_home(raise_store.home):
+                assert request(live, "GET", "/api/graves")[0] == 200
+
+
+# ---------------------------------------------------------------------------
+# Task 5.18: Property 13 at server level (no file content in any crypt output)
+# ---------------------------------------------------------------------------
+
+PBT_CONTENT = settings(
+    PBT,
+    suppress_health_check=[
+        HealthCheck.function_scoped_fixture,
+        HealthCheck.too_slow,
+        HealthCheck.data_too_large,
+        HealthCheck.large_base_example,
+    ],
+)
+
+_text_chars = st.characters(blacklist_categories=("Cs",))
+
+
+@st.composite
+def _p13_contents(draw: Any) -> bytes:
+    """File bytes: random binary, unicode text, large random, or a mix."""
+    kind = draw(st.sampled_from(["binary", "text", "large", "mixed"]))
+    if kind == "binary":
+        return draw(st.binary(min_size=8, max_size=3000))
+    if kind == "text":
+        return draw(st.text(alphabet=_text_chars, min_size=8, max_size=300)).encode("utf-8")
+    if kind == "large":
+        seed = draw(st.integers(min_value=0, max_value=2**32 - 1))
+        size = draw(st.integers(min_value=40_000, max_value=160_000))
+        return random.Random(seed).randbytes(size)
+    head = draw(st.text(alphabet=_text_chars, min_size=4, max_size=100)).encode("utf-8")
+    return head + draw(st.binary(min_size=4, max_size=400)) + head
+
+
+def content_needles(data: bytes, offsets: list[int]) -> set[bytes]:
+    """Forms of file bytes that must never show up in an output.
+
+    The whole content (when small), its first and last 32 bytes and a few
+    substrings of 8 to 32 bytes, each as raw bytes, lower and upper case hex,
+    base64, the JSON escaped latin-1 reading and, when it is valid UTF-8, the
+    JSON escaped and the plain unicode text.
+    """
+    pieces: set[bytes] = {data[:32], data[-32:]}
+    if len(data) <= 4096:
+        pieces.add(data)
+    for offset in offsets:
+        start = offset % max(1, len(data) - 8 + 1)
+        pieces.add(data[start : start + 8 + offset % 25])
+    forms: set[bytes] = set()
+    for piece in pieces:
+        if len(piece) < 8:
+            continue
+        forms.add(piece)
+        forms.add(piece.hex().encode("ascii"))
+        forms.add(piece.hex().upper().encode("ascii"))
+        forms.add(base64.b64encode(piece))
+        forms.add(json.dumps(piece.decode("latin-1"))[1:-1].encode("ascii"))
+        try:
+            text = piece.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        forms.add(json.dumps(text)[1:-1].encode("ascii"))
+        forms.add(json.dumps(text, ensure_ascii=False)[1:-1].encode("utf-8"))
+    return forms
+
+
+_benign_cache: list[bytes] = []
+
+
+def _benign_bytes() -> bytes:
+    """Text a server output may legitimately contain: source strings and static files.
+
+    A content needle that happens to occur here (for example eight spaces) is not
+    distinctive, so it is dropped instead of causing a false alarm.
+    """
+    if not _benign_cache:
+        from reliquary.crypt import auth as auth_mod
+
+        parts = [
+            inspect.getsource(m).encode("utf-8")
+            for m in (view, restore_mod, server, auth_mod, manifest_mod, store_mod)
+        ]
+        parts.extend(p.read_bytes() for p in server.STATIC_ROOT.rglob("*") if p.is_file())
+        _benign_cache.append(b"\n".join(parts))
+    return _benign_cache[0]
+
+
+def distinctive(forms: Iterable[bytes], store_text: bytes) -> list[bytes]:
+    benign = _benign_bytes()
+    return sorted(f for f in forms if f not in benign and f not in store_text)
+
+
+def _store_text(home: Path) -> bytes:
+    """Every Manifest in the Store as text (paths, digests, ids, times)."""
+    manifests = Path(home) / store_mod.MANIFESTS_DIRNAME
+    return b"\n".join(p.read_bytes() for p in sorted(manifests.glob("*.json")))
+
+
+def leak_message(content: bytes, label: str) -> str:
+    """An exception message that holds the file bytes in several readings."""
+    return (
+        f"{label} "
+        + content.decode("latin-1")
+        + " "
+        + content.hex()
+        + " "
+        + content.decode("utf-8", "replace")
+        + " "
+        + repr(content)
+    )
+
+
+def _p13_probe_requests(live: Live, grave: manifest_mod.Manifest, ex: Exchanges) -> None:
+    """Routes that would serve bytes if one existed. All must be plain 404s."""
+    digest = grave.captured_files[0].digest if grave.captured_files else "0" * 64
+    rel = grave.captured_files[0].path if grave.captured_files else "x"
+    for path in (
+        f"/api/blobs/{digest}",
+        f"/api/blob/{digest}",
+        f"/api/graves/{grave.event_id}/files/{rel}",
+        f"/api/graves/{grave.event_id}/blob/{digest}",
+        f"/api/graves/{grave.event_id}/content",
+        f"/static/%2e%2e/blobs/{digest[:2]}/{digest}",
+    ):
+        status, _h, body = ex.add(request(live, "GET", path))
+        assert status == 404, path
+        assert json.loads(body.decode("utf-8")).get("error")
+
+
+def _json_body(response: tuple[int, dict[str, str], bytes]) -> Any:
+    return json.loads(response[2].decode("utf-8"))
+
+
+def run_content_session(
+    live: Live,
+    syn: SyntheticStore,
+    file_sets: list[list[bytes]],
+    offsets: list[int],
+    fault_picks: list[int],
+    with_corrupt_blob: bool,
+    ex: Exchanges,
+) -> set[bytes]:
+    """Build graves from `file_sets`, drive every route, return the needles.
+
+    Raises are real: files are restored into the tmp workspace, and the restored
+    bytes are checked against the originals to show the raise actually happened.
+    """
+    graves: list[tuple[manifest_mod.Manifest, dict[str, bytes]]] = []
+    all_content: list[bytes] = []
+    for i, contents in enumerate(file_sets):
+        files = {f"d{i}/file{j}.bin": data for j, data in enumerate(contents)}
+        skipped = {f"d{i}/huge.dat": manifest_mod.ReasonCode.TOO_LARGE} if i == 0 else None
+        graves.append((syn.add_grave(files, skipped=skipped, command=f"rm -r d{i}"), files))
+        all_content.extend(contents)
+
+    corrupt: manifest_mod.Manifest | None = None
+    if with_corrupt_blob:
+        # Distinct content, so the tampered Blob is not shared with another grave.
+        victim = file_sets[0][0] + b"-victim"
+        corrupt = syn.add_grave({"c/victim.bin": victim}, command="rm -r c")
+        bad = bytes(reversed(victim)) + b"-tampered-bytes"
+        blob = store_mod.blob_path(corrupt.captured_files[0].digest)
+        os.chmod(blob, 0o600)
+        blob.write_bytes(bad)
+        all_content.extend([victim, bad])
+
+    needles: set[bytes] = set()
+    for data in all_content:
+        needles |= content_needles(data, offsets)
+
+    # Read-only routes, then preview, raise, a second raise (now refused), re-read.
+    ex.add(request(live, "GET", "/"))
+    ex.add(request(live, "GET", "/api/graves"))
+    all_graves = [g for g, _f in graves] + ([corrupt] if corrupt else [])
+    for grave in all_graves:
+        eid = grave.event_id
+        assert ex.add(request(live, "GET", f"/api/graves/{eid}"))[0] == 200
+        first_path = grave.captured_files[0].path
+        for route, body in (
+            ("preview", b'{"paths": null}'),
+            ("preview", json.dumps({"paths": [first_path]}).encode()),
+            ("raise", b'{"paths": null}'),
+            ("raise", b'{"paths": null}'),
+        ):
+            status, _h, raw = ex.add(
+                request(
+                    live,
+                    "POST",
+                    f"/api/graves/{eid}/{route}",
+                    headers=_json_post_headers(live),
+                    body=body,
+                )
+            )
+            assert status == 200, (route, status)
+            json.loads(raw.decode("utf-8"))
+        assert ex.add(request(live, "GET", f"/api/graves/{eid}"))[0] == 200
+        _p13_probe_requests(live, grave, ex)
+    assert ex.add(request(live, "GET", "/api/graves?limit=500"))[0] == 200
+    ex.add(request(live, "GET", f"/api/graves/{manifest_mod.new_event_id()}"))
+
+    # The raises restored the workspace files, and none of that was echoed.
+    for _grave, files in graves:
+        for rel, data in files.items():
+            assert (syn.workspace / rel).read_bytes() == data
+
+    # Injected exceptions whose messages hold the file bytes.
+    biggest = max(all_content, key=len)
+    for n, pick in enumerate(fault_picks):
+        kind, module, attr = _FAULT_CASES[pick % len(_FAULT_CASES)]
+        exc = type(f"LeakyError{n}", (Exception,), {})(leak_message(biggest, "leak"))
+        with inject_fault(module, attr, exc) as boom:
+            response = route_request(live, kind, all_graves[0].event_id)
+        assert boom.called
+        ex.add(response)
+        assert response[0] == 500
+        assert _json_body(response) == {"error": f"LeakyError{n}"}
+    return needles
+
+
+# Feature: crypt-dashboard, Property 13: No file content ever appears in a crypt output
+@PBT_CONTENT
+@given(data=st.data())
+def test_property_13_server_outputs_never_contain_file_content(
+    live: Live, scratch_base: Path, data: st.DataObject
+) -> None:
+    """**Validates: Requirements 8.1, 8.2, 8.3**"""
+    file_sets = data.draw(
+        st.lists(st.lists(_p13_contents(), min_size=1, max_size=3), min_size=1, max_size=3)
+    )
+    offsets = data.draw(st.lists(st.integers(min_value=0, max_value=10**6), min_size=1, max_size=3))
+    fault_picks = data.draw(
+        st.lists(st.integers(min_value=0, max_value=len(_FAULT_CASES) - 1), min_size=1, max_size=4)
+    )
+    with_corrupt_blob = data.draw(st.booleans())
+
+    from crypt_helpers import scratch_store
+
+    exchanges = Exchanges()
+    with scratch_store(scratch_base) as syn:
+        try:
+            with capture_access_log() as log:
+                needles = run_content_session(
+                    live, syn, file_sets, offsets, fault_picks, with_corrupt_blob, exchanges
+                )
+            forms = distinctive(needles, _store_text(syn.home))
+            haystack = exchanges.haystack(log)
+            assert log.lines, "the access log was not captured"
+            assert_no_forms(forms, haystack, "file content")
+        finally:
+            shutil.rmtree(syn.root, ignore_errors=True)
+
+
+class TestFileContentExamples:
+    def test_the_detector_flags_planted_content(self) -> None:
+        # Guards against a vacuous property: a leak in any reading is caught.
+        content = "caf\u00e9 \u2603 distinctive-synthetic-content".encode("utf-8")
+        forms = distinctive(content_needles(content, [3, 11]), b"")
+        assert forms
+        log = LogCapture()
+        for planted in (
+            content,
+            content.hex().encode(),
+            content.hex().upper().encode(),
+            json.dumps(content.decode("utf-8")).encode("ascii"),
+            json.dumps(content.decode("utf-8"), ensure_ascii=False).encode("utf-8"),
+        ):
+            ex = Exchanges()
+            ex.add((200, {"x-test": "v"}, b'{"entries": [' + planted + b"]}"))
+            with pytest.raises(AssertionError):
+                assert_no_forms(forms, ex.haystack(log), "planted")
+        clean = Exchanges()
+        clean.add((200, {"x-test": "v"}, b'{"entries": []}'))
+        assert_no_forms(forms, clean.haystack(log), "clean")
+        # A leak through the access log is caught as well.
+        log.write("GET /api/graves/" + content.decode("utf-8") + " 200\n")
+        with pytest.raises(AssertionError):
+            assert_no_forms(forms, clean.haystack(log), "planted in log")
+
+    def test_known_content_never_appears_after_a_raise_and_in_a_500(
+        self, live: Live, scratch_base: Path
+    ) -> None:
+        from crypt_helpers import scratch_store
+
+        content = b"synthetic-secret-line-one\n\x00\xff\xfe binary tail \xe2\x98\x83 unicode"
+        ex = Exchanges()
+        with scratch_store(scratch_base) as syn:
+            with capture_access_log() as log:
+                needles = run_content_session(live, syn, [[content]], [0, 9], [0, 3], False, ex)
+            haystack = ex.haystack(log)
+            forms = distinctive(needles, _store_text(syn.home))
+            assert len(forms) >= 5
+            assert_no_forms(forms, haystack, "file content")
+            # The raise restored the file and the server stayed quiet about it.
+            assert (syn.workspace / "d0" / "file0.bin").read_bytes() == content
+            statuses = [s for s, _h, _b in ex.items]
+            assert statuses.count(500) == 2 and 200 in statuses
+            # Paths, sizes and hashes are allowed and are present.
+            assert b"d0/file0.bin" in haystack
+            assert hashlib_sha256(content).encode() in haystack
+
+
+def hashlib_sha256(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()

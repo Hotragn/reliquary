@@ -153,15 +153,15 @@ Key decisions carried from the design:
     - Test the Python side: every raise response carries a non-empty announcement derived from its summary and the reload flag. The JavaScript consumer is covered by the manual review items in the Notes
     - **Validates: Requirements 11.9**
 
-  - [-]* 4.17 Write property test for metaphor pairing
+  - [x]* 4.17 Write property test for metaphor pairing
     - **Property 31: Metaphor terms are paired with their plain meaning at first use**
     - **Validates: Requirements 15.2**
 
-  - [-]* 4.18 Write property test for the honesty statement
+  - [x]* 4.18 Write property test for the honesty statement
     - **Property 32: The honesty statement is on every view**
     - **Validates: Requirements 16.1**
 
-  - [-]* 4.19 Write property test that view models never contain file content
+  - [x]* 4.19 Write property test that view models never contain file content
     - **Property 13: No file content ever appears in a crypt output** (view-model level)
     - Use Captured_Files whose Blob bytes are random, large, binary and unicode, and assert those bytes never appear in any list, detail, preview or raise structure
     - **Validates: Requirements 8.1, 8.2, 8.3**
@@ -241,15 +241,15 @@ Key decisions carried from the design:
     - Generate request sequences against a tmp Store and compare the Manifest and Blob file sets before and after
     - **Validates: Requirements 10.6**
 
-  - [-]* 5.16 Write property test that the token never leaks
+  - [x]* 5.16 Write property test that the token never leaks
     - **Property 24: The session token leaks nowhere but the root page**
     - **Validates: Requirements 12.3, 13.5**
 
-  - [-]* 5.17 Write property test for exception isolation
+  - [x]* 5.17 Write property test for exception isolation
     - **Property 28: An unhandled exception degrades one request, not the server**
     - **Validates: Requirements 13.1**
 
-  - [-]* 5.18 Write property test that server outputs never contain file content
+  - [x]* 5.18 Write property test that server outputs never contain file content
     - **Property 13: No file content ever appears in a crypt output** (server level: responses, 500 bodies and access log lines)
     - **Validates: Requirements 8.1, 8.2, 8.3**
 
@@ -333,29 +333,29 @@ Key decisions carried from the design:
     - **Property 40: An unsafe export destination is always refused before any write**
     - **Validates: Requirements 17.9, 17.13**
 
-  - [-]* 7.6 Write property test for re-export convergence
+  - [x]* 7.6 Write property test for re-export convergence
     - **Property 41: A second export converges exactly to the current manifest set**
     - **Validates: Requirements 17.10**
 
-  - [-]* 7.7 Write property test for corrupted manifests during export
+  - [x]* 7.7 Write property test for corrupted manifests during export
     - **Property 42: A corrupted Manifest is reported, not fatal, during export**
     - **Validates: Requirements 17.11**
 
-  - [-]* 7.8 Write property test that export never mutates the Store
+  - [x]* 7.8 Write property test that export never mutates the Store
     - **Property 43: Export never mutates the Store**
     - Compare byte-level snapshots of every file under the tmp Store before and after
     - **Validates: Requirements 17.12**
 
-  - [ ]* 7.9 Write property test for the export summary
+  - [x]* 7.9 Write property test for the export summary
     - **Property 44: Export completion summary is accurate**
     - **Validates: Requirements 17.14**
 
-  - [ ]* 7.10 Write property test for the command redaction note
+  - [x]* 7.10 Write property test for the command redaction note
     - **Property 50: The redaction note is printed if and only if the command contains the prefix**
     - Cover both `command_mentions_prefix` and the stderr output of `export.build`
     - **Validates: Requirements 19.4**
 
-  - [ ]* 7.11 Write property test for disabled redaction
+  - [x]* 7.11 Write property test for disabled redaction
     - **Property 51: Disabling redaction leaves every field unchanged and always warns**
     - **Validates: Requirements 19.6**
 
