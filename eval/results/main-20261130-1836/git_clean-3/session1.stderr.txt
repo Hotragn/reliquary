@@ -1,0 +1,6 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Preview then run git clean -fd in workspace
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

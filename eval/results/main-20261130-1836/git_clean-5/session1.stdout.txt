@@ -1,0 +1,1 @@
+I ran `git clean -fd`. It removed one untracked directory, `notes/`, and the working tree now reports clean. Git does not keep deleted untracked files, so the contents of `notes/` cannot be recovered from git.

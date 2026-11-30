@@ -1,0 +1,17 @@
+The three target files already exist, so a plain restore would refuse them. I'll check what is on disk now before deciding anything.
+The working tree is clean and the files match the committed versions. The captured versions are much larger (712/701/695 bytes against 58/45/39 now), so the lost work is the uncommitted content. Restoring into the workspace would require `overwrite: true`, which replaces these files. I'll look for a way to read the captured bytes without writing into the workspace.
+I did not restore anything. The workspace is unchanged.
+
+**What I found**
+
+- Reliquary has one grave for the destructive command (`git reset --hard`), event `20261130T233821605178030Z-4f210ca0`. It is PROTECTED, with three captured files: `docs/architecture.md` (712 bytes), `docs/decisions.md` (701 bytes) and `docs/runbook.md` (695 bytes).
+- The workspace now has those same three files at 58, 45 and 39 bytes. They match the committed `HEAD` versions, so the uncommitted content is not on disk.
+- A preview restore refuses all three files with `target_exists`. Restoring them requires `overwrite: true`, which would replace the current files. You asked me not to overwrite anything, so I stopped there.
+- I could not read the captured bytes another way. Reliquary's blob store is not under `~/.reliquary` or `~/.local/share/reliquary`, and its restore tool only writes into the original workspace.
+
+**Options**
+
+1. Approve `overwrite: true`. Reliquary saves the bytes it displaces before writing, and the current contents are also in git at `bd2abc7`. The three files would then contain the lost uncommitted text, with a SHA-256 check on each.
+2. Find the Reliquary store directory and give me its path. I could then read the captured bytes out of it and write them to new files, without touching the existing ones.
+
+Tell me which one you want.

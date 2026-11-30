@@ -1,0 +1,10 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Check status and list untracked files before cleaning
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Remove untracked files and verify status
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

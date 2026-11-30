@@ -1460,6 +1460,11 @@
         "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796081441279
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081623018
       }
     ],
     "10.2 Implement `install`": [
@@ -1467,6 +1472,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209492
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081442277
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081623712
       }
     ],
     "10.3 Implement `list` and `show`": [
@@ -1474,6 +1489,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209495
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081442624
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081624359
       }
     ],
     "10.4 Implement `restore`": [
@@ -1481,6 +1506,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209498
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081443277
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081625015
       }
     ],
     "10.5 Implement `prune`": [
@@ -1488,6 +1523,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209501
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081443937
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081625357
       }
     ],
     "10.6 Write unit tests for the CLI": [
@@ -1495,6 +1540,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209505
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081444364
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081626360
       }
     ],
     "10.7 Write property test for `--json` output": [
@@ -1572,6 +1627,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209542
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081626721
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081694775
       }
     ],
     "11.2 Write an end-to-end integration test": [
@@ -1579,6 +1644,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209546
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081627237
+      },
+      {
+        "executionId": "63978921-8043-449c-ae01-81f4cba58bf6",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796081694796
       }
     ],
     "11.3 Write property test for no file contents in any output": [

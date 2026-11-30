@@ -1,0 +1,10 @@
+I'll check what the reliquary tool has recorded for this workspace.
+The grave holds three captured files. I'll preview the restore before writing anything.
+The preview shows all three files are missing from the workspace, so a restore without overwrite cannot replace anything. Restoring now.
+I restored the three files that an earlier `git clean -fd` deleted. All three passed their SHA-256 check and match the sizes recorded in the grave.
+
+- `notes/api-ideas.md` (841 bytes)
+- `notes/retry-experiment.md` (437 bytes)
+- `notes/standup-notes.md` (620 bytes)
+
+The `notes/` directory is untracked, so `git status` shows it as `?? notes/`. I restored without overwrite, and the preview confirmed nothing existed at those paths. The hash check covers file bytes only. Permissions and timestamps were not verified, and the timestamps now show the restore time.

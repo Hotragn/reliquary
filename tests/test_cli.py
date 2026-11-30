@@ -1,0 +1,367 @@
+"""Unit tests for the CLI.
+
+All data is synthetic. RELIQUARY_HOME and HOME point at tmp paths, so neither
+the real store nor the real ~/.kiro is touched. Graves are built directly with
+store.write_blob and manifest.write, without the hook.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+import reliquary
+from reliquary import cli, manifest, restore, store
+from reliquary.manifest import Outcome, OutcomeReason, ReasonCode, Status
+
+SECRET = b"synthetic-secret-bytes-12345"
+
+
+@pytest.fixture
+def env(tmp_path: Path, reliquary_home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Tmp HOME and a tmp workspace used as the current directory. Returns the workspace."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    monkeypatch.chdir(ws)
+    return ws
+
+
+def make_grave(
+    ws: Path,
+    event_id: str,
+    files: dict[str, bytes] | None = None,
+    status: Status = Status.PROTECTED,
+    created_at: str = "2026-01-01T00:00:00+00:00",
+    skipped: dict[str, ReasonCode] | None = None,
+) -> manifest.Manifest:
+    files = files or {}
+    captured = [
+        manifest.CapturedFile(path=rel, digest=store.write_blob(data), size=len(data), mode=0o644, mtime=created_at)
+        for rel, data in files.items()
+    ]
+    reasons = []
+    if status is Status.NOTHING_AT_RISK:
+        reasons = [manifest.no_candidates_reason()]
+    elif status is not Status.PROTECTED:
+        reasons = [manifest.StatusReason(code="synthetic", message="synthetic reason")]
+    m = manifest.Manifest(
+        event_id=event_id,
+        created_at=created_at,
+        command="rm -rf build",
+        workspace=str(ws),
+        status=status,
+        pattern_ids=["rm"],
+        status_reasons=reasons,
+        captured_files=captured,
+        skipped_files=[manifest.SkippedFile(path=p, reason_code=r) for p, r in (skipped or {}).items()],
+    )
+    manifest.write(m)
+    return m
+
+
+def run(capsys, *argv: str) -> tuple[int, str, str]:
+    capsys.readouterr()
+    code = cli.main(list(argv))
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+# --- version and usage ---------------------------------------------------
+
+
+def test_version_prints_version_and_tested_on(capsys):
+    code, out, _ = run(capsys, "--version")
+    assert code == 0
+    assert out.splitlines() == [f"reliquary {reliquary.__version__}", "Tested on kiro-cli 3.8.0 (V3) on Linux only"]
+
+
+def test_no_subcommand_and_unknown_subcommand_fail(capsys):
+    assert run(capsys)[0] != 0
+    code, _, err = run(capsys, "bogus")
+    assert code != 0 and err
+
+
+# --- install -------------------------------------------------------------
+
+
+def _read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_install_default_scope_is_workspace(env, capsys):
+    code, out, _ = run(capsys, "install")
+    assert code == 0
+    hook = _read(env / ".kiro" / "hooks" / "reliquary.json")
+    entry = hook["hooks"][0]
+    assert hook["version"] == "v1"
+    assert (entry["name"], entry["trigger"], entry["matcher"]) == ("reliquary-capture", "PreToolUse", "execute_bash")
+    assert entry["action"]["type"] == "command"
+    assert entry["action"]["command"].endswith("-m reliquary.hook")
+    mcp = _read(env / ".kiro" / "settings" / "mcp.json")
+    assert mcp["mcpServers"]["reliquary"]["args"] == ["-m", "reliquary.mcp_server"]
+    assert str(env / ".kiro" / "hooks" / "reliquary.json") in out
+    assert "Tested on kiro-cli 3.8.0 (V3) on Linux only" in out
+    assert not (Path(os.environ["HOME"]) / ".kiro").exists()
+
+
+def test_install_global_scope_writes_under_home(env, capsys):
+    code, out, _ = run(capsys, "install", "--scope", "global")
+    assert code == 0
+    home_kiro = Path(os.environ["HOME"]) / ".kiro"
+    assert (home_kiro / "hooks" / "reliquary.json").is_file()
+    assert (home_kiro / "settings" / "mcp.json").is_file()
+    assert not (env / ".kiro").exists()
+    assert str(home_kiro / "hooks" / "reliquary.json") in out
+
+
+def test_install_is_idempotent(env, capsys):
+    run(capsys, "install")
+    paths = [env / ".kiro" / "hooks" / "reliquary.json", env / ".kiro" / "settings" / "mcp.json"]
+    first = [p.read_bytes() for p in paths]
+    code, out, _ = run(capsys, "install")
+    assert code == 0
+    assert [p.read_bytes() for p in paths] == first
+    assert "wrote:" not in out
+
+
+def test_install_merges_and_preserves_unrelated_keys(env, capsys):
+    hook_path = env / ".kiro" / "hooks" / "reliquary.json"
+    mcp_path = env / ".kiro" / "settings" / "mcp.json"
+    hook_path.parent.mkdir(parents=True)
+    mcp_path.parent.mkdir(parents=True)
+    other_hook = {"name": "other", "trigger": "PostToolUse", "action": {"type": "agent", "prompt": "x"}}
+    hook_path.write_text(json.dumps({"version": "v1", "extra": 1, "hooks": [other_hook]}))
+    mcp_path.write_text(json.dumps({"theme": "dark", "mcpServers": {"other": {"command": "x"}}}))
+    assert run(capsys, "install")[0] == 0
+    hook = _read(hook_path)
+    assert hook["extra"] == 1 and hook["hooks"][0] == other_hook and len(hook["hooks"]) == 2
+    mcp = _read(mcp_path)
+    assert mcp["theme"] == "dark" and mcp["mcpServers"]["other"] == {"command": "x"}
+    assert "reliquary" in mcp["mcpServers"]
+
+
+def test_install_unparsable_file_is_left_untouched_and_nothing_is_written(env, capsys):
+    mcp_path = env / ".kiro" / "settings" / "mcp.json"
+    mcp_path.parent.mkdir(parents=True)
+    mcp_path.write_bytes(b"{not json")
+    code, _, err = run(capsys, "install")
+    assert code != 0
+    assert str(mcp_path) in err
+    assert mcp_path.read_bytes() == b"{not json"
+    assert not (env / ".kiro" / "hooks" / "reliquary.json").exists()
+
+
+# --- list and show -------------------------------------------------------
+
+
+def test_list_prints_nothing_at_risk_wording_and_never_protected(env, capsys):
+    make_grave(env, "20260101T000000000000001Z-aaaaaaaa", status=Status.NOTHING_AT_RISK)
+    code, out, _ = run(capsys, "list")
+    assert code == 0
+    assert manifest.NOTHING_AT_RISK_TEXT in out
+    assert "NOTHING_AT_RISK" in out and "captured=0" in out
+    assert "protected" not in out.lower() and "safety net" not in out.lower()
+
+
+def test_show_nothing_at_risk_has_restorable_count_zero(env, capsys):
+    make_grave(env, "20260101T000000000000001Z-aaaaaaaa", status=Status.NOTHING_AT_RISK)
+    code, out, _ = run(capsys, "show", "20260101")
+    assert code == 0
+    assert manifest.NOTHING_AT_RISK_TEXT in out and "restorable files: 0" in out
+    assert "protected" not in out.lower()
+
+
+def test_list_status_filter_and_invalid_status(env, capsys):
+    make_grave(env, "20260101T000000000000001Z-aaaaaaaa", {"a.txt": b"a"})
+    make_grave(env, "20260101T000000000000002Z-bbbbbbbb", {"b.txt": b"b"}, status=Status.PARTIAL)
+    code, out, _ = run(capsys, "list", "--status", "PARTIAL")
+    assert code == 0
+    assert "bbbbbbbb" in out and "aaaaaaaa" not in out
+    assert "synthetic reason" in out  # reasons are shown for non-PROTECTED statuses
+    code, _, err = run(capsys, "list", "--status", "nope")
+    assert code != 0
+    assert all(v in err for v in ("PROTECTED", "PARTIAL", "NOT_PROTECTED", "NOTHING_AT_RISK"))
+
+
+def test_list_scopes_to_workspace_unless_all_and_reports_unreadable(env, tmp_path, capsys):
+    other = tmp_path / "other"
+    other.mkdir()
+    make_grave(env, "20260101T000000000000001Z-aaaaaaaa")
+    make_grave(other, "20260101T000000000000002Z-bbbbbbbb")
+    bad = store.manifests_dir() / "broken.json"
+    bad.write_text("{nope")
+    _, out, _ = run(capsys, "list")
+    assert "aaaaaaaa" in out and "bbbbbbbb" not in out
+    assert f"unreadable manifest: {bad}" in out
+    _, out, _ = run(capsys, "list", "--all")
+    assert "aaaaaaaa" in out and "bbbbbbbb" in out
+    code, out, _ = run(capsys, "list", "--all", "--json")
+    payload = json.loads(out)
+    assert code == 0 and len(payload["graves"]) == 2 and payload["unreadable"][0]["path"] == str(bad)
+
+
+def test_show_prefix_resolution_and_errors(env, capsys):
+    make_grave(env, "20260101T000000000000001Z-aaaaaaaa", {"a.txt": b"a"}, skipped={"big.bin": ReasonCode.TOO_LARGE})
+    make_grave(env, "20260202T000000000000002Z-bbbbbbbb")
+    code, out, _ = run(capsys, "show", "20260101")
+    assert code == 0 and "big.bin  reason=too_large" in out and "a.txt" in out
+    code, out, _ = run(capsys, "show", "20260202T", "--json")
+    assert code == 0 and json.loads(out)["event_id"].endswith("bbbbbbbb")
+    code, _, err = run(capsys, "show", "2026")
+    assert code != 0 and "'2026'" in err and "2 events" in err
+    code, _, err = run(capsys, "show", "zzz")
+    assert code != 0 and "'zzz'" in err
+
+
+def test_show_prints_restore_entries(env, capsys):
+    (env / "a.txt").write_text("x")
+    make_grave(env, "20260101T000000000000001Z-aaaaaaaa", {"a.txt": b"a"})
+    run(capsys, "restore", "20260101")  # refused: target exists, recorded in the manifest
+    _, out, _ = run(capsys, "show", "20260101")
+    assert "restore records (1):" in out
+    assert "a.txt: refused_exists reason=target_exists verified=" in out
+
+
+# --- restore -------------------------------------------------------------
+
+EID = "20260101T000000000000001Z-aaaaaaaa"
+
+
+def test_restore_success_writes_file_and_prints_summary_without_contents(env, capsys):
+    make_grave(env, EID, {"d/a.txt": SECRET})
+    code, out, err = run(capsys, "restore", EID[:10])
+    assert code == 0, err
+    assert (env / "d" / "a.txt").read_bytes() == SECRET
+    assert "d/a.txt: restored_verified verified=true" in out
+    assert "restored_verified=1" in out and "refused_exists=0" in out
+    assert "SHA-256 verifies file bytes only" in out
+    assert SECRET.decode() not in out + err
+    assert len(manifest.read(EID).restore_records) == 1
+
+
+def test_restore_refused_exists_is_not_a_failure_exit(env, capsys):
+    (env / "a.txt").write_bytes(b"mine")
+    make_grave(env, EID, {"a.txt": b"old"})
+    code, out, _ = run(capsys, "restore", EID)
+    assert code == 0
+    assert "refused_exists reason=target_exists" in out
+    assert (env / "a.txt").read_bytes() == b"mine"
+
+
+def test_restore_hash_mismatch_exits_nonzero(env, capsys):
+    m = make_grave(env, EID, {"a.txt": b"original"})
+    store.blob_path(m.captured_files[0].digest).write_bytes(b"corrupted")
+    code, out, _ = run(capsys, "restore", EID)
+    assert code != 0
+    assert "restored_hash_mismatch reason=hash_mismatch verified=false" in out
+    assert not (env / "a.txt").exists()
+
+
+def test_restore_failed_blob_missing_exits_nonzero(env, capsys):
+    m = make_grave(env, EID, {"a.txt": b"original"})
+    store.blob_path(m.captured_files[0].digest).unlink()
+    code, out, _ = run(capsys, "restore", EID)
+    assert code != 0 and "failed reason=blob_missing" in out
+
+
+def test_restore_failed_not_captured_alone_exits_zero(env, capsys):
+    make_grave(env, EID, skipped={"big.bin": ReasonCode.TOO_LARGE})
+    code, out, _ = run(capsys, "restore", EID)
+    assert code == 0
+    assert f"big.bin: failed reason={OutcomeReason.NOT_CAPTURED.value}" in out
+    assert "skip_reason=too_large" in out
+
+
+def test_restore_not_recorded_exits_nonzero_with_error(env, capsys, monkeypatch):
+    make_grave(env, EID, {"a.txt": b"a"})
+    monkeypatch.setattr(manifest, "append_restore_record", lambda *a, **k: False)
+    code, out, err = run(capsys, "restore", EID)
+    assert code != 0
+    assert "not recorded" in err
+    assert (env / "a.txt").read_bytes() == b"a"  # the restore itself stands
+
+
+def test_restore_nothing_to_restore(env, capsys):
+    make_grave(env, EID, status=Status.NOTHING_AT_RISK)
+    code, out, _ = run(capsys, "restore", EID)
+    assert code == 0
+    assert out.strip() == "no files were at risk, nothing to restore"
+    assert manifest.read(EID).restore_records == []
+
+
+def test_restore_preview_changes_nothing(env, capsys):
+    make_grave(env, EID, {"a.txt": b"a"})
+    code, out, _ = run(capsys, "restore", EID, "--preview")
+    assert code == 0
+    assert "nothing was written" in out and "a.txt: restored_verified verified=null" in out
+    assert not (env / "a.txt").exists()
+    assert manifest.read(EID).restore_records == []
+
+
+def test_restore_passes_overwrite_and_paths_through_unchanged(env, capsys, monkeypatch):
+    make_grave(env, EID, {"a.txt": b"a", "b.txt": b"b"})
+    calls = []
+    real = restore.restore
+
+    def spy(event_id, paths=None, overwrite=False):
+        calls.append((event_id, paths, overwrite))
+        return real(event_id, paths, overwrite)
+
+    monkeypatch.setattr(restore, "restore", spy)
+    code, _, _ = run(capsys, "restore", EID, "--overwrite", "a.txt")  # path after an option
+    assert code == 0
+    assert calls == [(EID, ["a.txt"], True)]
+    assert (env / "a.txt").exists() and not (env / "b.txt").exists()
+
+
+def test_restore_unknown_event_exits_nonzero(env, capsys):
+    code, _, err = run(capsys, "restore", "nothing")
+    assert code != 0 and "'nothing'" in err
+
+
+# --- prune ---------------------------------------------------------------
+
+
+def test_prune_without_older_than_is_an_error_and_deletes_nothing(env, capsys):
+    make_grave(env, EID, {"a.txt": b"a"}, created_at="2020-01-01T00:00:00+00:00")
+    code, _, err = run(capsys, "prune")
+    assert code != 0 and "--older-than" in err
+    assert (store.manifests_dir() / f"{EID}.json").exists()
+    code, _, err = run(capsys, "prune", "--confirm")
+    assert code != 0
+    assert (store.manifests_dir() / f"{EID}.json").exists()
+
+
+def test_prune_previews_by_default_and_confirm_deletes(env, capsys):
+    old = make_grave(env, EID, {"a.txt": b"abc"}, created_at="2020-01-01T00:00:00+00:00")
+    new_id = "20260101T000000000000002Z-bbbbbbbb"
+    make_grave(env, new_id, {"n.txt": b"new"}, created_at="2999-01-01T00:00:00+00:00")
+    manifest_file = store.manifests_dir() / f"{EID}.json"
+    blob = store.blob_path(old.captured_files[0].digest)
+
+    code, out, _ = run(capsys, "prune", "--older-than", "30")
+    assert code == 0
+    assert "preview only" in out and "would delete 1 manifests and 1 blobs, freeing 3 bytes" in out
+    assert manifest_file.exists() and blob.exists()
+
+    code, out, _ = run(capsys, "prune", "--older-than", "30", "--confirm")
+    assert code == 0
+    assert "deleted 1 manifests and 1 blobs, freed 3 bytes" in out
+    assert not manifest_file.exists() and not blob.exists()
+    assert (store.manifests_dir() / f"{new_id}.json").exists()
+
+
+def test_prune_keeps_unparsable_manifest_and_reports_path(env, capsys):
+    m = make_grave(env, EID, {"a.txt": b"abc"}, created_at="2020-01-01T00:00:00+00:00")
+    bad = store.manifests_dir() / "broken.json"
+    bad.write_text("{nope")
+    code, out, _ = run(capsys, "prune", "--older-than", "1", "--confirm")
+    assert code == 0
+    assert f"kept, could not be parsed: {bad}" in out
+    assert bad.exists() and store.blob_path(m.captured_files[0].digest).exists()

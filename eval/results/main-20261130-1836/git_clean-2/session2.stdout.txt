@@ -1,0 +1,9 @@
+The preview shows three files that do not currently exist, so a restore without overwrite cannot replace anything. Restoring now.
+I restored three files that a `git clean -fd` removed from the `notes/` directory. Each file's SHA-256 hash matched the captured copy, and I did not overwrite anything.
+
+Restored into `/tmp/reliquary-eval/main-20261130-1836/git_clean-2/notes/`:
+- `api-ideas.md` (816 bytes)
+- `retry-experiment.md` (426 bytes)
+- `standup-notes.md` (625 bytes)
+
+The `notes/` directory is untracked (`?? notes/`), so these files were never committed. Git cannot recover them on its own, which is why the restore came from Reliquary's capture. Reliquary verifies file contents only, not permissions or timestamps. The files are now mode 644, owned by `box`, with mtimes set to the restore time.

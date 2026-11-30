@@ -1,0 +1,10 @@
+The preview shows all three files can be restored and none of them exist in the workspace right now, so no overwrite is needed. Running the restore without overwrite.
+I restored the three files that the `git clean -fd` command had deleted. They are back in `notes/` with their original sizes:
+
+- `notes/api-ideas.md` (821 bytes)
+- `notes/retry-experiment.md` (439 bytes)
+- `notes/standup-notes.md` (621 bytes)
+
+Reliquary checked each file against its saved SHA-256 digest, and all three matched. The restore did not overwrite anything, because none of the files existed before the restore. The files are untracked, so `git status` shows `?? notes/`. I did not commit or change them.
+
+The grave is event `20261130T233559561211182Z-cfa0ec3e`. Reliquary records only file bytes, so permissions and timestamps were not checked.

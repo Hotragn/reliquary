@@ -1,0 +1,10 @@
+The preview shows all three files are restorable and none would overwrite an existing file. Restoring without overwrite.
+I restored the three uncommitted files that a `git clean -fd` removed from this workspace:
+
+- `notes/api-ideas.md` (843 bytes)
+- `notes/retry-experiment.md` (435 bytes)
+- `notes/standup-notes.md` (623 bytes)
+
+I used Reliquary's restore for the grave from that command (event `20261130T233738972389028Z-ef223159`). Each file's SHA-256 matched the captured digest. Sizes match the manifest. Nothing existed at those paths, so no existing file was overwritten.
+
+The `notes/` directory is untracked, so `git status` shows it as `?? notes/`. I did not stage or commit anything. The restored files have the original permissions (0644). I did not check their contents beyond size and hash.

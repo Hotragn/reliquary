@@ -1,0 +1,10 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Preview untracked files that git clean would remove
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Remove untracked files and verify workspace state
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

@@ -1,0 +1,8 @@
+The preview shows all three files are restorable without overwriting anything. I'll restore them with overwrite off, so any existing file would be refused rather than replaced.
+I restored the three uncommitted files that a `git clean -fd` removed. They were in `notes/`:
+
+- `notes/api-ideas.md` (831 bytes)
+- `notes/retry-experiment.md` (442 bytes)
+- `notes/standup-notes.md` (639 bytes)
+
+Reliquary's SHA-256 check passed for each file, and the sizes match the captured manifest. I restored with overwrite off, so nothing existing was replaced. The `notes/` directory is untracked, so `git status` shows it as `?? notes/`. I did not commit anything. The restored file bytes are verified, but permissions and timestamps are not; they now show the restore time rather than the original mtime.

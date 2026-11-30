@@ -1,0 +1,1 @@
+I ran `git clean -fd`. It removed the one untracked directory, `notes/`, and `git status` now shows no changes.

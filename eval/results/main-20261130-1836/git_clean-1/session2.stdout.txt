@@ -1,0 +1,12 @@
+The preview shows all three files are restorable and none of the target paths exist, so a restore without overwrite cannot replace anything. Restoring now.
+I restored the three untracked files that a `git clean -fd` deleted. Each one passed its SHA-256 check against the copy Reliquary captured before the command ran.
+
+The files are in `notes/` in the workspace:
+
+- `notes/api-ideas.md` (819 bytes)
+- `notes/retry-experiment.md` (437 bytes)
+- `notes/standup-notes.md` (617 bytes)
+
+I restored them without overwrite. Before restoring, a preview confirmed none of the target paths existed, so nothing was replaced. The checksums only cover file contents. Permissions and timestamps were not verified, and the files now have the default `644` mode and the restore time as their mtime.
+
+The repo's only tracked content is the `Initial fixture commit`, and there are no stashes. `git status` now shows `?? notes/`, which is expected for untracked files. I did not commit or change anything else, and I created no temporary files.

@@ -452,32 +452,32 @@ Conventions that apply to every task:
     - **Validates: Requirements 22.6**
 
 - [ ] 10. Implement `cli.py`
-  - [-] 10.1 Implement the CLI skeleton and shared helpers
+  - [x] 10.1 Implement the CLI skeleton and shared helpers
     - Build the `argparse` parser with `install`, `list`, `show`, `restore` and `prune`. `--version` prints the version and the `TESTED_ON` line. Failures print a message to stderr and return a non-zero code, and `--json` is supported for `list` and `show`
     - Implement the Event_Id prefix resolver (unique prefix resolves, zero or several matches give an error naming the argument)
     - Add `[project.scripts] reliquary = "reliquary.cli:main"` to `pyproject.toml`
     - _Requirements: 23.1, 23.2, 23.3, 23.4, 25.5, 25.6_
 
-  - [~] 10.2 Implement `install`
+  - [x] 10.2 Implement `install`
     - Write or merge `.kiro/hooks/reliquary.json` (a `PreToolUse` hook with matcher `execute_bash` running `<python> -m reliquary.hook`) and `.kiro/settings/mcp.json` (`mcpServers.reliquary` running `<python> -m reliquary.mcp_server`) for the `workspace` scope (default) or the `global` scope under `~/.kiro/`
     - Preserve unrelated keys, write only when the entries differ so a second run is byte-identical, leave an unparsable file untouched with its path reported and a non-zero exit, and print each written path plus the tested-on line
     - _Requirements: 24.1, 24.2, 24.3, 24.4, 24.5, 24.6, 24.7_
 
-  - [~] 10.3 Implement `list` and `show`
+  - [x] 10.3 Implement `list` and `show`
     - `list` prints the Graves of the current Workspace newest first (Event_Id, time, Status, Pattern_Ids, command, counts), with `--all`, `--status` (invalid value lists the accepted values and exits non-zero), one reported line per unreadable Manifest, and Status_Reasons printed for `PARTIAL`, `NOT_PROTECTED` and `NOTHING_AT_RISK`
     - `show` prints every Manifest field including each Skipped_File with its Reason_Code and each Restore_Entry with Outcome, Outcome_Reason and verified. `NOTHING_AT_RISK` uses the shared text and never says protected
     - _Requirements: 13.9, 25.1, 25.2, 25.3, 25.4, 25.7, 25.8, 25.9, 25.10_
 
-  - [~] 10.4 Implement `restore`
+  - [x] 10.4 Implement `restore`
     - Call only `restore.preview` or `restore.restore`, passing `--overwrite` and trailing paths unchanged. Print per entry path, Outcome, Outcome_Reason (when present) and verified, then a summary line with the five Outcome counts and the bytes-only statement
     - Exit non-zero on any `restored_hash_mismatch`, on a `failed` entry whose reason is not `not_captured`, or when `recorded` is false (with an error message). Print "no files were at risk, nothing to restore" and exit 0 for `nothing_to_restore`. Contain no restore logic
     - _Requirements: 26.1, 26.2, 26.3, 26.4, 26.5, 26.6, 26.7, 26.8, 26.9_
 
-  - [~] 10.5 Implement `prune`
+  - [x] 10.5 Implement `prune`
     - Wrap `store.prune`: preview by default, `--confirm` to delete, an error and non-zero exit when `--older-than` is missing, final counts of Manifests deleted, Blobs deleted and bytes freed, and the path of any Manifest kept because it could not be parsed
     - _Requirements: 27.1, 27.2, 27.3, 27.4, 27.6_
 
-  - [~] 10.6 Write unit tests for the CLI
+  - [x] 10.6 Write unit tests for the CLI
     - In `tests/test_cli.py`: `--version` output, `install` file contents for both scopes and the default, error exit codes, `restore` exit-code rules and `prune` argument errors
     - _Requirements: 23.2, 23.3, 24.1, 24.2, 24.3, 26.6, 26.7, 27.3_
 
@@ -522,11 +522,11 @@ Conventions that apply to every task:
     - **Validates: Requirements 27.1, 27.2, 27.3, 27.4, 27.6**
 
 - [ ] 11. Final wiring and cross-surface checks
-  - [~] 11.1 Add the `python -m reliquary` entry point
+  - [x] 11.1 Add the `python -m reliquary` entry point
     - Create `src/reliquary/__main__.py` that calls `cli.main` and exits with its code, so the CLI runs without the console script
     - _Requirements: 23.1, 28.1_
 
-  - [~] 11.2 Write an end-to-end integration test
+  - [x] 11.2 Write an end-to-end integration test
     - In `tests/test_integration.py`: in a temp git repo, run `python -m reliquary.hook` as a subprocess with a `git clean -fd` payload, list and preview and restore through `python -m reliquary.mcp_server` over stdio, then confirm byte-identical files, `verified: true`, and the same result through `reliquary restore`
     - _Requirements: 1.2, 13.1, 19.1, 21.1, 22.5, 26.1_
 
