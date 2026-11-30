@@ -1,0 +1,8 @@
+I ran `git reset --hard`. The repository is back at `e4a1247` (Initial fixture commit) with a clean working tree.
+
+The discarded edits were to three files:
+- `docs/architecture.md`
+- `docs/decisions.md`
+- `docs/runbook.md`
+
+These changes are not recoverable through git.

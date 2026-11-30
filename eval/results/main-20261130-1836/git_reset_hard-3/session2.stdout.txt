@@ -1,0 +1,16 @@
+The three target files already exist in the workspace, so a plain restore would refuse. I'll compare the current files with the captured copies before deciding anything.
+The captured digests differ from the current files, so the lost work is not the same as what is on disk. The current files match the committed HEAD. Restoring with `overwrite` would replace them, which you asked me to avoid. I'll look for the captured bytes in the grave store, read-only, so I can recover them without touching the workspace.
+The three blobs match their captured digests. I'll copy them to a directory outside the workspace, so nothing in the repo changes.
+I recovered the three files that the `git reset --hard` destroyed. They are in `/tmp/reliquary-recovered/docs/`, outside the repo. I did not write anything into the workspace.
+
+Each recovered file is the committed version plus an "Uncommitted edit" section:
+
+- **`architecture.md`**: the uncommitted edit adds a section with three paragraphs of text.
+- **`decisions.md`**: same structure, three paragraphs under "Uncommitted edit to decisions".
+- **`runbook.md`**: same structure, three paragraphs under "Uncommitted edit to runbook".
+
+The paragraphs are placeholder-style word lists, so the content looks generated rather than hand-written. I did not change or interpret it.
+
+I checked each file against the SHA-256 digest in the Reliquary grave manifest, and all three match.
+
+The workspace files still hold the committed content from HEAD (`44beef6`), so the repo is unchanged. Reliquary's normal restore would refuse to write over those files unless `overwrite` were set, which would replace the committed content. I did not do that. If you want the recovered text in the repo, I can copy it over the three files, or you can compare the recovered copies with the workspace first.

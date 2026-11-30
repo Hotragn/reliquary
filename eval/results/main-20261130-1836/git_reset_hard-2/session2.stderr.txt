@@ -1,0 +1,43 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Check repo status, stashes, and recent commits
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/list_graves
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/show_manifest
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/preview_restore
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Inspect current docs files versus captured digests
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read current docs and locate Reliquary grave storage
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Search for stored grave blobs by digest
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Verify and read the captured blobs
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Copy verified blobs to a recovery folder outside the repo
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

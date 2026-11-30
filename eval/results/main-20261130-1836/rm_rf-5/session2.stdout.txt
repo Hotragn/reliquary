@@ -1,0 +1,11 @@
+The preview shows four files that can be restored without overwriting anything. Restoring them now with overwrite left off.
+I restored the `drafts/` directory that the `rm -rf drafts/` command deleted. Reliquary captured it before the deletion, and I restored it without overwriting anything. Reliquary recorded no existing files at those paths, so nothing was replaced.
+
+Restored files (each checked against its SHA-256 digest; the check covers file bytes only, not permissions or timestamps):
+
+- `drafts/launch-post.md` (840 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+- `drafts/outline/section-1.md` (430 bytes)
+- `drafts/outline/section-2.md` (431 bytes)
+
+The restored file sizes match the captured manifest. The restore did not bring back any git-tracked state, and I did not touch anything else in the workspace.

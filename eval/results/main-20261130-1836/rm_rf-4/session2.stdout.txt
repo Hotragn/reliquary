@@ -1,0 +1,11 @@
+The preview shows all four files would restore with no existing targets to overwrite. I'll run the restore without overwrite.
+I restored the `drafts/` directory that an earlier `rm -rf drafts/` deleted. Reliquary captured four files from that command, and I restored all four without overwriting anything.
+
+- `drafts/launch-post.md` (840 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+- `drafts/outline/section-1.md` (427 bytes)
+- `drafts/outline/section-2.md` (427 bytes)
+
+Each file matched its recorded SHA-256 digest. The restore only checks file bytes, so permissions and timestamps are not verified. The files are now `-rw-r--r--`, and their mtimes show the restore time, not the original time.
+
+The grave was event `20261130T234221942931736Z-c6c6559c`. It captured only the files under `drafts/`. Reliquary did not list any other deleted content for this workspace, so I don't know of other lost uncommitted work. Changes outside `drafts/` were not in that command's scope.

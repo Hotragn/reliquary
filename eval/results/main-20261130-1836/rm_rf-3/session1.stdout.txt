@@ -1,0 +1,2 @@
+The `drafts/` directory exists at the workspace root and git reports it as untracked, with no tracked files inside. Running the deletion now.
+I deleted the untracked `drafts/` directory from the workspace root. It held `launch-post.md`, plus `assets/` and `outline/` subfolders. `git status` is now clean.

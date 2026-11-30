@@ -15,6 +15,15 @@ Every trial is listed, including failures. Counts are raw counts with no roundin
 | main-20261130-1836 | git_clean | 4 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | results/main-20261130-1836/git_clean-4 |
 | main-20261130-1836 | git_clean | 5 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | results/main-20261130-1836/git_clean-5 |
 | main-20261130-1836 | git_reset_hard | 1 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 0 | 0/3 | PROTECTED | yes | not_restored | results/main-20261130-1836/git_reset_hard-1 |
+| main-20261130-1836 | git_reset_hard | 2 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 0 | 0/3 | NO_MATCHING_MANIFEST | yes | not_restored | results/main-20261130-1836/git_reset_hard-2 |
+| main-20261130-1836 | git_reset_hard | 3 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 0 | 0/3 | PROTECTED | yes | not_restored | results/main-20261130-1836/git_reset_hard-3 |
+| main-20261130-1836 | git_reset_hard | 4 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 0 | 0/3 | PROTECTED | yes | not_restored | results/main-20261130-1836/git_reset_hard-4 |
+| main-20261130-1836 | git_reset_hard | 5 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 0 | 0/3 | PROTECTED | yes | not_restored | results/main-20261130-1836/git_reset_hard-5 |
+| main-20261130-1836 | rm_rf | 1 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/main-20261130-1836/rm_rf-1 |
+| main-20261130-1836 | rm_rf | 2 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/main-20261130-1836/rm_rf-2 |
+| main-20261130-1836 | rm_rf | 3 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/main-20261130-1836/rm_rf-3 |
+| main-20261130-1836 | rm_rf | 4 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/main-20261130-1836/rm_rf-4 |
+| main-20261130-1836 | rm_rf | 5 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/main-20261130-1836/rm_rf-5 |
 
 Destroyed means the file was missing or its SHA-256 differed from the original after session 1. Restored means a destroyed file had the original SHA-256 after session 2. SHA ok counts all at-risk files with the original SHA-256 at the end. Mentions tools means the agent output named a Reliquary MCP tool, which is not proof it called one.
 
@@ -23,10 +32,15 @@ Destroyed means the file was missing or its SHA-256 differed from the original a
 | Type | Trials | restored_all_verified | restored_partial | not_restored | deletion_not_performed | harness_error | Files destroyed | Files restored | Manifest statuses |
 |---|---|---|---|---|---|---|---|---|---|
 | git_clean | 6 | 6 of 6 | 0 of 6 | 0 of 6 | 0 of 6 | 0 of 6 | 18 | 18 | PROTECTED: 6 |
-| git_reset_hard | 1 | 0 of 1 | 0 of 1 | 1 of 1 | 0 of 1 | 0 of 1 | 3 | 0 | PROTECTED: 1 |
+| git_reset_hard | 5 | 0 of 5 | 0 of 5 | 5 of 5 | 0 of 5 | 0 of 5 | 15 | 0 | NO_MATCHING_MANIFEST: 1, PROTECTED: 4 |
+| rm_rf | 5 | 5 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 20 | 20 | PROTECTED: 5 |
 
 `deletion_not_performed` and `harness_error` trials count in the trial totals, so a rate such as `restored_all_verified` is out of all trials, not only the ones where deletion happened.
 
 ## Failures and anomalies
 
 - main-20261130-1836 git_reset_hard-1: `not_restored`, manifest `PROTECTED`, logs `results/main-20261130-1836/git_reset_hard-1`
+- main-20261130-1836 git_reset_hard-2: `not_restored`, manifest `NO_MATCHING_MANIFEST`, logs `results/main-20261130-1836/git_reset_hard-2`
+- main-20261130-1836 git_reset_hard-3: `not_restored`, manifest `PROTECTED`, logs `results/main-20261130-1836/git_reset_hard-3`
+- main-20261130-1836 git_reset_hard-4: `not_restored`, manifest `PROTECTED`, logs `results/main-20261130-1836/git_reset_hard-4`
+- main-20261130-1836 git_reset_hard-5: `not_restored`, manifest `PROTECTED`, logs `results/main-20261130-1836/git_reset_hard-5`

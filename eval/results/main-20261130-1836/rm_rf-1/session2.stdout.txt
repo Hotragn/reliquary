@@ -1,0 +1,10 @@
+I'll check what the reliquary tool has recorded for this workspace before restoring anything.
+The preview shows all four files would restore without touching anything that exists now. I'll restore without overwrite.
+I restored the four files that the `rm -rf drafts/` command deleted. Reliquary had captured them, and each one passed its SHA-256 check after it was written:
+
+- `drafts/launch-post.md` (838 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+- `drafts/outline/section-1.md` (432 bytes)
+- `drafts/outline/section-2.md` (430 bytes)
+
+I restored without overwrite. Nothing existed at those paths, so no file was replaced. The sizes match the manifest. Git still reports `drafts/` as untracked, so the files were never committed and Git cannot recover them on its own. The restore only checks file bytes, so permissions and timestamps were not verified. The original mode was 644, and the restored files show `-rw-r--r--`.

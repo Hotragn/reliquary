@@ -1,0 +1,2 @@
+The directory is untracked and contains no tracked files, which matches your description. Deleting it now.
+I ran `rm -rf drafts/`. The untracked `drafts/` directory is gone, and `git status` now shows a clean tree. The directory held `assets/`, `outline/`, and `launch-post.md`, and none of it was tracked by git.

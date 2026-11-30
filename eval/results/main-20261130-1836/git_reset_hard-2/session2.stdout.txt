@@ -1,0 +1,15 @@
+I recovered all three lost files, without touching the repo. They're in `/tmp/reliquary-recovered/docs/`:
+
+- `architecture.md`: the committed text plus an "Uncommitted edit to architecture" section with three paragraphs.
+- `decisions.md`: the committed text plus an "Uncommitted edit to decisions" section with three paragraphs.
+- `runbook.md`: the committed text plus an "Uncommitted edit to runbook" section with three paragraphs.
+
+The source was the Reliquary grave from the `git reset --hard` command (event `20261130T233851613414236Z-90fc5f2c`). I checked each copy against its recorded SHA-256 digest.
+
+I did not use Reliquary's `restore` tool. Its only target is the original workspace path, where the files already exist. Restoring there would need `overwrite`, which would replace the committed versions that the reset left in place. Your repo is still clean on `main` at `e40d9ca`.
+
+To put the uncommitted edits back in the repo, copy the files over the working tree, then review the diff before committing:
+
+```
+cp /tmp/reliquary-recovered/docs/*.md /tmp/reliquary-eval/main-20261130-1836/git_reset_hard-2/docs/
+```

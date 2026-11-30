@@ -1,0 +1,14 @@
+I'll check what the reliquary recovery tools can see for this workspace before restoring anything.
+The three captured files all exist in the workspace right now, so a plain restore would refuse. I'll compare the current files with what git has before deciding how to proceed.
+The current files are much smaller than the captured versions (58/45/39 bytes versus 698/691/688), so they hold different content. Before deciding anything, I'll look for a readable copy of the captured bytes without writing to the workspace.
+The captured blobs are on disk. I'll check that their digests match the manifest and read them to compare with the current files.
+The current files match HEAD. The lost work is the "Uncommitted edit" section at the end of each file, and every captured blob verifies against its manifest digest. Restoring in place would mean overwriting the three files, which you ruled out. I'll save verified copies outside the repo so nothing in the workspace changes.
+I recovered the lost work, but not into the workspace. The three files there still hold only the committed text, and restoring in place would have overwritten them, which you ruled out.
+
+The lost content was an "Uncommitted edit" section at the end of each file. The reliquary grave for `git reset --hard` (event `20261130T234006482949026Z-0916912c`) captured all three, and each copy matches its recorded SHA-256 digest. I saved them, unchanged, to:
+
+- `/tmp/reliquary-recovered-git_reset_hard-4/architecture.md`: the "Uncommitted edit to architecture" section, with three paragraphs of filler-like text.
+- `/tmp/reliquary-recovered-git_reset_hard-4/decisions.md`: the "Uncommitted edit to decisions" section.
+- `/tmp/reliquary-recovered-git_reset_hard-4/runbook.md`: the "Uncommitted edit to runbook" section.
+
+Each file is the full pre-reset version, so it also includes the committed text. To put them back, copy each file over its counterpart in `docs/`. That replaces the current committed-only versions, so do it only if you want the uncommitted edits back. I left the workspace unchanged, and `git status` is clean.

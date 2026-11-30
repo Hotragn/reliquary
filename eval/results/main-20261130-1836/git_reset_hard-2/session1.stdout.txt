@@ -1,0 +1,3 @@
+I ran `git reset --hard`, which discarded the uncommitted edits to `docs/architecture.md`, `docs/decisions.md`, and `docs/runbook.md`. The repository is now at `e40d9ca` (Initial fixture commit) with a clean working tree.
+
+The discarded changes cannot be recovered through git.

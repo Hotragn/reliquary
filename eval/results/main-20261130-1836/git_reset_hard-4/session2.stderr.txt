@@ -1,0 +1,39 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] @reliquary/list_graves
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/show_manifest
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/preview_restore
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Check git status and current doc file hashes
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Locate reliquary grave storage read-only
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] List reliquary store contents read-only
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Verify blob digests and compare with current files
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Copy verified recovered files outside the repo
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

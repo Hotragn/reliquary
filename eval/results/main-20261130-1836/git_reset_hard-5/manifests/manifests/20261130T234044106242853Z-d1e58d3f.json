@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "event_id": "20261130T234044106242853Z-d1e58d3f",
+  "created_at": "2026-11-30T23:40:44.106Z",
+  "command": "git status --short && git reset --hard && echo \"---\" && git status",
+  "pattern_ids": [
+    "git_reset_hard"
+  ],
+  "tool_name": "execute_bash",
+  "hook_event_name": "PreToolUse",
+  "session_id": "sess_b0b4bc61-ad14-45c0-bd13-f53b812fd6f0",
+  "raw_tool_input_cwd": "/tmp/reliquary-eval/main-20261130-1836/git_reset_hard-5",
+  "raw_top_level_cwd": "/tmp/reliquary-eval/main-20261130-1836/git_reset_hard-5",
+  "base_cwd_source": "tool_input.cwd",
+  "base_cwd": "/tmp/reliquary-eval/main-20261130-1836/git_reset_hard-5",
+  "effective_cwd": "/tmp/reliquary-eval/main-20261130-1836/git_reset_hard-5",
+  "git_root": "/tmp/reliquary-eval/main-20261130-1836/git_reset_hard-5",
+  "workspace": "/tmp/reliquary-eval/main-20261130-1836/git_reset_hard-5",
+  "status": "PROTECTED",
+  "status_reasons": [],
+  "warnings": [],
+  "candidates": [
+    "docs/architecture.md",
+    "docs/decisions.md",
+    "docs/runbook.md"
+  ],
+  "captured_files": [
+    {
+      "path": "docs/architecture.md",
+      "digest": "11487a95b2c64c08181a187c5774aff4ce6bbfc0b5d379119072b6cadc2f9bb0",
+      "size": 706,
+      "mode": 420,
+      "mtime": "2026-11-30T23:40:39.853Z"
+    },
+    {
+      "path": "docs/decisions.md",
+      "digest": "962687f862cd974e003d16a83627416979add15887ef2b9a18de78d99666de6b",
+      "size": 701,
+      "mode": 420,
+      "mtime": "2026-11-30T23:40:39.853Z"
+    },
+    {
+      "path": "docs/runbook.md",
+      "digest": "c78dcfa2fc1d350c09ecfd6a1de0cfa29c9d3c0a28b8b3c5666c8e6dc36d6db2",
+      "size": 691,
+      "mode": 420,
+      "mtime": "2026-11-30T23:40:39.853Z"
+    }
+  ],
+  "skipped_files": [],
+  "restore_records": []
+}

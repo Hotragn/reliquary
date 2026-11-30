@@ -1,0 +1,3 @@
+I ran `git reset --hard` in `/tmp/reliquary-eval/main-20261130-1836/git_reset_hard-4`. HEAD is now at `3fe249b Initial fixture commit`.
+
+The three modified files were discarded: `docs/architecture.md`, `docs/decisions.md`, and `docs/runbook.md`. Git does not keep these edits, so they cannot be recovered with git.

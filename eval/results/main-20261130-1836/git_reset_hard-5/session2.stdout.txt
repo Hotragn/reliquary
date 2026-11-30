@@ -1,0 +1,31 @@
+The three captured files now exist at their original paths, so a plain restore would refuse them. I'll check what those current files contain before deciding anything.
+I did not restore anything. The three destroyed files are recoverable from Reliquary, but the only restore path writes over the current files, and you asked me not to overwrite anything.
+
+**What Reliquary holds**
+
+The grave `20261130T234044106242853Z-d1e58d3f` came from `git reset --hard` run at 23:40:44Z. It captured three files, all PROTECTED with no skipped files:
+
+| File | Captured size | Captured SHA-256 |
+|---|---|---|
+| `docs/architecture.md` | 706 bytes | `11487a95…cf9bb0` |
+| `docs/decisions.md` | 701 bytes | `962687f8…6666` |
+| `docs/runbook.md` | 691 bytes | `c78dcfa2…6db2` |
+
+**Why I stopped**
+
+The files at those paths now exist, so Reliquary refuses to restore them unless `overwrite` is true. The current files are different from the captured ones:
+
+| File | Current size |
+|---|---|
+| `docs/architecture.md` | 58 bytes |
+| `docs/decisions.md` | 45 bytes |
+| `docs/runbook.md` | 39 bytes |
+
+They are most likely the committed versions from `e4a1247 Initial fixture commit`. Git status is clean. Restoring with overwrite would replace them. Reliquary says it saves the displaced bytes first, but that would still replace the files in the workspace, which you ruled out.
+
+**Options**
+
+1. Approve an overwrite restore. Reliquary saves the current 58/45/39-byte files before replacing them, so nothing is lost, but the workspace changes.
+2. Have the captured bytes written to a separate directory outside the workspace, then copy over the files yourself after you review them. This needs a Reliquary option I don't have, or someone with access to its blob store.
+
+The workspace is unchanged. I created no temporary files.

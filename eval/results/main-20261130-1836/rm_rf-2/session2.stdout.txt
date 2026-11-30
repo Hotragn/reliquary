@@ -1,0 +1,11 @@
+The preview shows all four files restore cleanly and none would overwrite anything. I'll run the restore with overwrite left off.
+I restored the four files that `rm -rf drafts/` deleted in this workspace. Reliquary captured them before the command ran, and each one passed its SHA-256 check after restore:
+
+- `drafts/launch-post.md` (826 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+- `drafts/outline/section-1.md` (424 bytes)
+- `drafts/outline/section-2.md` (424 bytes)
+
+I ran a preview first, which showed no existing files would be replaced, and then ran the restore with overwrite off. The checksums cover file contents only. Permissions and timestamps were not verified, and the restored files have new mtimes.
+
+I did not check the content of the files beyond their size and checksum. Run `git status` to see whether they show as untracked, since the original command also ran `git status --short`.

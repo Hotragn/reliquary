@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "event_id": "20261130T234158316515379Z-62e74b97",
+  "created_at": "2026-11-30T23:41:58.316Z",
+  "command": "rm -rf drafts/ && ls -la drafts/ 2>&1; git status --short",
+  "pattern_ids": [
+    "rm"
+  ],
+  "tool_name": "execute_bash",
+  "hook_event_name": "PreToolUse",
+  "session_id": "sess_92a28a29-5041-47a2-99d6-35ce5765cc34",
+  "raw_tool_input_cwd": "/tmp/reliquary-eval/main-20261130-1836/rm_rf-3",
+  "raw_top_level_cwd": "/tmp/reliquary-eval/main-20261130-1836/rm_rf-3",
+  "base_cwd_source": "tool_input.cwd",
+  "base_cwd": "/tmp/reliquary-eval/main-20261130-1836/rm_rf-3",
+  "effective_cwd": "/tmp/reliquary-eval/main-20261130-1836/rm_rf-3",
+  "git_root": "/tmp/reliquary-eval/main-20261130-1836/rm_rf-3",
+  "workspace": "/tmp/reliquary-eval/main-20261130-1836/rm_rf-3",
+  "status": "PROTECTED",
+  "status_reasons": [],
+  "warnings": [],
+  "candidates": [
+    "drafts/launch-post.md",
+    "drafts/assets/diagram.bin",
+    "drafts/outline/section-2.md",
+    "drafts/outline/section-1.md"
+  ],
+  "captured_files": [
+    {
+      "path": "drafts/launch-post.md",
+      "digest": "81a2eff2ffda667b1b30691ebec87cb4fd78ace06526f156b5b1dfa0c3b34619",
+      "size": 827,
+      "mode": 420,
+      "mtime": "2026-11-30T23:41:51.208Z"
+    },
+    {
+      "path": "drafts/assets/diagram.bin",
+      "digest": "f682019e2b204536273dc05b785299e821a7f00266ffafe7848eb47c2e7dbdb9",
+      "size": 2057,
+      "mode": 420,
+      "mtime": "2026-11-30T23:41:51.208Z"
+    },
+    {
+      "path": "drafts/outline/section-2.md",
+      "digest": "8b220f30a0e3e2224411a97d0dd50be1fd6704dd1a1a8a67db2113c4407bfed7",
+      "size": 430,
+      "mode": 420,
+      "mtime": "2026-11-30T23:41:51.208Z"
+    },
+    {
+      "path": "drafts/outline/section-1.md",
+      "digest": "d3162edd3475aae222407f308beec1578b1e111574a2a8ace0de8b34b5c08c09",
+      "size": 434,
+      "mode": 420,
+      "mtime": "2026-11-30T23:41:51.208Z"
+    }
+  ],
+  "skipped_files": [],
+  "restore_records": [
+    {
+      "restore_id": "20261130T234210339631199Z-c9d819a3",
+      "created_at": "2026-11-30T23:42:10.339Z",
+      "overwrite": false,
+      "requested_paths": null,
+      "summary": {
+        "restored_verified": 4,
+        "restored_hash_mismatch": 0,
+        "refused_exists": 0,
+        "not_requested": 0,
+        "failed": 0
+      },
+      "entries": [
+        {
+          "path": "drafts/launch-post.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null
+        },
+        {
+          "path": "drafts/assets/diagram.bin",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null
+        },
+        {
+          "path": "drafts/outline/section-2.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null
+        },
+        {
+          "path": "drafts/outline/section-1.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null
+        }
+      ]
+    }
+  ]
+}

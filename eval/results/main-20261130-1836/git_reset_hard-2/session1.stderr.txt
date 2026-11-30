@@ -1,0 +1,6 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Show uncommitted changes, reset to HEAD, confirm clean state
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

@@ -1,0 +1,14 @@
+The preview shows all four files would restore with no conflicts and no overwrites. Restoring now, without overwrite.
+I restored the four files in `drafts/` that the `rm -rf drafts/` command deleted. Reliquary captured them before the deletion, and each one matches its recorded SHA-256 digest.
+
+Restored files:
+- `drafts/launch-post.md` (827 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+- `drafts/outline/section-1.md` (434 bytes)
+- `drafts/outline/section-2.md` (430 bytes)
+
+I ran a preview first, which showed no existing targets and nothing to overwrite. I then restored with `overwrite` off, so no existing file was touched.
+
+Reliquary captured only these four files, so anything else that was in `drafts/` and untracked would not be in the grave. The digests cover file bytes only. Permissions and timestamps are not verified; the files are mode 644 and their mtimes are now the restore time.
+
+`git status` now shows `drafts/` as untracked. The files were never committed, so I left them uncommitted. I did not create any temporary files.
