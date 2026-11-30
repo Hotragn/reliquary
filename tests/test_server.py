@@ -1479,3 +1479,369 @@ class TestRecoverabilityPreviewExamples:
             status, body = get_json(live, f"/api/graves/{event_id}")
         assert status == 200
         assert body["can_be_raised_count"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Shared fixture for Properties 17 and 27: a Store whose graves can be raised
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class RaiseStore:
+    home: Path
+    workspace: Path
+    event_ids: list[str]
+    captured_paths: list[str]
+
+
+@pytest.fixture(scope="module")
+def raise_store(tmp_path_factory: pytest.TempPathFactory) -> RaiseStore:
+    """Graves whose targets are absent from a tmp workspace, so a raise may write there.
+
+    Only this fixture's tmp workspace can ever be written. RELIQUARY_HOME is
+    selected per call with `use_home`.
+    """
+    from crypt_helpers import scratch_store
+
+    with scratch_store(tmp_path_factory.mktemp("raise_store")) as syn:
+        graves = [
+            syn.add_grave({"r/a.txt": b"synthetic raise one"}, command="rm r/a.txt"),
+            syn.add_grave(
+                {"r/b.txt": b"synthetic raise two", "r/c.bin": b"\x00\x01"},
+                command="rm -r r",
+            ),
+            syn.add_grave({"r/gone.txt": b"synthetic three"}, missing_blobs={"r/gone.txt"}),
+        ]
+        return RaiseStore(
+            home=syn.home,
+            workspace=syn.workspace,
+            event_ids=[g.event_id for g in graves],
+            captured_paths=["r/a.txt", "r/b.txt", "r/c.bin", "r/gone.txt"],
+        )
+
+
+def _json_post_headers(live: Live) -> dict[str, str]:
+    from crypt_helpers import valid_headers
+
+    headers = valid_headers(live.port, live.token)
+    headers.pop("Host")  # `request` sets Host itself
+    return headers
+
+
+# ---------------------------------------------------------------------------
+# Task 5.13: Property 17 (Raise always forces Overwrite_Flag false)
+# ---------------------------------------------------------------------------
+
+
+@st.composite
+def _p17_bodies(draw: Any, captured_paths: list[str]) -> dict:
+    from crypt_helpers import OVERWRITE_KEY, PATHS_KEY, overwrite_values, path_lists
+
+    # `paths` is a required body field (null means every captured file), so it
+    # is always present. Only `overwrite` may be absent.
+    body: dict[str, Any] = {PATHS_KEY: None}
+    choice = draw(st.sampled_from(["null", "captured", "mixed"]))
+    if choice == "null":
+        body[PATHS_KEY] = None
+    elif choice == "captured":
+        body[PATHS_KEY] = draw(st.lists(st.sampled_from(captured_paths), max_size=4))
+    elif choice == "mixed":
+        body[PATHS_KEY] = draw(path_lists(allow_non_string=False))
+    if draw(st.booleans()):
+        body[OVERWRITE_KEY] = draw(overwrite_values)
+    return body
+
+
+# Feature: crypt-dashboard, Property 17: Raise always forces Overwrite_Flag false
+@PBT
+@given(data=st.data(), route=st.sampled_from(["preview", "raise"]))
+def test_property_17_raise_always_forces_overwrite_false(
+    live: Live, raise_store: RaiseStore, data: st.DataObject, route: str
+) -> None:
+    """**Validates: Requirements 10.1, 10.2, 10.3**"""
+    from crypt_helpers import OVERWRITE_KEY, PATHS_KEY, encode_body, overwrite_is_false_or_absent
+
+    event_id = data.draw(st.sampled_from(raise_store.event_ids))
+    body = data.draw(_p17_bodies(raise_store.captured_paths))
+    with use_home(raise_store.home), spy_preview_arguments() as calls:
+        status, _headers, raw = request(
+            live,
+            "POST",
+            f"/api/graves/{event_id}/{route}",
+            headers=_json_post_headers(live),
+            body=encode_body(body),
+        )
+    if overwrite_is_false_or_absent(body):
+        assert status == 200
+        # Exactly one engine call, for the requested route, never overwriting.
+        assert len(calls) == 1
+        call = calls[0]
+        assert call["fn"] == ("restore" if route == "raise" else "preview")
+        assert call["event_id"] == event_id
+        assert call["paths"] == body.get(PATHS_KEY)
+        assert call["overwrite"] is False
+    else:
+        assert OVERWRITE_KEY in body and body[OVERWRITE_KEY] is not False
+        assert status == 400
+        assert calls == []
+        assert "error" in json.loads(raw)
+
+
+class TestForcedOverwriteExamples:
+    def test_overwrite_true_is_a_400_with_no_engine_call(
+        self, live: Live, raise_store: RaiseStore
+    ) -> None:
+        for route in ("preview", "raise"):
+            with use_home(raise_store.home), spy_preview_arguments() as calls:
+                status, _h, _raw = request(
+                    live,
+                    "POST",
+                    f"/api/graves/{raise_store.event_ids[0]}/{route}",
+                    headers=_json_post_headers(live),
+                    body=b'{"paths": null, "overwrite": true}',
+                )
+            assert status == 400
+            assert calls == []
+
+    def test_overwrite_false_is_accepted_and_passed_as_false(
+        self, live: Live, raise_store: RaiseStore
+    ) -> None:
+        with use_home(raise_store.home), spy_preview_arguments() as calls:
+            status, _h, _raw = request(
+                live,
+                "POST",
+                f"/api/graves/{raise_store.event_ids[0]}/preview",
+                headers=_json_post_headers(live),
+                body=b'{"paths": null, "overwrite": false}',
+            )
+        assert status == 200
+        assert [(c["fn"], c["overwrite"]) for c in calls] == [("preview", False)]
+
+
+# ---------------------------------------------------------------------------
+# Task 5.14: Property 27 (non-string paths are rejected before any engine call)
+# ---------------------------------------------------------------------------
+
+
+@st.composite
+def _p27_bodies(draw: Any) -> dict:
+    from crypt_helpers import OVERWRITE_KEY, PATHS_KEY, non_string_values, overwrite_values
+    from strategies import relative_paths
+
+    before = draw(st.lists(relative_paths, max_size=2))
+    bad = draw(non_string_values)
+    after = draw(st.lists(st.one_of(relative_paths, non_string_values), max_size=2))
+    body: dict[str, Any] = {PATHS_KEY: before + [bad] + after}
+    if draw(st.booleans()):
+        body[OVERWRITE_KEY] = draw(overwrite_values)
+    return body
+
+
+# Feature: crypt-dashboard, Property 27: Non-string paths are rejected before any engine call
+@PBT
+@given(
+    data=st.data(),
+    route=st.sampled_from(["preview", "raise"]),
+    body=_p27_bodies(),
+)
+def test_property_27_non_string_paths_are_rejected_before_any_engine_call(
+    live: Live, raise_store: RaiseStore, data: st.DataObject, route: str, body: dict
+) -> None:
+    """**Validates: Requirements 13.4**"""
+    from crypt_helpers import encode_body, has_non_string_path
+
+    assert has_non_string_path(body)
+    event_id = data.draw(st.sampled_from(raise_store.event_ids))
+    with use_home(raise_store.home), spy_store_access() as spy:
+        before = _store_bytes(raise_store.home)
+        status, _headers, raw = request(
+            live,
+            "POST",
+            f"/api/graves/{event_id}/{route}",
+            headers=_json_post_headers(live),
+            body=encode_body(body),
+        )
+        after = _store_bytes(raise_store.home)
+    assert status == 400
+    assert "error" in json.loads(raw)
+    assert _engine_calls(spy) == []
+    assert before == after
+
+
+class TestNonStringPathExamples:
+    def test_null_entry_is_a_400(self, live: Live, raise_store: RaiseStore) -> None:
+        with use_home(raise_store.home), spy_store_access() as spy:
+            status, _h, _raw = request(
+                live,
+                "POST",
+                f"/api/graves/{raise_store.event_ids[0]}/raise",
+                headers=_json_post_headers(live),
+                body=b'{"paths": ["r/a.txt", null]}',
+            )
+        assert status == 400
+        assert _engine_calls(spy) == []
+
+
+# ---------------------------------------------------------------------------
+# Task 5.15: Property 19 (no crypt request sequence ever shrinks the Store)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def scratch_base(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("store_never_shrinks")
+
+
+_P19_STATIC_PATHS = [
+    "/static/js/app.js",
+    "/static/css/theme.css",
+    "/static/../index.html",
+    "/static/%2e%2e/%2e%2e/etc/passwd",
+    "/static/nope.js",
+]
+_P19_ROUTE_PATHS = ["/", "/nope", "/api", "/api/graves/", "/api/graves/%2e%2e"]
+_P19_ODD_METHODS = ["PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "PROPFIND"]
+
+
+def _p19_ops(live: Live) -> st.SearchStrategy[tuple]:
+    from crypt_helpers import encode_body, header_cases, raw_post_bodies, request_bodies
+
+    index = st.integers(min_value=0, max_value=3)  # 3 means an unknown Event_Id
+    routes = st.sampled_from(["preview", "raise"])
+    return st.one_of(
+        st.tuples(
+            st.just("list"),
+            st.sampled_from(["", "?limit=1", "?limit=500", "?status=PARTIAL", "?limit=x"]),
+        ),
+        st.tuples(st.just("detail"), index),
+        st.tuples(
+            st.just("post_valid"),
+            routes,
+            index,
+            st.one_of(
+                request_bodies(allow_non_string_paths=False).map(encode_body),
+                raw_post_bodies,
+            ),
+        ),
+        st.tuples(
+            st.just("post_bad_auth"),
+            routes,
+            index,
+            header_cases(live.port, live.token),
+            raw_post_bodies,
+        ),
+        st.tuples(
+            st.just("other"),
+            st.sampled_from(["GET", "POST"] + _P19_ODD_METHODS),
+            st.sampled_from(_P19_STATIC_PATHS + _P19_ROUTE_PATHS),
+        ),
+    )
+
+
+def _p19_run_op(live: Live, ids: list[str], op: tuple) -> None:
+    def event_id(i: int) -> str:
+        return ids[i] if i < len(ids) else manifest_mod.new_event_id()
+
+    kind = op[0]
+    if kind == "list":
+        request(live, "GET", "/api/graves" + op[1])
+    elif kind == "detail":
+        request(live, "GET", f"/api/graves/{event_id(op[1])}")
+    elif kind == "post_valid":
+        _k, route, i, body = op
+        request(
+            live,
+            "POST",
+            f"/api/graves/{event_id(i)}/{route}",
+            headers=_json_post_headers(live),
+            body=body,
+        )
+    elif kind == "post_bad_auth":
+        _k, route, i, case, body = op
+        headers = dict(case.headers)
+        host = headers.pop("Host", None)
+        request(
+            live,
+            "POST",
+            f"/api/graves/{event_id(i)}/{route}",
+            host=host,
+            headers=headers,
+            body=body,
+        )
+    else:
+        _k, method, path = op
+        request(live, method, path, body=b"{}" if method in ("POST", "PUT", "PATCH") else None)
+
+
+def _assert_store_never_shrank(before: dict[str, bytes], after: dict[str, bytes]) -> None:
+    assert set(before) <= set(after), "a Store file was removed"
+    # Nothing but existing Manifests may change, and no new file may appear.
+    assert set(after) == set(before)
+    for rel, old in before.items():
+        new = after[rel]
+        if new == old:
+            continue
+        # Only a Manifest may change, and only by appended restore_records.
+        assert rel.startswith(store_mod.MANIFESTS_DIRNAME + os.sep), "a non-Manifest changed"
+        old_doc, new_doc = json.loads(old), json.loads(new)
+        old_records = old_doc.pop("restore_records")
+        new_records = new_doc.pop("restore_records")
+        assert old_doc == new_doc
+        assert len(new_records) > len(old_records)
+        assert new_records[: len(old_records)] == old_records
+
+
+# Feature: crypt-dashboard, Property 19: No crypt request sequence ever shrinks the Store
+@PBT
+@given(data=st.data())
+def test_property_19_no_request_sequence_shrinks_the_store(
+    live: Live, scratch_base: Path, data: st.DataObject
+) -> None:
+    """**Validates: Requirements 10.6**"""
+    from crypt_helpers import scratch_store, store_snapshot
+    from reliquary.manifest import ReasonCode
+
+    ops = data.draw(st.lists(_p19_ops(live), min_size=1, max_size=8))
+    with scratch_store(scratch_base) as syn:
+        graves = [
+            syn.add_grave({"p/a.txt": b"synthetic a"}, command="rm p/a.txt"),
+            syn.add_grave(
+                {"p/b.txt": b"synthetic b", "p/c.txt": b""},
+                skipped={"big.bin": ReasonCode.TOO_LARGE},
+                command="git clean -fdx",
+            ),
+            syn.add_grave({"p/d.txt": b"synthetic d"}, missing_blobs={"p/d.txt"}),
+        ]
+        syn.write_corrupt_manifest(manifest_mod.new_event_id(), "{not json")
+        ids = [g.event_id for g in graves]
+        before = store_snapshot(syn.home)
+        for op in ops:
+            _p19_run_op(live, ids, op)
+        after = store_snapshot(syn.home)
+        # Any file a raise wrote went into the tmp workspace and nowhere else.
+        for written in syn.workspace.rglob("*"):
+            assert written.resolve().is_relative_to(syn.workspace.resolve())
+    _assert_store_never_shrank(before, after)
+
+
+class TestStoreNeverShrinksExamples:
+    def test_successful_raise_only_appends_a_restore_record(
+        self, live: Live, scratch_base: Path
+    ) -> None:
+        from crypt_helpers import scratch_store, store_snapshot
+
+        with scratch_store(scratch_base) as syn:
+            grave = syn.add_grave({"p/a.txt": b"synthetic a"}, command="rm p/a.txt")
+            before = store_snapshot(syn.home)
+            status, _h, _raw = request(
+                live,
+                "POST",
+                f"/api/graves/{grave.event_id}/raise",
+                headers=_json_post_headers(live),
+                body=b'{"paths": null}',
+            )
+            after = store_snapshot(syn.home)
+            assert status == 200
+            assert (syn.workspace / "p" / "a.txt").read_bytes() == b"synthetic a"
+        assert before != after
+        _assert_store_never_shrank(before, after)

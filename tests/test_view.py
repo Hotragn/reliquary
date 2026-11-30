@@ -1650,3 +1650,395 @@ def test_a_grave_with_zero_captured_files_shows_the_raise_control_disabled(m: Ma
     preview = view.to_raise_preview({"event_id": empty.event_id, "entries": []}, captured_count=0)
     assert preview["raise_disabled"] is True and preview["confirm_enabled"] is False
     assert preview["nothing_text"] == view.NOTHING_WOULD_BE_RESTORED_TEXT
+
+
+# ---------------------------------------------------------------------------
+# 16. Property 18: raise response mirrors the engine result unchanged (task 4.14)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 18: Raise response mirrors the engine result unchanged
+# Validates: Requirements 10.5
+
+
+@st.composite
+def restore_outcomes(draw: Any) -> list[dict]:
+    """Restore-shaped entries: a verified state of true, false or null on every one."""
+    n = draw(st.integers(min_value=0, max_value=10))
+    entries = []
+    for i in range(n):
+        outcome, reason = draw(_outcome_and_reason)
+        entries.append(
+            {
+                "path": f"synthetic/restored_{i}.txt",
+                "outcome": outcome,
+                "outcome_reason": reason,
+                "skip_reason_code": None,
+                "verified": draw(st.sampled_from([True, False, None])),
+                "error_class": draw(st.none() | st.sampled_from(["PermissionError", "OSError"])),
+            }
+        )
+    return entries
+
+
+def _entry_objects_with_verified(entries: list[dict]) -> list[RestoreEntry]:
+    return [
+        RestoreEntry(
+            path=e["path"],
+            outcome=Outcome(e["outcome"]),
+            outcome_reason=OutcomeReason(e["outcome_reason"]) if e["outcome_reason"] else None,
+            verified=e["verified"],
+            error_class=e["error_class"],
+        )
+        for e in entries
+    ]
+
+
+def _summary_of(entries: list[dict]) -> dict[str, int]:
+    summary = {o.value: 0 for o in Outcome}
+    for e in entries:
+        summary[e["outcome"]] += 1
+    return summary
+
+
+@st.composite
+def raise_results(draw: Any, *, entries: Any = None) -> dict:
+    """A spec for a restore result: entries, summary, note and the flags.
+
+    The summary is either the true tally of the entries or arbitrary counts, so
+    the response is checked against whatever the engine says, not a recount.
+    """
+    chosen = draw(restore_outcomes() if entries is None else entries)
+    summary = draw(
+        st.just(_summary_of(chosen))
+        | st.fixed_dictionaries({o.value: st.integers(min_value=0, max_value=50) for o in Outcome})
+    )
+    return {
+        "entries": chosen,
+        "summary": summary,
+        "all_selected_verified": draw(st.booleans()),
+        "recorded": draw(st.booleans()),
+        "note": draw(st.none() | st.just("nothing_to_restore")),
+        "overwrite": draw(st.booleans()),
+    }
+
+
+def _build_raise_result(spec: dict, *, as_dict: bool) -> Any:
+    result = restore.RestoreResult(
+        event_id="synthetic-event",
+        is_preview=False,
+        overwrite=spec["overwrite"],
+        entries=_entry_objects_with_verified(spec["entries"]),
+        summary=dict(spec["summary"]),
+        all_selected_verified=spec["all_selected_verified"],
+        note=spec["note"],
+        recorded=spec["recorded"],
+    )
+    return result.to_dict() if as_dict else result
+
+
+@PBT
+@given(raise_results(), st.booleans())
+def test_raise_response_reproduces_the_engine_result_unchanged(spec: dict, as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 18: Raise response mirrors the engine result unchanged
+    # **Validates: Requirements 10.5**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+
+    assert response["event_id"] == "synthetic-event"
+    assert response["summary"] == spec["summary"]
+    assert response["all_selected_verified"] is spec["all_selected_verified"]
+    assert response["recorded"] is spec["recorded"]
+    assert response["note"] == spec["note"]
+    assert len(response["entries"]) == len(spec["entries"])
+    for got, want in zip(response["entries"], spec["entries"]):
+        assert got["path"] == want["path"]
+        assert got["outcome"] == want["outcome"]
+        assert got["outcome_reason"] == want["outcome_reason"]
+        assert got["verified"] is want["verified"]
+        assert got["error_class"] == want["error_class"]
+
+
+@PBT
+@given(raise_results())
+def test_raise_response_is_the_same_for_an_object_and_its_dict(spec: dict) -> None:
+    # Feature: crypt-dashboard, Property 18: Raise response mirrors the engine result unchanged
+    # **Validates: Requirements 10.5**
+    assert view.to_raise_response(_build_raise_result(spec, as_dict=False)) == view.to_raise_response(
+        _build_raise_result(spec, as_dict=True)
+    )
+
+
+@PBT
+@given(raise_results(), st.booleans())
+def test_each_entry_badge_follows_verified_badge(spec: dict, as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 18: Raise response mirrors the engine result unchanged
+    # **Validates: Requirements 10.5, 11.2, 11.3, 11.4**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+    for got in response["entries"]:
+        assert got["badge"] == view.verified_badge(got["verified"]).to_dict()
+    assert response["verification_scope_note"] == view.VERIFICATION_SCOPE_NOTE
+
+
+@PBT
+@given(raise_results())
+def test_raise_response_has_no_overwrite_key_even_when_the_result_had_one(spec: dict) -> None:
+    # Feature: crypt-dashboard, Property 18: Raise response mirrors the engine result unchanged
+    # **Validates: Requirements 10.5, 9.9**
+    for as_dict in (False, True):
+        response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+        assert not [k for k in _all_keys(response) if "overwrite" in k.lower()]
+
+
+def test_raise_response_has_the_documented_keys() -> None:
+    # Feature: crypt-dashboard, Property 18: Raise response mirrors the engine result unchanged
+    # **Validates: Requirements 10.5**
+    spec = {
+        "entries": [],
+        "summary": _summary_of([]),
+        "all_selected_verified": False,
+        "recorded": True,
+        "note": None,
+        "overwrite": False,
+    }
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=False))
+    assert set(response) == {
+        "event_id", "entries", "summary", "all_selected_verified", "recorded", "note",
+        "warnings", "not_recorded_warning", "hash_mismatch_warning", "nothing_to_restore_text",
+        "announcement", "reload", "verification_scope_note", "honest_statement",
+    }
+
+
+def test_real_engine_restore_is_mirrored_by_the_raise_response(tmp_path: Path) -> None:
+    # Feature: crypt-dashboard, Property 18: Raise response mirrors the engine result unchanged
+    # **Validates: Requirements 10.5**
+    with ch.scratch_store(tmp_path) as store:
+        m = store.add_grave(
+            {"docs/a.txt": b"synthetic alpha", "docs/b.txt": b"synthetic beta"},
+            skipped={"build/out.bin": ReasonCode.IGNORED},
+        )
+        # One target already exists, so the engine refuses it.
+        (store.workspace / "docs").mkdir(parents=True)
+        (store.workspace / "docs" / "b.txt").write_bytes(b"synthetic existing")
+
+        result = restore.restore(m.event_id, None, overwrite=False)
+        response = view.to_raise_response(result)
+
+        assert [e["path"] for e in response["entries"]] == [e.path for e in result.entries]
+        for got, want in zip(response["entries"], result.entries):
+            assert got["outcome"] == want.outcome.value
+            assert got["outcome_reason"] == (want.outcome_reason.value if want.outcome_reason else None)
+            assert got["verified"] is want.verified
+            assert got["badge"] == view.verified_badge(want.verified).to_dict()
+        assert response["summary"] == result.summary
+        assert response["all_selected_verified"] is result.all_selected_verified
+        assert response["recorded"] is result.recorded is True
+        assert response["reload"] is True and response["announcement"]
+        assert not [k for k in _all_keys(response) if "overwrite" in k.lower()]
+
+        by_path = {e["path"]: e for e in response["entries"]}
+        assert by_path["docs/a.txt"]["outcome"] == Outcome.RESTORED_VERIFIED.value
+        assert by_path["docs/a.txt"]["verified"] is True
+        assert by_path["docs/a.txt"]["badge"]["text"] == "SHA-256 verified"
+        assert by_path["docs/b.txt"]["outcome"] == Outcome.REFUSED_EXISTS.value
+        # The engine records verified false for a refused file. The view shows it as given.
+        assert by_path["docs/b.txt"]["verified"] is False
+        assert by_path["docs/b.txt"]["badge"]["text"] == "NOT verified"
+        assert (store.workspace / "docs" / "a.txt").read_bytes() == b"synthetic alpha"
+        assert (store.workspace / "docs" / "b.txt").read_bytes() == b"synthetic existing"
+        assert response["not_recorded_warning"] is None
+        assert response["hash_mismatch_warning"] is None
+
+
+# ---------------------------------------------------------------------------
+# 17. Property 21: warnings appear exactly when triggered (task 4.15)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 21: Warnings appear exactly when triggered
+# Validates: Requirements 11.7, 11.8
+
+
+@PBT
+@given(raise_results(), st.booleans())
+def test_not_recorded_warning_appears_iff_recorded_is_false(spec: dict, as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 21: Warnings appear exactly when triggered
+    # **Validates: Requirements 11.7**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+    codes = [w["code"] for w in response["warnings"]]
+    if spec["recorded"]:
+        assert response["not_recorded_warning"] is None
+        assert "not_recorded" not in codes
+    else:
+        assert response["not_recorded_warning"] == view.NOT_RECORDED_WARNING
+        assert "may not be recorded" in response["not_recorded_warning"]
+        assert codes.count("not_recorded") == 1
+        assert {"code": "not_recorded", "text": view.NOT_RECORDED_WARNING} in response["warnings"]
+
+
+@PBT
+@given(raise_results(), st.booleans())
+def test_hash_mismatch_warning_appears_iff_an_entry_is_restored_hash_mismatch(
+    spec: dict, as_dict: bool
+) -> None:
+    # Feature: crypt-dashboard, Property 21: Warnings appear exactly when triggered
+    # **Validates: Requirements 11.8**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+    codes = [w["code"] for w in response["warnings"]]
+    triggered = any(e["outcome"] == Outcome.RESTORED_HASH_MISMATCH.value for e in spec["entries"])
+    if triggered:
+        assert response["hash_mismatch_warning"] == view.HASH_MISMATCH_WARNING
+        assert "did not match the captured digest" in response["hash_mismatch_warning"]
+        assert codes.count("hash_mismatch") == 1
+        assert {"code": "hash_mismatch", "text": view.HASH_MISMATCH_WARNING} in response["warnings"]
+    else:
+        assert response["hash_mismatch_warning"] is None
+        assert "hash_mismatch" not in codes
+
+
+@PBT
+@given(raise_results(), st.booleans())
+def test_the_warning_list_holds_exactly_the_triggered_warnings(spec: dict, as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 21: Warnings appear exactly when triggered
+    # **Validates: Requirements 11.7, 11.8**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+    expected = []
+    if not spec["recorded"]:
+        expected.append("not_recorded")
+    if any(e["outcome"] == Outcome.RESTORED_HASH_MISMATCH.value for e in spec["entries"]):
+        expected.append("hash_mismatch")
+    assert sorted(w["code"] for w in response["warnings"]) == sorted(expected)
+    # A clean result carries no warning text anywhere.
+    if not expected:
+        assert response["warnings"] == []
+
+
+@PBT
+@given(
+    raise_results(
+        entries=restore_outcomes().filter(
+            lambda es: not any(e["outcome"] == Outcome.RESTORED_HASH_MISMATCH.value for e in es)
+        )
+    ),
+    st.sampled_from(sorted(o.value for o in Outcome if o is not Outcome.RESTORED_HASH_MISMATCH)),
+)
+def test_a_single_hash_mismatch_entry_triggers_only_the_mismatch_warning(
+    spec: dict, replaced: str
+) -> None:
+    # Feature: crypt-dashboard, Property 21: Warnings appear exactly when triggered
+    # **Validates: Requirements 11.8**
+    # Adding one mismatch entry to a result that had none flips exactly that warning.
+    spec = dict(spec, recorded=True)
+    before = view.to_raise_response(_build_raise_result(spec, as_dict=True))
+    assert before["hash_mismatch_warning"] is None
+    extra = {
+        "path": "synthetic/mismatch.txt",
+        "outcome": Outcome.RESTORED_HASH_MISMATCH.value,
+        "outcome_reason": None,
+        "skip_reason_code": None,
+        "verified": False,
+        "error_class": None,
+    }
+    after = view.to_raise_response(
+        _build_raise_result(dict(spec, entries=[*spec["entries"], extra]), as_dict=True)
+    )
+    assert after["hash_mismatch_warning"] == view.HASH_MISMATCH_WARNING
+    assert after["not_recorded_warning"] is None
+    assert [w["code"] for w in after["warnings"]] == ["hash_mismatch"]
+
+
+def test_real_engine_clean_restore_has_no_warnings(tmp_path: Path) -> None:
+    # Feature: crypt-dashboard, Property 21: Warnings appear exactly when triggered
+    # **Validates: Requirements 11.7, 11.8**
+    with ch.scratch_store(tmp_path) as store:
+        m = store.add_grave({"docs/a.txt": b"synthetic alpha"})
+        result = restore.restore(m.event_id, None, overwrite=False)
+        response = view.to_raise_response(result)
+        assert result.recorded is True
+        assert response["warnings"] == []
+        assert response["not_recorded_warning"] is None
+        assert response["hash_mismatch_warning"] is None
+
+
+# ---------------------------------------------------------------------------
+# 18. Property 22: a completed raise always announces and reloads (task 4.16)
+# ---------------------------------------------------------------------------
+
+# Feature: crypt-dashboard, Property 22: A completed raise always announces and reloads
+# Validates: Requirements 11.9
+# Python side only. The JavaScript consumer is covered by the manual review items.
+
+
+@PBT
+@given(raise_results(), st.booleans())
+def test_every_raise_response_has_a_non_empty_announcement_and_reload_true(
+    spec: dict, as_dict: bool
+) -> None:
+    # Feature: crypt-dashboard, Property 22: A completed raise always announces and reloads
+    # **Validates: Requirements 11.9**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+    assert isinstance(response["announcement"], str)
+    assert response["announcement"].strip() != ""
+    assert response["reload"] is True
+
+
+@PBT
+@given(raise_results(), st.booleans())
+def test_the_announcement_is_derived_from_the_summary(spec: dict, as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 22: A completed raise always announces and reloads
+    # **Validates: Requirements 11.9**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+    announcement = response["announcement"]
+    # The announcement starts with the text built from the summary alone.
+    base = view.announcement_text(spec["summary"], spec["note"])
+    assert announcement.startswith(base)
+    # Every non-zero count of the summary is named in it.
+    for key, count in spec["summary"].items():
+        if count > 0:
+            assert str(count) in base
+    # With no counts at all it still says something about the result.
+    if not any(spec["summary"].values()):
+        if spec["note"] == "nothing_to_restore":
+            assert view.NOTHING_TO_RESTORE_TEXT in announcement
+        else:
+            assert "no files were restored" in announcement
+
+
+@PBT
+@given(
+    st.one_of(
+        st.none(),
+        st.dictionaries(st.text(max_size=8), st.integers(min_value=-5, max_value=5), max_size=4),
+        st.dictionaries(st.sampled_from([o.value for o in Outcome]), st.integers() | st.none() | st.text(max_size=3)),
+        st.text(max_size=5),
+        st.integers(),
+    ),
+    st.none() | st.just("nothing_to_restore") | st.text(max_size=8),
+)
+def test_a_malformed_summary_still_gives_a_non_empty_announcement(summary: Any, note: Any) -> None:
+    # Feature: crypt-dashboard, Property 22: A completed raise always announces and reloads
+    # **Validates: Requirements 11.9**
+    response = view.to_raise_response(
+        {"event_id": "synthetic-event", "entries": [], "summary": summary, "note": note, "recorded": True}
+    )
+    assert response["announcement"].strip() != ""
+    assert response["reload"] is True
+
+
+@PBT
+@given(raise_results())
+def test_the_announcement_mentions_each_triggered_warning(spec: dict) -> None:
+    # Feature: crypt-dashboard, Property 22: A completed raise always announces and reloads
+    # **Validates: Requirements 11.9, 11.7, 11.8**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=True))
+    text = response["announcement"].lower()
+    assert ("may not be recorded" in text) is (response["not_recorded_warning"] is not None)
+    assert ("did not match the captured digest" in text) is (response["hash_mismatch_warning"] is not None)
+
+
+def test_real_engine_restore_announces_and_reloads(tmp_path: Path) -> None:
+    # Feature: crypt-dashboard, Property 22: A completed raise always announces and reloads
+    # **Validates: Requirements 11.9**
+    with ch.scratch_store(tmp_path) as store:
+        m = store.add_grave({"docs/a.txt": b"synthetic alpha", "docs/b.txt": b"synthetic beta"})
+        result = restore.restore(m.event_id, None, overwrite=False)
+        response = view.to_raise_response(result)
+        assert response["reload"] is True
+        assert "2 restored and SHA-256 verified" in response["announcement"]

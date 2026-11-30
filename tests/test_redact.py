@@ -5,7 +5,7 @@ Sections:
 2. Property 48: redaction substitutes every occurrence in scope, and nowhere
    else, at a boundary (task 3.2).
 3. Property 49: the `command` field is left as recorded (task 3.3, at the end).
-4. Property 52: per-manifest prefix isolation (task 3.4, to add).
+4. Property 52: per-manifest prefix isolation (task 3.4, at the end).
 
 All data is synthetic. Nothing here touches the Store or the file system.
 """
@@ -447,3 +447,190 @@ def test_command_with_prefix_is_kept_while_other_fields_are_redacted():
     assert result["command"] == command
     assert result["warnings"] == [f"see {PLACEHOLDER}a"]
     assert redact.apply({"command": "", "workspace": "/w"}, "/w")["command"] == ""
+
+
+# ---------------------------------------------------------------------------
+# 4. Property 52: per-manifest prefix isolation
+# ---------------------------------------------------------------------------
+
+# Distinct first components, so no extra prefix is nested in another and none
+# can sit inside a sibling-pair prefix (which is lowercase).
+_EXTRA_ROOTS = ["/Srv", "/Opt", "/Data"]
+
+
+@st.composite
+def _prefix_sets(draw):
+    """Distinct, non-nested Workspace_Prefix values, always with a sibling-prefix pair."""
+    pair = draw(ch.prefix_pairs())
+    roots = draw(st.lists(st.sampled_from(_EXTRA_ROOTS), unique=True, max_size=2))
+    extras = [root + "/" + draw(upper_rel) for root in roots]
+    return [pair.prefix, pair.sibling] + extras
+
+
+def _mixed_texts(prefixes: list[str]):
+    """Strings that mention every prefix, as a path, bare, or next to plain text."""
+    token = st.one_of(
+        st.sampled_from(prefixes).flatmap(lambda p: upper_rel.map(lambda r: p + "/" + r)),
+        st.sampled_from(prefixes),
+        upper_rel,
+        st.sampled_from(["", "note", "error:"]),
+    )
+    return st.lists(
+        st.tuples(token, st.sampled_from(_SAFE_SEPARATORS)), max_size=4
+    ).map(lambda parts: "".join(t + s for t, s in parts))
+
+
+@st.composite
+def _mixed_specs(draw, prefixes: list[str]) -> dict:
+    """Like `grave_specs`, but every string may mention any of the prefixes."""
+    text = _mixed_texts(prefixes)
+    opt = st.one_of(st.none(), text)
+    return {
+        "command": draw(text),
+        "paths": [draw(text) for _ in range(4)],
+        "raw": [draw(_json_like(text)) for _ in range(2)],
+        "reasons": draw(st.lists(st.tuples(text, opt), max_size=3)),
+        "warnings": draw(st.lists(text, max_size=3)),
+        "candidates": draw(st.lists(text, max_size=3)),
+        "captured": draw(st.lists(text, max_size=3)),
+        "skipped": draw(st.lists(text, max_size=3)),
+        "recoverability": draw(st.lists(text, max_size=3)),
+        "records": draw(
+            st.lists(
+                st.tuples(
+                    st.one_of(st.none(), st.lists(text, max_size=3)),
+                    st.lists(st.tuples(text, opt), max_size=3),
+                ),
+                max_size=2,
+            )
+        ),
+    }
+
+
+@st.composite
+def _export_runs(draw):
+    """Several graves, one per prefix, each mentioning all the prefixes, and an order to process them in."""
+    prefixes = draw(_prefix_sets())
+    specs = [draw(_mixed_specs(prefixes)) for _ in prefixes]
+    order = draw(st.permutations(range(len(prefixes))))
+    return prefixes, specs, list(order)
+
+
+# Feature: crypt-dashboard, Property 52: Distinct manifests' prefixes never cross-contaminate
+# **Validates: Requirements 19.8**
+@PBT
+@given(_export_runs())
+def test_each_grave_is_redacted_only_with_its_own_prefix(run):
+    """Grave i is redacted by its own prefix alone, in any processing order."""
+    prefixes, specs, order = run
+    graves = [build_grave(s) for s in specs]
+    before = copy.deepcopy(graves)
+
+    # Process in a drawn order, as an export loop over many Manifests would.
+    results: dict[int, dict] = {}
+    for i in order:
+        results[i] = redact.apply(graves[i], prefixes[i])
+
+    assert graves == before
+    for i, spec in enumerate(specs):
+        own = prefixes[i]
+        # Equal to redacting with the own prefix only, by the independent oracle.
+        assert results[i] == build_grave(spec, lambda s: oracle(s, own))
+        assert results[i]["command"] == spec["command"]
+        assert not any(boundary_occurrences(t, own) for t in strings_outside_command(results[i]))
+        # Every other grave's prefix text is exactly as it was.
+        for j, other in enumerate(prefixes):
+            if j == i:
+                continue
+            old = [boundary_occurrences(t, other) for t in strings_outside_command(graves[i])]
+            new = [boundary_occurrences(t, other) for t in strings_outside_command(results[i])]
+            assert new == old
+
+
+# Feature: crypt-dashboard, Property 52: Distinct manifests' prefixes never cross-contaminate
+# **Validates: Requirements 19.8**
+@PBT
+@given(_export_runs())
+def test_redaction_of_one_grave_does_not_depend_on_the_others(run):
+    """The result for grave i is the same alone, in a batch, reversed, or with another grave removed."""
+    prefixes, specs, order = run
+    graves = [build_grave(s) for s in specs]
+    n = len(graves)
+
+    alone = [redact.apply(graves[i], prefixes[i]) for i in range(n)]
+    reversed_run = {i: redact.apply(graves[i], prefixes[i]) for i in reversed(range(n))}
+    shuffled = {i: redact.apply(graves[i], prefixes[i]) for i in order}
+
+    for i in range(n):
+        assert reversed_run[i] == alone[i]
+        assert shuffled[i] == alone[i]
+
+    # Dropping any one other grave from the run changes nothing for the rest.
+    for dropped in range(n):
+        for i in range(n):
+            if i == dropped:
+                continue
+            assert redact.apply(graves[i], prefixes[i]) == alone[i]
+
+
+# Feature: crypt-dashboard, Property 52: Distinct manifests' prefixes never cross-contaminate
+# **Validates: Requirements 19.8**
+@PBT
+@given(_export_runs())
+def test_another_graves_prefix_substitutes_only_its_own_text(run):
+    """Using prefix j on grave i substitutes j's text only, never grave i's own prefix."""
+    prefixes, specs, _order = run
+    graves = [build_grave(s) for s in specs]
+
+    for i, spec in enumerate(specs):
+        for j, other in enumerate(prefixes):
+            if j == i:
+                continue
+            crossed = redact.apply(graves[i], other)
+            assert crossed == build_grave(spec, lambda s: oracle(s, other))
+            old = [boundary_occurrences(t, prefixes[i]) for t in strings_outside_command(graves[i])]
+            new = [boundary_occurrences(t, prefixes[i]) for t in strings_outside_command(crossed)]
+            assert new == old
+
+
+def test_sibling_prefixes_and_cross_mentions_in_three_graves():
+    """/home/user, /home/username and a grave that names another grave's workspace."""
+    a = {
+        "command": "rm -rf /home/user/x",
+        "workspace": "/home/user",
+        "git_root": "/home/user",
+        "warnings": ["see /home/user/a and /home/username/b and /srv/app/c"],
+        "captured_files": [{"path": "/home/user/f"}, {"path": "/home/username/f"}],
+    }
+    b = {
+        "command": "ls /home/username",
+        "workspace": "/home/username",
+        "git_root": "/home/username",
+        "warnings": ["see /home/username/b and /home/user/a"],
+        "captured_files": [{"path": "/home/username/f"}, {"path": "/home/user/f"}],
+    }
+    c = {
+        "command": "mv /home/user/a /srv/app/a",
+        "workspace": "/srv/app",
+        "git_root": "/srv/app",
+        "warnings": ["copied from /home/user/a and /home/username/b to /srv/app/a"],
+        "captured_files": [{"path": "/srv/app/a"}, {"path": "/home/user/a"}],
+    }
+    graves = {"/home/user": a, "/home/username": b, "/srv/app": c}
+
+    forward = {p: redact.apply(g, p) for p, g in graves.items()}
+    backward = {p: redact.apply(g, p) for p, g in reversed(list(graves.items()))}
+    assert forward == backward
+
+    ra, rb, rc = forward["/home/user"], forward["/home/username"], forward["/srv/app"]
+    assert ra["workspace"] == PLACEHOLDER
+    assert ra["warnings"] == [f"see {PLACEHOLDER}a and /home/username/b and /srv/app/c"]
+    assert ra["captured_files"] == [{"path": PLACEHOLDER + "f"}, {"path": "/home/username/f"}]
+    assert rb["workspace"] == PLACEHOLDER
+    assert rb["warnings"] == [f"see {PLACEHOLDER}b and /home/user/a"]
+    assert rb["captured_files"] == [{"path": PLACEHOLDER + "f"}, {"path": "/home/user/f"}]
+    assert rc["workspace"] == PLACEHOLDER
+    assert rc["warnings"] == [f"copied from /home/user/a and /home/username/b to {PLACEHOLDER}a"]
+    assert rc["captured_files"] == [{"path": PLACEHOLDER + "a"}, {"path": "/home/user/a"}]
+    for g, r in ((a, ra), (b, rb), (c, rc)):
+        assert r["command"] == g["command"]

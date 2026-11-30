@@ -1565,3 +1565,1025 @@ def test_pattern_rm_outside_a_git_repo_skips_unsafe_targets(
     assert [s.reason_code for s in m.skipped_files] == [manifest.ReasonCode.UNRESOLVABLE_TARGET]
     assert m.status == manifest.Status.PARTIAL
     assert_status_honest(m)
+
+
+# ---------------------------------------------------------------------------
+# test_pattern_mv_overwrite
+# ---------------------------------------------------------------------------
+
+# Synthetic work tree for the mv cases.
+_MV_TRACKED = {
+    ".gitignore": b"*.log\n",
+    "src/app.py": b"print('mv tracked original')\n",
+}
+_MV_EDIT = {"src/app.py": b"print('uncommitted edit made before mv')\n"}
+_MV_FILES = {
+    "new.txt": b"mv source new\n",
+    "old.txt": "mv old destination \u00e9\u00e8\n".encode("utf-8"),
+    "a.txt": b"mv source a\n",
+    "b.txt": b"mv source b\n",
+    "c.txt": b"mv source c\n",
+    "empty_src.dat": b"",
+    "bin_src.dat": bytes(range(256)),
+    "dest/a.txt": b"mv dest a, about to be replaced\n",
+    "dest/b.txt": b"\x00\x01 mv dest b binary \xff",
+    "dest/new.txt": b"mv dest new, about to be replaced\n",
+    "dest/keep.txt": b"mv dest keep, never replaced\n",
+}
+
+
+def _build_mv_repo(repo) -> dict[str, bytes]:
+    """Commit the tracked files, then add an edit and untracked files."""
+    repo.commit_files(dict(_MV_TRACKED))
+    repo.write({**_MV_EDIT, **_MV_FILES})
+    originals = dict(_MV_TRACKED)
+    originals.update(_MV_EDIT)
+    originals.update(_MV_FILES)
+    return originals
+
+
+def _run_mv_tolerant(root: Path, tmp_path: Path, env: dict, command: str) -> None:
+    """Run `command` for real inside a temp dir, ignoring its exit code.
+
+    `mv -n` exits non-zero on some coreutils versions when it skips a file, so
+    the exit code is not part of what these cases check.
+    """
+    work = root.resolve()
+    assert work.is_relative_to(tmp_path.resolve()), "refusing to run outside tmp_path"
+    assert not work.is_relative_to(Path(__file__).resolve().parents[1])
+    subprocess.run(
+        ["bash", "-c", command],
+        cwd=str(root),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def _check_mv_grave(
+    run_hook,
+    repo,
+    tmp_path: Path,
+    command: str,
+    originals: dict[str, bytes],
+    expected: dict[str, str],
+    *,
+    git: bool,
+    other_sources: frozenset[str] = frozenset(),
+) -> None:
+    """Capture, run mv for real, then check refusal and overwrite restore.
+
+    `expected` maps each replaced destination path to the source path whose
+    bytes the mv moves in. `other_sources` names sources that the mv moves
+    without replacing anything, so they are gone afterward too.
+    """
+    root = Path(repo.path)
+    m = capture_only(run_hook, repo, command)
+
+    # Manifest header.
+    assert m.pattern_ids == ["mv_overwrite"]
+    assert m.command == command
+    assert m.tool_name == "execute_bash"
+    assert os.path.realpath(m.workspace) == os.path.realpath(root)
+    assert (m.git_root is not None) is git
+
+    # Capture: exactly the existing destination files the mv would replace,
+    # with their current bytes. The sources are not at risk and are not taken.
+    captured = {c.path for c in m.captured_files}
+    assert captured == set(expected)
+    assert captured.isdisjoint(expected.values())
+    assert_captured_bytes(m, originals)
+    assert m.skipped_files == []
+    assert m.status == manifest.Status.PROTECTED
+    assert_status_honest(m)
+
+    # Run the real command, inside the temp dir only.
+    _run_mv_tolerant(root, tmp_path, repo.env, command)
+
+    # Each destination now holds the moved-in bytes, and the sources are gone.
+    moved_in = {dest: originals[src] for dest, src in expected.items()}
+    for dest, data in moved_in.items():
+        assert (root / dest).read_bytes() == data, dest
+    all_sources = set(expected.values()) | set(other_sources)
+    for src in all_sources:
+        assert not (root / src).exists(), src
+    untouched = set(originals) - set(expected) - all_sources
+    for rel in untouched:
+        assert (root / rel).read_bytes() == originals[rel], rel
+
+    # A preview with overwrite predicts the replacement and changes nothing.
+    preview = restore.preview(m.event_id, overwrite=True)
+    assert preview.is_preview is True
+    assert {e.path for e in preview.entries} == captured
+    for entry in preview.entries:
+        assert entry.outcome == manifest.Outcome.RESTORED_VERIFIED, entry.path
+        assert entry.verified is None, entry.path
+    for dest, data in moved_in.items():
+        assert (root / dest).read_bytes() == data, dest
+    assert manifest.read(m.event_id).restore_records == []
+
+    # Case 1, default restore: every destination exists, so all are refused and
+    # keep the moved-in bytes.
+    result = restore.restore(m.event_id)
+    by_path = {e.path: e for e in result.entries}
+    assert set(by_path) == captured
+    for dest in captured:
+        entry = by_path[dest]
+        assert entry.outcome == manifest.Outcome.REFUSED_EXISTS, dest
+        assert entry.outcome_reason == manifest.OutcomeReason.TARGET_EXISTS, dest
+        assert entry.verified is not True, dest
+        assert entry.displaced_blob is None, dest
+        assert (root / dest).read_bytes() == moved_in[dest], dest
+    assert result.recorded is True
+    assert result.all_selected_verified is False
+    assert "bytes only" in result.verification_scope_note
+
+    # Case 2, explicit overwrite: the original destination bytes come back
+    # verified, and the moved-in bytes are kept in the Store as Displaced_Blobs.
+    overwrite = restore.restore(m.event_id, overwrite=True)
+    over_by_path = {e.path: e for e in overwrite.entries}
+    assert set(over_by_path) == captured
+    for dest in captured:
+        entry = over_by_path[dest]
+        assert entry.outcome == manifest.Outcome.RESTORED_VERIFIED, dest
+        assert entry.verified is True, dest
+        assert entry.outcome_reason is None, dest
+        assert (root / dest).read_bytes() == originals[dest], dest
+        assert entry.displaced_blob == sha256(moved_in[dest]), dest
+        assert store.read_blob(entry.displaced_blob) == moved_in[dest], dest
+    assert overwrite.recorded is True
+    assert overwrite.all_selected_verified is True
+    assert "bytes only" in overwrite.verification_scope_note
+
+    # The Manifest keeps both restore records and the original capture data.
+    recorded = manifest.read(m.event_id)
+    assert len(recorded.restore_records) == 2
+    assert recorded.captured_files == m.captured_files
+    assert recorded.skipped_files == m.skipped_files
+    assert recorded.status == manifest.Status.PROTECTED
+
+
+@pytest.mark.parametrize(
+    "command, expected, other_sources",
+    [
+        # File onto an existing file.
+        ("mv new.txt old.txt", {"old.txt": "new.txt"}, set()),
+        ("mv -f a.txt old.txt", {"old.txt": "a.txt"}, set()),
+        # Onto a tracked file that holds an uncommitted edit: the edit is at risk.
+        ("mv -f new.txt src/app.py", {"src/app.py": "new.txt"}, set()),
+        # An empty source and a binary source, so the Displaced_Blob edge
+        # cases are covered.
+        ("mv empty_src.dat old.txt", {"old.txt": "empty_src.dat"}, set()),
+        ("mv bin_src.dat old.txt", {"old.txt": "bin_src.dat"}, set()),
+        # Into an existing directory: dest/<source basename> is what is replaced.
+        ("mv new.txt dest", {"dest/new.txt": "new.txt"}, set()),
+        ("mv a.txt b.txt dest/", {"dest/a.txt": "a.txt", "dest/b.txt": "b.txt"}, set()),
+        # Only the names that already exist in the directory are at risk.
+        ("mv a.txt c.txt dest", {"dest/a.txt": "a.txt"}, {"c.txt"}),
+        # -t and --target-directory name the destination directory first.
+        ("mv -t dest a.txt b.txt", {"dest/a.txt": "a.txt", "dest/b.txt": "b.txt"}, set()),
+        ("mv -t dest a.txt c.txt", {"dest/a.txt": "a.txt"}, {"c.txt"}),
+        (
+            "mv --target-directory=dest a.txt b.txt",
+            {"dest/a.txt": "a.txt", "dest/b.txt": "b.txt"},
+            set(),
+        ),
+    ],
+)
+def test_pattern_mv_overwrite(
+    git_repo, tmp_path, reliquary_home, run_hook, command, expected, other_sources
+):
+    """mv onto an existing file captures the destination, then restores it.
+
+    mv replaces the destination instead of deleting it, so the destination
+    still exists afterward and holds the source's bytes. Two restore cases are
+    asserted separately:
+    - A default restore refuses every captured file (refused_exists with
+      target_exists) and leaves the moved-in bytes alone.
+    - An explicit overwrite restore brings the original destination bytes back,
+      verified, and first keeps the moved-in bytes in the Store as a
+      Displaced_Blob.
+    """
+    # Feature: reliquary-core, requirements 4.8, 7.6, 28.3
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_mv_repo(git_repo)
+
+    _check_mv_grave(
+        run_hook,
+        git_repo,
+        tmp_path,
+        command,
+        originals,
+        expected,
+        git=True,
+        other_sources=frozenset(other_sources),
+    )
+
+
+@pytest.mark.parametrize(
+    "command, runs_noop",
+    [
+        # The destination does not exist, so nothing is replaced.
+        ("mv new.txt renamed.txt", False),
+        ("mv a.txt b.txt fresh_name.txt", False),  # mv fails: not a directory
+        # Into a directory that has no file with the source's name.
+        ("mv old.txt dest", False),
+        ("mv -t dest old.txt c.txt", False),
+        # -n never replaces an existing file, so nothing is at risk.
+        ("mv -n new.txt old.txt", True),
+        ("mv --no-clobber new.txt old.txt", True),
+        ("mv -n a.txt b.txt dest", True),
+        ("mv -n -t dest a.txt", True),
+    ],
+)
+def test_pattern_mv_overwrite_replacing_nothing_creates_no_manifest(
+    git_repo, tmp_path, reliquary_home, run_hook, command, runs_noop
+):
+    """An mv that replaces nothing matches nothing: no Manifest, nothing stored."""
+    # Feature: reliquary-core, requirements 4.8, 7.6
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_mv_repo(git_repo)
+    root = Path(git_repo.path)
+
+    run = run_hook(hook_payload(git_repo.path, command))
+
+    assert run.exit_code == 0
+    assert run.stdout == ""
+    assert run.stderr == ""
+    assert load_manifests() == []
+    assert store_is_empty(reliquary_home)
+
+    # With -n the real command leaves every file as it was.
+    if runs_noop:
+        _run_mv_tolerant(root, tmp_path, git_repo.env, command)
+        for rel, data in originals.items():
+            assert (root / rel).read_bytes() == data, rel
+
+
+def test_pattern_mv_overwrite_outside_a_git_repo(plain_dir, tmp_path, reliquary_home, run_hook):
+    """Outside a work tree, an mv destination inside the Workspace is captured."""
+    # Feature: reliquary-core, requirements 4.8, 6.4, 7.6
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    root = plain_dir.path
+    originals = {rel: (root / rel).read_bytes() for rel in (*_RM_TOP, *_RM_TREE)}
+
+    # No destination to replace: no Manifest.
+    run = run_hook(hook_payload(root, "mv scratch.txt moved_elsewhere.txt"))
+    assert run.exit_code == 0
+    assert load_manifests() == []
+    assert store_is_empty(reliquary_home)
+
+    command = "mv scratch.txt unicode.txt"
+    expected = {"unicode.txt": "scratch.txt"}
+    _check_mv_grave(run_hook, plain_dir, tmp_path, command, originals, expected, git=False)
+
+
+# ---------------------------------------------------------------------------
+# test_pattern_truncate_redirect
+# ---------------------------------------------------------------------------
+
+# Synthetic work tree for the redirection cases.
+_TR_TRACKED = {
+    ".gitignore": b"*.log\n",
+    "src/app.py": b"print('redirect tracked original')\n",
+}
+_TR_EDIT = {"src/app.py": b"print('uncommitted edit made before redirect')\n"}
+_TR_FILES = {
+    "a.txt": b"redirect target a\n",
+    "b.txt": "redirect target b \u00e9\u00e8\n".encode("utf-8"),
+    "c.txt": b"redirect target c, never named\n",
+    "empty.dat": b"",
+    "bin.dat": bytes(range(256)),
+    "notes/draft.md": b"redirect nested draft\n",
+    "debug.log": b"redirect ignored log\n",
+}
+
+
+def _build_redirect_repo(repo) -> dict[str, bytes]:
+    """Commit the tracked files, then add an edit and untracked files."""
+    repo.commit_files(dict(_TR_TRACKED))
+    repo.write({**_TR_EDIT, **_TR_FILES})
+    originals = dict(_TR_TRACKED)
+    originals.update(_TR_EDIT)
+    originals.update(_TR_FILES)
+    return originals
+
+
+def _check_redirect_grave(
+    run_hook,
+    repo,
+    command: str,
+    originals: dict[str, bytes],
+    expected: set[str],
+    *,
+    git: bool,
+    run_real,
+) -> None:
+    """Capture, run the redirect for real, then check refusal and overwrite restore.
+
+    A redirection truncates the target in place, so the target still exists
+    afterward and holds the new bytes. `run_real(command)` runs the command for
+    real inside a temp directory.
+    """
+    root = Path(repo.path)
+    m = capture_only(run_hook, repo, command)
+
+    # Manifest header.
+    assert m.pattern_ids == ["truncate_redirect"]
+    assert m.command == command
+    assert m.tool_name == "execute_bash"
+    assert os.path.realpath(m.workspace) == os.path.realpath(root)
+    assert (m.git_root is not None) is git
+
+    # Capture: exactly the existing files the redirect would truncate, with
+    # their bytes from before the command.
+    assert {c.path for c in m.captured_files} == expected
+    assert_captured_bytes(m, originals)
+    assert m.skipped_files == []
+    assert m.status == manifest.Status.PROTECTED
+    assert_status_honest(m)
+
+    # Run the real command, inside the temp dir only.
+    run_real(command)
+
+    # Each target still exists and now holds whatever the redirect left in it.
+    after = {rel: (root / rel).read_bytes() for rel in expected}
+    for rel in expected:
+        assert after[rel] != originals[rel] or originals[rel] == b"", rel
+    for rel in set(originals) - expected:
+        # A file that is not truncated is unchanged, or only appended to.
+        assert (root / rel).read_bytes().startswith(originals[rel]), rel
+
+    # A preview with overwrite predicts the replacement and changes nothing.
+    preview = restore.preview(m.event_id, overwrite=True)
+    assert preview.is_preview is True
+    assert {e.path for e in preview.entries} == expected
+    for entry in preview.entries:
+        assert entry.outcome == manifest.Outcome.RESTORED_VERIFIED, entry.path
+        assert entry.verified is None, entry.path
+    for rel in expected:
+        assert (root / rel).read_bytes() == after[rel], rel
+    assert manifest.read(m.event_id).restore_records == []
+
+    # Case 1, default restore: every target exists, so all are refused and keep
+    # the truncated bytes.
+    result = restore.restore(m.event_id)
+    by_path = {e.path: e for e in result.entries}
+    assert set(by_path) == expected
+    for rel in expected:
+        entry = by_path[rel]
+        assert entry.outcome == manifest.Outcome.REFUSED_EXISTS, rel
+        assert entry.outcome_reason == manifest.OutcomeReason.TARGET_EXISTS, rel
+        assert entry.verified is not True, rel
+        assert entry.displaced_blob is None, rel
+        assert (root / rel).read_bytes() == after[rel], rel
+    assert result.recorded is True
+    assert result.all_selected_verified is False
+    assert "bytes only" in result.verification_scope_note
+
+    # Case 2, explicit overwrite: the original bytes come back verified, and
+    # the truncated bytes are kept in the Store as Displaced_Blobs.
+    overwrite = restore.restore(m.event_id, overwrite=True)
+    over_by_path = {e.path: e for e in overwrite.entries}
+    assert set(over_by_path) == expected
+    for rel in expected:
+        entry = over_by_path[rel]
+        assert entry.outcome == manifest.Outcome.RESTORED_VERIFIED, rel
+        assert entry.verified is True, rel
+        assert entry.outcome_reason is None, rel
+        assert (root / rel).read_bytes() == originals[rel], rel
+        assert entry.displaced_blob == sha256(after[rel]), rel
+        assert store.read_blob(entry.displaced_blob) == after[rel], rel
+    assert overwrite.recorded is True
+    assert overwrite.all_selected_verified is True
+    assert "bytes only" in overwrite.verification_scope_note
+
+    # The Manifest keeps both restore records and the original capture data.
+    recorded = manifest.read(m.event_id)
+    assert len(recorded.restore_records) == 2
+    assert recorded.captured_files == m.captured_files
+    assert recorded.skipped_files == m.skipped_files
+    assert recorded.status == manifest.Status.PROTECTED
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        # A bare redirection, and the common ways to write one.
+        ("> a.txt", {"a.txt"}),
+        ("echo x > a.txt", {"a.txt"}),
+        ("printf 'new bytes' > b.txt", {"b.txt"}),
+        (": > a.txt", {"a.txt"}),
+        ("cat /dev/null > b.txt", {"b.txt"}),
+        (">| a.txt", {"a.txt"}),
+        ("echo x >| a.txt", {"a.txt"}),
+        # Standard error and combined redirections truncate too.
+        ("ls 2> a.txt", {"a.txt"}),
+        ("echo x &> a.txt", {"a.txt"}),
+        ("echo x > a.txt 2>&1", {"a.txt"}),
+        # Edge cases for the file being truncated.
+        ("> empty.dat", {"empty.dat"}),
+        ("echo x > empty.dat", {"empty.dat"}),
+        ("echo x > bin.dat", {"bin.dat"}),
+        ("echo x > notes/draft.md", {"notes/draft.md"}),
+        ("echo x > ./notes/../a.txt", {"a.txt"}),
+        # A tracked file that holds an uncommitted edit: the edit is at risk.
+        ("echo x > src/app.py", {"src/app.py"}),
+        # More than one target in one command.
+        ("echo x > a.txt > b.txt", {"a.txt", "b.txt"}),
+        ("echo x > a.txt; echo y > b.txt", {"a.txt", "b.txt"}),
+        ("echo x > a.txt && echo y > b.txt", {"a.txt", "b.txt"}),
+        # Only the truncating target is at risk, not the appended one.
+        ("echo x >> c.txt; echo y > a.txt", {"a.txt"}),
+        # A target that does not exist is not at risk, an existing one is.
+        ("echo x > fresh.txt; echo y > a.txt", {"a.txt"}),
+        # Inside a shell wrapper.
+        ("bash -c 'echo x > a.txt'", {"a.txt"}),
+        # After a leading cd.
+        ("cd notes && echo x > draft.md", {"notes/draft.md"}),
+    ],
+)
+def test_pattern_truncate_redirect(
+    git_repo, reliquary_home, run_hook, command, expected
+):
+    """`> file` onto an existing file captures it, then restores it.
+
+    A redirection truncates the target in place instead of deleting it, so the
+    target still exists afterward and holds the new bytes. Two restore cases
+    are asserted separately:
+    - A default restore refuses every captured file (refused_exists with
+      target_exists) and leaves the new bytes alone.
+    - An explicit overwrite restore brings the original bytes back, verified,
+      and first keeps the new bytes in the Store as a Displaced_Blob.
+    """
+    # Feature: reliquary-core, requirements 4.9, 7.7, 28.3
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_redirect_repo(git_repo)
+
+    _check_redirect_grave(
+        run_hook,
+        git_repo,
+        command,
+        originals,
+        expected,
+        git=True,
+        run_real=lambda cmd: run_for_real(git_repo, cmd),
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Append never truncates, so it matches nothing (Requirement 4.11).
+        "echo x >> a.txt",
+        "echo x >> fresh.txt",
+        ">> a.txt",
+        "echo x &>> a.txt",
+        "echo x 2>> a.txt",
+        "echo x >> a.txt >> b.txt",
+        "echo x >> a.txt; echo y >> b.txt",
+        # The target does not exist, so nothing is truncated.
+        "echo x > fresh.txt",
+        "> fresh.txt",
+        "echo x > notes/new.md",
+        "echo x > missing_dir/new.txt",
+        # Device targets are not regular files.
+        "echo x > /dev/null",
+        "echo x 2> /dev/null",
+        "echo x &> /dev/null",
+        "cat a.txt > /dev/null",
+        # Descriptor duplication and input redirection truncate nothing.
+        "echo x >&2",
+        "echo x 2>&1",
+        "echo x >&-",
+        "cat < a.txt",
+        "cat a.txt | wc -c",
+        # A directory is not a regular file.
+        "echo x > notes",
+    ],
+)
+def test_pattern_truncate_redirect_truncating_nothing_creates_no_manifest(
+    git_repo, reliquary_home, run_hook, command
+):
+    """A redirect that truncates no existing file matches nothing: no Manifest."""
+    # Feature: reliquary-core, requirements 4.9, 4.11, 7.7
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    _build_redirect_repo(git_repo)
+
+    run = run_hook(hook_payload(git_repo.path, command))
+
+    assert run.exit_code == 0
+    assert run.stdout == ""
+    assert run.stderr == ""
+    assert load_manifests() == []
+    assert store_is_empty(reliquary_home)
+
+
+def test_pattern_truncate_redirect_append_leaves_original_bytes_in_place(
+    git_repo, reliquary_home, run_hook
+):
+    """`>>` creates no Manifest, and the real append keeps every original byte."""
+    # Feature: reliquary-core, requirements 4.11
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_redirect_repo(git_repo)
+    root = Path(git_repo.path)
+    command = "echo appended >> a.txt"
+
+    run = run_hook(hook_payload(git_repo.path, command))
+    assert run.exit_code == 0
+    assert load_manifests() == []
+    assert store_is_empty(reliquary_home)
+
+    run_for_real(git_repo, command)
+    assert (root / "a.txt").read_bytes() == originals["a.txt"] + b"appended\n"
+
+
+def test_pattern_truncate_redirect_ignored_file_is_skipped(
+    git_repo, reliquary_home, run_hook
+):
+    """An ignored target is listed as skipped, not captured, and the grave says so."""
+    # Feature: reliquary-core, requirements 7.7, 8.1, 8.3
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    _build_redirect_repo(git_repo)
+
+    m = capture_only(run_hook, git_repo, "echo x > debug.log")
+
+    assert m.pattern_ids == ["truncate_redirect"]
+    assert m.captured_files == []
+    assert _skipped_codes(m) == {"debug.log": "ignored"}
+    assert m.status == manifest.Status.NOT_PROTECTED
+    assert_status_honest(m)
+
+    # Nothing was captured, so there is nothing to restore for that file.
+    result = restore.restore(m.event_id, overwrite=True)
+    by_path = {e.path: e for e in result.entries}
+    assert by_path["debug.log"].outcome == manifest.Outcome.FAILED
+    assert by_path["debug.log"].outcome_reason == manifest.OutcomeReason.NOT_CAPTURED
+
+
+def test_pattern_truncate_redirect_ignored_file_is_captured_when_allowlisted(
+    git_repo, reliquary_home, run_hook
+):
+    """An Allowlist pattern opts an ignored redirect target in to capture."""
+    # Feature: reliquary-core, requirements 7.7, 8.2
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS, allowlist=["debug.log"])
+    originals = _build_redirect_repo(git_repo)
+
+    _check_redirect_grave(
+        run_hook,
+        git_repo,
+        "echo x > debug.log",
+        originals,
+        {"debug.log"},
+        git=True,
+        run_real=lambda cmd: run_for_real(git_repo, cmd),
+    )
+
+
+def test_pattern_truncate_redirect_variable_target_is_unresolvable(
+    git_repo, reliquary_home, run_hook, monkeypatch
+):
+    """A redirect target held in a variable is listed as unresolvable, not guessed."""
+    # Feature: reliquary-core, requirements 7.9
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    monkeypatch.delenv("RQ_UNSET_TARGET", raising=False)
+    _build_redirect_repo(git_repo)
+
+    # Read only: the hook is run, the command itself is not.
+    m = capture_only(run_hook, git_repo, "echo x > $RQ_UNSET_TARGET")
+
+    assert m.pattern_ids == ["truncate_redirect"]
+    assert m.captured_files == []
+    assert [s.reason_code for s in m.skipped_files] == [manifest.ReasonCode.UNRESOLVABLE_TARGET]
+    assert m.status == manifest.Status.NOT_PROTECTED
+    assert_status_honest(m)
+
+
+def test_pattern_truncate_redirect_outside_a_git_repo(
+    plain_dir, tmp_path, reliquary_home, run_hook
+):
+    """Outside a work tree, a redirect target inside the Workspace is captured."""
+    # Feature: reliquary-core, requirements 4.9, 6.4, 7.7
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    root = plain_dir.path
+    originals = {rel: (root / rel).read_bytes() for rel in (*_RM_TOP, *_RM_TREE)}
+
+    # A target that does not exist: no Manifest.
+    run = run_hook(hook_payload(root, "echo x > brand_new.txt"))
+    assert run.exit_code == 0
+    assert load_manifests() == []
+    assert store_is_empty(reliquary_home)
+
+    _check_redirect_grave(
+        run_hook,
+        plain_dir,
+        "echo x > unicode.txt",
+        originals,
+        {"unicode.txt"},
+        git=False,
+        run_real=lambda cmd: _plain_rm_for_real(plain_dir, tmp_path, cmd),
+    )
+
+
+# ---------------------------------------------------------------------------
+# test_pattern_find_delete
+# ---------------------------------------------------------------------------
+
+# Synthetic work tree for the find cases.
+_FIND_TRACKED = {
+    ".gitignore": b"*.log\nbuild/\n",
+    "src/app.py": b"print('find tracked original')\n",
+    "src/tracked.tmp": b"find tracked tmp original\n",
+}
+_FIND_TRACKED_EDIT = {"src/tracked.tmp": b"find uncommitted edit made before the command\n"}
+_FIND_FILES = {
+    "a.tmp": b"find top a\n",
+    "b.txt": b"find top b, never matched by *.tmp\n",
+    "empty.tmp": b"",
+    "bin.tmp": bytes(range(256)),
+    "unicode.tmp": "find unicode \u00e9\u00e8 note\n".encode("utf-8"),
+    "UPPER.TMP": b"find upper case name\n",
+    "notes/c.tmp": b"find notes c\n",
+    "notes/d.txt": b"find notes d, never matched by *.tmp\n",
+    "deep/x/y/e.tmp": b"find deeply nested e\n",
+    "deep/x/y/keep.txt": b"find deeply nested keep\n",
+    # A directory whose own name matches *.tmp, holding a match.
+    "deep/x.tmp/inner.tmp": b"find inside a directory named x.tmp\n",
+    "cache/z.tmp": b"find cache z tmp\n",
+    "cache/z.dat": b"find cache z dat\n",
+}
+_FIND_IGNORED = {
+    "debug.log": b"find ignored top level log\n",
+    "build/out.log": b"find ignored build log\n",
+    "build/data.bin": b"\x7fELF find ignored build output\n",
+}
+# Every *.tmp file that is neither ignored nor an upper case name.
+_FIND_TMP = {
+    "a.tmp",
+    "empty.tmp",
+    "bin.tmp",
+    "unicode.tmp",
+    "notes/c.tmp",
+    "deep/x/y/e.tmp",
+    "deep/x.tmp/inner.tmp",
+    "cache/z.tmp",
+    "src/tracked.tmp",
+}
+
+
+def _build_find_repo(repo) -> dict[str, bytes]:
+    """Commit the tracked files, then add an edit, untracked, ignored files and an empty dir."""
+    repo.commit_files(dict(_FIND_TRACKED))
+    repo.write({**_FIND_TRACKED_EDIT, **_FIND_FILES, **_FIND_IGNORED})
+    (Path(repo.path) / "hollow.tmp").mkdir()  # an empty directory that matches *.tmp
+    originals = dict(_FIND_TRACKED)
+    originals.update(_FIND_TRACKED_EDIT)
+    originals.update(_FIND_FILES)
+    originals.update(_FIND_IGNORED)
+    return originals
+
+
+def _find_listing(root: Path, env: dict, command: str, base: str = "") -> set[str]:
+    """Files the find in `command` would delete, listed by running it with -print0.
+
+    This is the independent check on the hook: the real find lists the matches
+    and nothing is deleted. Directories are dropped, since -delete only removes
+    empty ones and the files inside are listed on their own. `base` is the
+    directory the paths are relative to when the command starts with a cd.
+    """
+    project_root = Path(__file__).resolve().parents[1]
+    assert not root.resolve().is_relative_to(project_root), "refusing to run in the real tree"
+    assert command.count("-delete") == 1
+    listing = command.replace("-delete", "-print0")
+    result = subprocess.run(
+        ["bash", "-c", listing],
+        cwd=str(root),
+        env=env,
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, f"listing failed: {listing!r}"
+    found: set[str] = set()
+    for raw in result.stdout.split(b"\0"):
+        if not raw:
+            continue
+        rel = os.path.normpath(os.path.join(base, os.fsdecode(raw)))
+        path = root / rel
+        if path.is_symlink() or not path.is_dir():
+            found.add(rel)
+    return found
+
+
+def _assert_find_header(m: manifest.Manifest, command: str, *, git: bool, workspace: Path) -> None:
+    assert m.pattern_ids == ["find_delete"]
+    assert m.command == command
+    assert m.tool_name == "execute_bash"
+    assert os.path.realpath(m.workspace) == os.path.realpath(workspace)
+    assert (m.git_root is not None) is git
+
+
+_FIND_TOP_TMP = {"a.tmp", "empty.tmp", "bin.tmp", "unicode.tmp"}
+_FIND_CASES = [
+    pytest.param("find . -name '*.tmp' -delete", "", _FIND_TMP, id="name"),
+    pytest.param("find . -type f -name '*.tmp' -delete", "", _FIND_TMP, id="type_f"),
+    pytest.param("find . -iname '*.tmp' -delete", "", _FIND_TMP | {"UPPER.TMP"}, id="iname"),
+    pytest.param("find cache -name '*.tmp' -delete", "", {"cache/z.tmp"}, id="one_start_dir"),
+    pytest.param(
+        "find deep notes -name '*.tmp' -delete",
+        "",
+        {"deep/x/y/e.tmp", "deep/x.tmp/inner.tmp", "notes/c.tmp"},
+        id="two_start_dirs",
+    ),
+    pytest.param("find ./notes/ -name '*.tmp' -delete", "", {"notes/c.tmp"}, id="trailing_slash"),
+    pytest.param(
+        "find . -path './deep/*' -name '*.tmp' -delete",
+        "",
+        {"deep/x/y/e.tmp", "deep/x.tmp/inner.tmp"},
+        id="path",
+    ),
+    pytest.param("find -name '*.tmp' -delete", "", _FIND_TMP, id="no_start_path"),
+    pytest.param("find . -maxdepth 1 -name '*.tmp' -delete", "", _FIND_TOP_TMP, id="maxdepth"),
+    pytest.param(
+        "find . -name '*.tmp' -not -path './cache/*' -delete",
+        "",
+        _FIND_TMP - {"cache/z.tmp"},
+        id="not_path",
+    ),
+    pytest.param(
+        "find notes cache \\( -name '*.tmp' -o -name '*.dat' \\) -delete",
+        "",
+        {"notes/c.tmp", "cache/z.tmp", "cache/z.dat"},
+        id="grouped_or",
+    ),
+    pytest.param(
+        "find . -name '*.tmp' -size +0 -delete", "", _FIND_TMP - {"empty.tmp"}, id="size_argument"
+    ),
+    pytest.param("find . -name '*.tmp' -empty -delete", "", {"empty.tmp"}, id="empty"),
+    pytest.param(
+        "cd deep && find . -name '*.tmp' -delete",
+        "deep",
+        {"deep/x/y/e.tmp", "deep/x.tmp/inner.tmp"},
+        id="leading_cd",
+    ),
+    pytest.param(
+        "bash -c \"find notes -name '*.tmp' -delete\"", "", {"notes/c.tmp"}, id="shell_wrapper"
+    ),
+]
+
+
+@pytest.mark.parametrize("command, base, expected", _FIND_CASES)
+def test_pattern_find_delete(git_repo, reliquary_home, run_hook, command, base, expected):
+    """`find ... -delete` captures exactly the files find matches, then restores them."""
+    # Feature: reliquary-core, requirements 4.10, 7.8, 28.3
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_find_repo(git_repo)
+    root = Path(git_repo.path)
+
+    # Independent expectation: the real find, run with -print0 instead of -delete.
+    assert _find_listing(root, git_repo.env, command, base) == expected
+
+    grave = capture_destroy_restore(run_hook, git_repo, command, originals)
+    m = grave.manifest
+    _assert_find_header(m, command, git=True, workspace=root)
+
+    # Capture: exactly the matched files, no directory, nothing outside the match.
+    captured = {c.path for c in m.captured_files}
+    assert captured == expected
+    assert_captured_bytes(m, originals)
+    assert m.skipped_files == []
+    assert m.status == manifest.Status.PROTECTED
+    assert_status_honest(m)
+
+    # The real find destroyed every captured file, so the restore did real work,
+    # and each file is back with the bytes it had before.
+    assert grave.destroyed == expected
+    assert grave.result is not None
+    assert grave.result.all_selected_verified is True
+    for rel in expected:
+        assert (root / rel).read_bytes() == originals[rel], rel
+
+    # Nothing outside the match was touched.
+    for rel, data in originals.items():
+        assert (root / rel).read_bytes() == data, rel
+
+
+@pytest.mark.parametrize(
+    "expression, marker",
+    [
+        ("-exec touch exec_marker \\;", "exec_marker"),
+        ("-execdir touch exec_marker \\;", "exec_marker"),
+        ("-ok touch exec_marker \\;", "exec_marker"),
+        ("-fprint exec_marker", "exec_marker"),
+    ],
+)
+def test_pattern_find_delete_program_expression_is_not_evaluated(
+    git_repo, reliquary_home, run_hook, expression, marker
+):
+    """An expression that runs a program or writes a file is never run by the hook.
+
+    The matches cannot be known without running it, so the start path is listed
+    as `unresolvable_target` and the status says nothing was protected.
+    """
+    # Feature: reliquary-core, requirements 7.8, 7.9, 13.3
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_find_repo(git_repo)
+    root = Path(git_repo.path)
+    command = f"find . -name '*.tmp' {expression} -delete"
+
+    # Read only: the hook is run, the command itself is not.
+    m = capture_only(run_hook, git_repo, command)
+
+    _assert_find_header(m, command, git=True, workspace=root)
+    assert m.captured_files == []
+    assert [s.reason_code for s in m.skipped_files] == [manifest.ReasonCode.UNRESOLVABLE_TARGET]
+    assert m.status == manifest.Status.NOT_PROTECTED
+    assert any(r.code == "unresolvable_target" for r in m.status_reasons)
+    assert_status_honest(m)
+
+    # The hook did not run the program and did not write the file.
+    assert not (root / marker).exists()
+    for rel, data in originals.items():
+        assert (root / rel).read_bytes() == data, rel
+
+    # The unresolvable start path is reported as not captured, never restored.
+    result = restore.restore(m.event_id)
+    assert result.recorded is True
+    assert all(e.outcome == manifest.Outcome.FAILED for e in result.entries)
+    assert all(e.outcome_reason == manifest.OutcomeReason.NOT_CAPTURED for e in result.entries)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # No -delete action, so nothing is destroyed (Requirement 4.10).
+        "find . -name '*.tmp'",
+        "find . -name '*.tmp' -print",
+        "find . -type f -name '*.tmp' -print0",
+        "find . -name '*.tmp' -ls",
+        "find . -name '*.tmp' -exec ls {} \\;",
+        "find -name '*.tmp'",
+        # A word that only looks like the action.
+        "find . -name '-delete'",
+        "echo find . -name '*.tmp' -delete",
+    ],
+)
+def test_pattern_find_delete_without_delete_creates_no_manifest(
+    git_repo, reliquary_home, run_hook, command
+):
+    """A find that does not delete matches nothing: no Manifest and no Store file."""
+    # Feature: reliquary-core, requirements 4.10
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_find_repo(git_repo)
+    root = Path(git_repo.path)
+
+    run = run_hook(hook_payload(git_repo.path, command))
+
+    assert run.exit_code == 0
+    assert run.stdout == ""
+    assert run.stderr == ""
+    assert load_manifests() == []
+    assert store_is_empty(reliquary_home)
+    for rel, data in originals.items():
+        assert (root / rel).read_bytes() == data, rel
+
+
+@pytest.mark.parametrize(
+    "command, expected_skipped",
+    [
+        ("find . -name '*.log' -delete", {"debug.log", "build/out.log"}),
+        ("find build -type f -delete", {"build/out.log", "build/data.bin"}),
+    ],
+)
+def test_pattern_find_delete_ignored_files_are_skipped(
+    git_repo, reliquary_home, run_hook, command, expected_skipped
+):
+    """Ignored files that find would delete are skipped as `ignored`, never faked as protected."""
+    # Feature: reliquary-core, requirements 7.8, 8.1, 8.3
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_find_repo(git_repo)
+    root = Path(git_repo.path)
+    assert _find_listing(root, git_repo.env, command) == expected_skipped
+
+    grave = capture_destroy_restore(run_hook, git_repo, command, originals)
+    m = grave.manifest
+
+    _assert_find_header(m, command, git=True, workspace=root)
+    assert m.captured_files == []
+    assert _skipped_codes(m) == {rel: "ignored" for rel in expected_skipped}
+    assert m.status == manifest.Status.NOT_PROTECTED
+    assert any(r.code == "ignored" for r in m.status_reasons)
+    assert_status_honest(m)
+
+    # The real find destroyed them and they cannot be restored.
+    for rel in expected_skipped:
+        assert not (root / rel).exists(), rel
+    # Everything find did not match is untouched.
+    for rel, data in originals.items():
+        if rel not in expected_skipped:
+            assert (root / rel).read_bytes() == data, rel
+
+
+def test_pattern_find_delete_mixed_ignored_and_ordinary_is_partial(
+    git_repo, reliquary_home, run_hook
+):
+    """Ordinary matches are captured while ignored ones are listed: PARTIAL, with the reason."""
+    # Feature: reliquary-core, requirements 7.8, 8.1, 13.2
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    originals = _build_find_repo(git_repo)
+    root = Path(git_repo.path)
+    command = "find . \\( -name '*.log' -o -name 'a.tmp' \\) -delete"
+    assert _find_listing(root, git_repo.env, command) == {"a.tmp", "debug.log", "build/out.log"}
+
+    grave = capture_destroy_restore(run_hook, git_repo, command, originals)
+    m = grave.manifest
+
+    assert {c.path for c in m.captured_files} == {"a.tmp"}
+    assert_captured_bytes(m, originals)
+    assert _skipped_codes(m) == {"debug.log": "ignored", "build/out.log": "ignored"}
+    assert m.status == manifest.Status.PARTIAL
+    assert any(r.code == "ignored" for r in m.status_reasons)
+    assert_status_honest(m)
+    assert grave.destroyed == {"a.tmp"}
+    assert (root / "a.tmp").read_bytes() == originals["a.tmp"]
+    assert not (root / "debug.log").exists()  # destroyed and not recoverable
+
+
+def test_pattern_find_delete_ignored_files_are_captured_when_allowlisted(
+    git_repo, reliquary_home, run_hook
+):
+    """The allowlist opts ignored files that find would delete in to capture."""
+    # Feature: reliquary-core, requirements 8.2, 8.3
+    write_config(
+        reliquary_home,
+        time_budget_ms=_TEST_BUDGET_MS,
+        allowlist=["debug.log", "build/out.log"],
+    )
+    originals = _build_find_repo(git_repo)
+    root = Path(git_repo.path)
+    command = "find . -name '*.log' -delete"
+
+    grave = capture_destroy_restore(run_hook, git_repo, command, originals)
+    m = grave.manifest
+
+    assert {c.path for c in m.captured_files} == {"debug.log", "build/out.log"}
+    assert_captured_bytes(m, originals)
+    assert m.skipped_files == []
+    assert m.status == manifest.Status.PROTECTED
+    assert_status_honest(m)
+    assert grave.destroyed == {"debug.log", "build/out.log"}
+    for rel in grave.destroyed:
+        assert (root / rel).read_bytes() == originals[rel], rel
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        (
+            "find . -name '*.txt' -delete",
+            {"scratch.txt", "unicode.txt", "tree/a.txt", "tree/sub/deep/c.txt"},
+        ),
+        # No git here, so there are no ignore rules: the .log file is captured.
+        ("find . -name '*.log' -delete", {"debug.log"}),
+        ("find tree -type f -delete", set(_RM_TREE)),
+    ],
+)
+def test_pattern_find_delete_outside_a_git_repo(
+    plain_dir, tmp_path, reliquary_home, run_hook, command, expected
+):
+    """Outside a work tree, files that find matches inside the Workspace are captured."""
+    # Feature: reliquary-core, requirements 4.10, 6.2, 6.4, 7.8
+    write_config(reliquary_home, time_budget_ms=_TEST_BUDGET_MS)
+    root = plain_dir.path
+    originals = {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+    assert _find_listing(root, plain_dir.env, command) == expected
+
+    m = capture_only(run_hook, plain_dir, command)
+    _assert_find_header(m, command, git=False, workspace=root)
+    assert m.git_root is None
+    assert {c.path for c in m.captured_files} == expected
+    assert_captured_bytes(m, originals)
+    assert m.skipped_files == []
+    assert m.status == manifest.Status.PROTECTED
+    assert_status_honest(m)
+
+    _plain_rm_for_real(plain_dir, tmp_path, command)
+    for rel in expected:
+        assert not (root / rel).exists(), rel
+
+    result = restore.restore(m.event_id)
+    assert result.recorded is True
+    assert result.all_selected_verified is True
+    assert "bytes only" in result.verification_scope_note
+    by_path = {e.path: e for e in result.entries}
+    assert set(by_path) == expected
+    for rel in expected:
+        assert by_path[rel].outcome == manifest.Outcome.RESTORED_VERIFIED, rel
+        assert by_path[rel].verified is True, rel
+    for rel, data in originals.items():
+        assert (root / rel).read_bytes() == data, rel
+    assert (tmp_path / "outside.txt").read_bytes() == b"outside the workspace\n"

@@ -71,7 +71,7 @@ Key decisions carried from the design:
     - **Property 49: The `command` field is always left exactly as recorded**
     - **Validates: Requirements 19.3**
 
-  - [-]* 3.4 Write property test for per-manifest prefix isolation
+  - [x]* 3.4 Write property test for per-manifest prefix isolation
     - **Property 52: Distinct manifests' prefixes never cross-contaminate**
     - **Validates: Requirements 19.8**
 
@@ -140,28 +140,28 @@ Key decisions carried from the design:
     - **Property 16: Confirm enablement tracks selection restorability**
     - **Validates: Requirements 9.8**
 
-  - [-]* 4.14 Write property test for raise response fidelity
+  - [x]* 4.14 Write property test for raise response fidelity
     - **Property 18: Raise response mirrors the engine result unchanged**
     - **Validates: Requirements 10.5**
 
-  - [-]* 4.15 Write property test for conditional warnings
+  - [x]* 4.15 Write property test for conditional warnings
     - **Property 21: Warnings appear exactly when triggered**
     - **Validates: Requirements 11.7, 11.8**
 
-  - [-]* 4.16 Write property test for the completion announcement
+  - [x]* 4.16 Write property test for the completion announcement
     - **Property 22: A completed raise always announces and reloads**
     - Test the Python side: every raise response carries a non-empty announcement derived from its summary and the reload flag. The JavaScript consumer is covered by the manual review items in the Notes
     - **Validates: Requirements 11.9**
 
-  - [ ]* 4.17 Write property test for metaphor pairing
+  - [-]* 4.17 Write property test for metaphor pairing
     - **Property 31: Metaphor terms are paired with their plain meaning at first use**
     - **Validates: Requirements 15.2**
 
-  - [ ]* 4.18 Write property test for the honesty statement
+  - [-]* 4.18 Write property test for the honesty statement
     - **Property 32: The honesty statement is on every view**
     - **Validates: Requirements 16.1**
 
-  - [ ]* 4.19 Write property test that view models never contain file content
+  - [-]* 4.19 Write property test that view models never contain file content
     - **Property 13: No file content ever appears in a crypt output** (view-model level)
     - Use Captured_Files whose Blob bytes are random, large, binary and unicode, and assert those bytes never appear in any list, detail, preview or raise structure
     - **Validates: Requirements 8.1, 8.2, 8.3**
@@ -228,28 +228,28 @@ Key decisions carried from the design:
     - Spy on `restore.preview` calls
     - **Validates: Requirements 7.1**
 
-  - [-]* 5.13 Write property test for forced overwrite false
+  - [x]* 5.13 Write property test for forced overwrite false
     - **Property 17: Raise always forces Overwrite_Flag false**
     - **Validates: Requirements 10.1, 10.2, 10.3**
 
-  - [-]* 5.14 Write property test for non-string paths
+  - [x]* 5.14 Write property test for non-string paths
     - **Property 27: Non-string paths are rejected before any engine call**
     - **Validates: Requirements 13.4**
 
-  - [-]* 5.15 Write property test that the Store never shrinks
+  - [x]* 5.15 Write property test that the Store never shrinks
     - **Property 19: No crypt request sequence ever shrinks the Store**
     - Generate request sequences against a tmp Store and compare the Manifest and Blob file sets before and after
     - **Validates: Requirements 10.6**
 
-  - [ ]* 5.16 Write property test that the token never leaks
+  - [-]* 5.16 Write property test that the token never leaks
     - **Property 24: The session token leaks nowhere but the root page**
     - **Validates: Requirements 12.3, 13.5**
 
-  - [ ]* 5.17 Write property test for exception isolation
+  - [-]* 5.17 Write property test for exception isolation
     - **Property 28: An unhandled exception degrades one request, not the server**
     - **Validates: Requirements 13.1**
 
-  - [ ]* 5.18 Write property test that server outputs never contain file content
+  - [-]* 5.18 Write property test that server outputs never contain file content
     - **Property 13: No file content ever appears in a crypt output** (server level: responses, 500 bodies and access log lines)
     - **Validates: Requirements 8.1, 8.2, 8.3**
 
@@ -285,22 +285,22 @@ Key decisions carried from the design:
     - Parse the custom properties from the real `theme.css` and compute WCAG ratios
     - **Validates: Requirements 14.1, 14.3**
 
-  - [-]* 6.6 Write test for reduced-motion parity
+  - [x]* 6.6 Write test for reduced-motion parity
     - **Property 35: Reduced-motion rendering preserves information and controls**
     - Python-verifiable part: every animation or transition rule sits inside the `no-preference` guard, and the view model for any Grave contains the same text and controls regardless of motion
     - **Validates: Requirements 15.5**
 
-  - [-]* 6.7 Write test for export-mode read-only presentation data
+  - [x]* 6.7 Write test for export-mode read-only presentation data
     - **Property 45: Export-mode rendering is always read-only and self-describing**
     - Python-verifiable part: exported detail data carries the disabled Raise state and fixed note, the per-file present or missing label matching `blob_present` with the target-not-checked statement, and no Session_Token-shaped value appears in any exported file
     - **Validates: Requirements 18.2, 18.3, 18.4, 18.6**
 
-  - [-]* 6.8 Write test for mode selection
+  - [x]* 6.8 Write test for mode selection
     - **Property 46: Mode selection renders the correct code path**
     - Static check: `app.js` reads `mode` from the embedded config and references the `api.js` functions only on the live branch and the `data.js` loaders only on the export branch
     - **Validates: Requirements 18.7**
 
-  - [-]* 6.9 Write test for client-side isolation of bad export files
+  - [x]* 6.9 Write test for client-side isolation of bad export files
     - **Property 47: Missing or corrupt exported data is isolated client-side**
     - Static check on `data.js` and `render.js` that each load failure is caught per file and reported by file name; combine with a fixture export containing a corrupt JSON file
     - **Validates: Requirements 18.8**
@@ -333,15 +333,15 @@ Key decisions carried from the design:
     - **Property 40: An unsafe export destination is always refused before any write**
     - **Validates: Requirements 17.9, 17.13**
 
-  - [ ]* 7.6 Write property test for re-export convergence
+  - [-]* 7.6 Write property test for re-export convergence
     - **Property 41: A second export converges exactly to the current manifest set**
     - **Validates: Requirements 17.10**
 
-  - [ ]* 7.7 Write property test for corrupted manifests during export
+  - [-]* 7.7 Write property test for corrupted manifests during export
     - **Property 42: A corrupted Manifest is reported, not fatal, during export**
     - **Validates: Requirements 17.11**
 
-  - [ ]* 7.8 Write property test that export never mutates the Store
+  - [-]* 7.8 Write property test that export never mutates the Store
     - **Property 43: Export never mutates the Store**
     - Compare byte-level snapshots of every file under the tmp Store before and after
     - **Validates: Requirements 17.12**

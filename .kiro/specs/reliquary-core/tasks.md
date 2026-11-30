@@ -228,15 +228,15 @@ Conventions that apply to every task:
     - `test_pattern_rm`: `rm file`, `rm -f`, `rm -r dir/` and `rm -rf dir/` against files with synthetic content, recursive capture and restore
     - _Requirements: 4.7, 7.5, 28.3_
 
-  - [-] 6.12 Write the `mv_overwrite` pattern test
+  - [x] 6.12 Write the `mv_overwrite` pattern test
     - `test_pattern_mv_overwrite`: `mv` onto an existing file captures the destination, and `mv` onto a path that does not exist matches nothing and creates no Manifest
     - _Requirements: 4.8, 7.6, 28.3_
 
-  - [~] 6.13 Write the `truncate_redirect` pattern test
+  - [x] 6.13 Write the `truncate_redirect` pattern test
     - `test_pattern_truncate_redirect`: `> file` on an existing file captures it, `>> file` alone creates no Manifest
     - _Requirements: 4.9, 4.11, 7.7, 28.3_
 
-  - [~] 6.14 Write the `find_delete` pattern test
+  - [-] 6.14 Write the `find_delete` pattern test
     - `test_pattern_find_delete`: `find <dir> -name '*.tmp' -delete` captures exactly the files `find` would match
     - _Requirements: 4.10, 7.8, 28.3_
 
@@ -377,11 +377,11 @@ Conventions that apply to every task:
     - **Property 42: Selection partitions files exactly**
     - **Validates: Requirements 20.1, 20.2, 20.3**
 
-  - [-] 7.13 Write property test for skipped files and unknown paths
+  - [x] 7.13 Write property test for skipped files and unknown paths
     - **Property 43: Skipped files and unknown paths are reported, not silently dropped**
     - **Validates: Requirements 20.4, 20.5**
 
-  - [~] 7.14 Write property test for unknown Event_Id
+  - [x] 7.14 Write property test for unknown Event_Id
     - **Property 44: Unknown Event_Id performs no file operation**
     - **Validates: Requirements 20.6**
 

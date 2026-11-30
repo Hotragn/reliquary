@@ -1813,3 +1813,126 @@ def test_property_43_skipped_files_and_unknown_paths_are_reported(
             assert recorded[rel].outcome_reason == OutcomeReason.NOT_IN_GRAVE
         assert after.captured_files == manifest_before.captured_files
         assert after.skipped_files == manifest_before.skipped_files
+
+
+# ---------------------------------------------------------------------------
+# Property 44: Unknown Event_Id performs no file operation (task 7.14)
+# ---------------------------------------------------------------------------
+
+_UNKNOWN_ID_STATIC = (
+    "",
+    ".",
+    "..",
+    "../x",
+    "../../etc/passwd",
+    "/abs/path",
+    "a/b",
+    "a\\b",
+    "x\x00y",
+    "..%2f..%2fx",
+    "-rf",
+    ".hidden",
+    "no-such-event",
+    "01JZZZZZZZZZZZZZZZZZZZZZZZ",
+    "a" * 300,
+)
+_UNKNOWN_ID_DERIVED = ("prefix", "suffix_json", "upper", "extra_char", "fresh", "traverse_real", "abs_real")
+
+
+def _expected_id_text(event_id: str) -> str:
+    """How the error message is expected to show an id: its repr, cut at 80 characters."""
+    text = repr(event_id)
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+# Feature: reliquary-core, Property 44: Unknown Event_Id performs no file operation
+@settings(max_examples=150, deadline=None)
+@given(
+    candidate=st.one_of(
+        st.text(max_size=100).map(lambda s: ("raw", s)),
+        st.sampled_from(_UNKNOWN_ID_STATIC).map(lambda s: ("raw", s)),
+        st.sampled_from(_UNKNOWN_ID_DERIVED).map(lambda s: ("derived", s)),
+    ),
+    graves=st.lists(
+        st.dictionaries(
+            st.sampled_from(("a.txt", "dir/b.bin", "dir/sub/c.txt")), st.binary(max_size=30), min_size=1
+        ),
+        max_size=2,
+    ),
+    existing=st.dictionaries(
+        st.sampled_from(("a.txt", "dir/b.bin", "keep.txt")), st.binary(max_size=30), max_size=3
+    ),
+    paths=st.one_of(
+        st.none(),
+        st.lists(st.sampled_from(("a.txt", "dir/b.bin", "../escape", "nope.txt")), max_size=4),
+    ),
+    overwrite=st.booleans(),
+)
+def test_property_44_unknown_event_id_performs_no_file_operation(
+    candidate, graves, existing, paths, overwrite
+):
+    """**Validates: Requirements 20.6**
+
+    For an Event_Id that matches no Manifest, whether it is plausible, empty,
+    malformed or a traversal attempt, or a near miss of a real id, both
+    ``preview`` and ``restore`` raise ManifestNotFoundError naming the id. Before
+    and after, the Workspace, the whole Store (every Blob and every Manifest, so
+    no Restore_Record is appended to another Event) and the process working
+    directory tree are identical. With an empty Store no Store directory is
+    created either.
+    """
+    with grave_env() as env:
+        real = [make_grave(env, files) for files in graves]
+        real_ids = [g.event_id for g in real]
+        for rel, data in existing.items():
+            put(env, rel, data)
+        cwd_dir = env.base / "cwd"
+        (cwd_dir / "sub").mkdir(parents=True)
+        (cwd_dir / "note.txt").write_bytes(b"synthetic cwd file")
+        (cwd_dir / "sub" / "a.txt").write_bytes(b"synthetic nested")
+
+        kind, value = candidate
+        if kind == "raw":
+            event_id = value
+        elif value == "fresh":
+            event_id = manifest.new_event_id()
+        else:
+            base_id = real_ids[0] if real_ids else manifest.new_event_id()
+            event_id = {
+                "prefix": base_id[:10],
+                "suffix_json": base_id + ".json",
+                "upper": base_id.upper(),
+                "extra_char": base_id + "x",
+                "traverse_real": "../manifests/" + base_id,
+                "abs_real": str(store.manifests_dir() / base_id),
+            }[value]
+        assume(event_id not in real_ids)
+
+        before_all = _preview_tree_snapshot(env.base)
+        before_store = _store_snapshot(env.home)
+        before_cwd = _preview_tree_snapshot(cwd_dir)
+        expected_text = _expected_id_text(event_id)
+
+        previous_cwd = os.getcwd()
+        os.chdir(cwd_dir)
+        try:
+            for call in (restore.preview, restore.restore):
+                with pytest.raises(manifest.ManifestNotFoundError) as info:
+                    call(event_id, paths, overwrite)
+                assert info.value.event_id == event_id
+                assert expected_text in str(info.value)
+                # Nothing changed, as seen from the first call onward.
+                assert _preview_tree_snapshot(env.base) == before_all
+                assert _store_snapshot(env.home) == before_store
+                assert _preview_tree_snapshot(cwd_dir) == before_cwd
+        finally:
+            os.chdir(previous_cwd)
+
+        # Other Events gained no Restore_Record and kept their data.
+        for grave in real:
+            after = grave.manifest()
+            assert after.restore_records == []
+            assert {c.path for c in after.captured_files} == set(grave.contents)
+        assert _workspace_files(env.workspace) == set(existing)
+        for rel, data in existing.items():
+            assert (env.workspace / rel).read_bytes() == data
