@@ -70,15 +70,15 @@ Conventions that apply to every task:
     - **Property 4: Shell wrapper is transparent to matching**
     - **Validates: Requirements 5.2**
 
-  - [-] 2.9 Write property test for `-C` and non-leading `cd` resolution
+  - [x] 2.9 Write property test for `-C` and non-leading `cd` resolution
     - **Property 5: `-C` and non-leading `cd` redirect path resolution**
     - **Validates: Requirements 5.3, 5.4**
 
-  - [~] 2.10 Write property test for reporting all matched patterns
+  - [x] 2.10 Write property test for reporting all matched patterns
     - **Property 6: All matched patterns in a command are reported**
     - **Validates: Requirements 5.5**
 
-  - [~] 2.11 Write property test for flagging untokenizable pattern-like text
+  - [-] 2.11 Write property test for flagging untokenizable pattern-like text
     - **Property 7: Untokenizable but pattern-looking command text is flagged**
     - **Validates: Requirements 5.7**
 
@@ -114,7 +114,7 @@ Conventions that apply to every task:
     - In `tests/test_store.py`: `RELIQUARY_HOME` is honoured and `~/.reliquary` is untouched, a failed rename leaves no partial blob under a digest name, and `write_fallback_line` appends one line
     - _Requirements: 11.4, 2.4, 28.2_
 
-- [ ] 4. Implement `manifest.py` (schema, status, atomic IO, shared lookups)
+- [x] 4. Implement `manifest.py` (schema, status, atomic IO, shared lookups)
   - [x] 4.1 Implement the schema, enums, serialization and status computation
     - Define the closed-set enums `Status`, `ReasonCode`, `Outcome` and `OutcomeReason`, and the dataclasses `Manifest`, `CapturedFile`, `SkippedFile`, `StatusReason`, `RestoreEntry` and `RestoreRecord`. Store `pattern_ids` as plain strings so `manifest.py` does not import `detect.py`
     - Implement `to_json` and `from_json` with `schema_version` 1. `from_json` rejects an unsupported schema version, an unknown `status`, `outcome` or `outcome_reason`, raising `ManifestParseError` that names the file path and the offending value
@@ -157,7 +157,7 @@ Conventions that apply to every task:
     - **Property 34: Closed-set violations are rejected by name**
     - **Validates: Requirements 12.8**
 
-  - [-] 4.10 Write unit tests for Manifest IO
+  - [x] 4.10 Write unit tests for Manifest IO
     - In `tests/test_manifest.py`: a write interrupted before `os.replace` leaves no partial Manifest, `append_restore_record` returns False when the write fails and leaves the old file intact, and `list_graves` ordering, limit and status filter
     - _Requirements: 12.4, 19.11, 22.1_
 
@@ -204,15 +204,15 @@ Conventions that apply to every task:
     - Compute Status with `manifest.compute_status`, attach Status_Reasons, config warnings and the matched Pattern_Ids, and write the Manifest atomically. Fall back to the one-line record and then stderr as in task 6.1
     - _Requirements: 3.1, 8.1, 8.2, 8.3, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 10.3, 11.5, 11.6, 13.1, 13.2, 13.3, 13.5, 13.6, 13.7, 5.5_
 
-  - [-] 6.6 Write the `git_clean` pattern test
+  - [x] 6.6 Write the `git_clean` pattern test
     - In `tests/test_hook.py`, `test_pattern_git_clean`: a real temp git repo with tracked, untracked and ignored files. Cover `-f`, `-fd` and `-fx`, and check `-n` creates no Manifest. Assert the capture, then run the real command inside the temp repo, restore through `restore.restore` and assert byte-identical, verified files
     - _Requirements: 4.1, 4.2, 7.1, 28.3_
 
-  - [~] 6.7 Write the `git_reset_hard` pattern test
+  - [x] 6.7 Write the `git_reset_hard` pattern test
     - `test_pattern_git_reset_hard`: modified tracked files and a staged new file are captured, the real command runs in the temp repo, restore returns the bytes
     - _Requirements: 4.3, 7.2, 28.3_
 
-  - [~] 6.8 Write the `git_checkout` pattern test
+  - [x] 6.8 Write the `git_checkout` pattern test
     - `test_pattern_git_checkout`: both `git checkout -- <paths>` (only matching modified files captured) and `git checkout .` (all modified files captured)
     - _Requirements: 4.4, 7.3, 28.3_
 
@@ -352,16 +352,16 @@ Conventions that apply to every task:
     - **Property 36: Corrupted blobs are always caught, never reported as success**
     - **Validates: Requirements 19.3, 19.9**
 
-  - [-] 7.7 Write property test for existing targets and overwrite
+  - [x] 7.7 Write property test for existing targets and overwrite
     - **Property 37: Existing targets are refused by type, overwrite changes only the regular-file case**
     - Include the check that, after an overwrite, the displaced bytes can themselves be restored from their Displaced_Blob
     - **Validates: Requirements 15.4, 15.5, 16.1, 16.2, 16.3, 16.4, 17.1, 17.2, 17.3, 17.4, 17.5**
 
-  - [~] 7.8 Write property test for idempotent restore
+  - [x] 7.8 Write property test for idempotent restore
     - **Property 38: Restore is idempotent**
     - **Validates: Requirements 16.6**
 
-  - [~] 7.9 Write property test for Workspace containment
+  - [x] 7.9 Write property test for Workspace containment
     - **Property 39: Workspace containment is absolute and request-independent**
     - **Validates: Requirements 18.1, 18.2, 18.3**
 

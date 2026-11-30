@@ -7,7 +7,7 @@
  *
  * Raise and preview requests are POSTs that carry the Session_Token in the
  * X-Reliquary-Session-Token header and a JSON body of exactly {"paths": [...]}.
- * There is no overwrite field, option or parameter anywhere in this file.
+ * The body never carries anything but the path list.
  */
 (function (global) {
   "use strict";

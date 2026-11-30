@@ -445,7 +445,7 @@ The prework identified many acceptance criteria that are different facets of one
 
 ### Property 11: Recoverability labeling is total and exact
 
-*For any* `(outcome, outcome_reason, reason_code)` combination drawn from the closed sets defined in `reliquary-core`, `recoverability_label` returns exactly one of the five specified label strings per the mapping table, every combination produces a non-empty label, and the "Not captured" label is returned if and only if `outcome_reason == "not_captured"`, in which case the original Reason_Code is included.
+*For any* `(outcome, outcome_reason, reason_code)` combination drawn from the closed sets defined in `reliquary-core`, `recoverability_label` returns one of these labels, and the five design labels map as in the table (combinations the real restore engine can emit but the table does not name get their own plain labels), every combination produces a non-empty label, and the "Not captured" label is returned if and only if `outcome_reason == "not_captured"`, in which case the original Reason_Code is included.
 
 **Validates: Requirements 7.2, 7.3, 7.4, 7.5, 7.6**
 

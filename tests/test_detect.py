@@ -2057,3 +2057,248 @@ def test_an_unresolvable_dash_c_dir_unresolves_relative_targets_only(
     assert resolve_match_targets(match, base) == tuple(
         ResolvedTarget(p, p if p.startswith("/") else None, False) for p in paths
     )
+
+
+# ---------------------------------------------------------------------------
+# Property 6: All matched patterns in a command are reported (task 2.10)
+#
+# For a compound command built from any subset of the nine families, with
+# repeats and non-matching segments mixed in, match_command reports every
+# distinct Pattern_Id present, each once, in first-seen order. The per-segment
+# matches and the pattern_ids tuple stay consistent. Command text is synthetic.
+# No filesystem.
+# ---------------------------------------------------------------------------
+
+P6_SETTINGS = settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
+)
+
+
+def _p6_dedupe(items):
+    seen = []
+    for item in items:
+        if item not in seen:
+            seen.append(item)
+    return tuple(seen)
+
+
+@st.composite
+def p6_compound(draw):
+    """A compound command made of family segments (repeats allowed) and benign ones.
+
+    Returns (command text, ids of the family segments in order, segment count).
+    """
+    parts: list[tuple[str, PatternId | None]] = []
+    count = draw(st.integers(min_value=1, max_value=7))
+    for _ in range(count):
+        if draw(st.integers(min_value=0, max_value=3)) == 0:
+            parts.append((draw(_p3_benign), None))
+        else:
+            family = draw(st.sampled_from(list(PatternId)))
+            segment, expected = draw(P2_POSITIVE_BY_FAMILY[family])
+            assert expected is family
+            parts.append((segment, family))
+    seps = draw(
+        st.lists(st.sampled_from(P3_SEPARATORS), min_size=len(parts) - 1, max_size=len(parts) - 1)
+    )
+    text = _p3_join([p[0] for p in parts], seps)
+    return text, [p[1] for p in parts if p[1] is not None]
+
+
+def _p6_check_consistency(result, expected_ids):
+    # Every distinct Pattern_Id present is reported, once, in first-seen order.
+    assert result.pattern_ids == _p6_dedupe(expected_ids)
+    assert len(set(result.pattern_ids)) == len(result.pattern_ids)
+    # matches and pattern_ids agree with each other.
+    assert [m.pattern_id for m in result.matches] == list(expected_ids)
+    assert result.pattern_ids == _p6_dedupe(m.pattern_id for m in result.matches)
+    assert {m.pattern_id for m in result.matches} == set(result.pattern_ids)
+    assert not result.tokenize_failed
+    assert not result.parse_failure
+
+
+# Feature: reliquary-core, Property 6: All matched patterns in a command are reported
+@P6_SETTINGS
+@given(p6_compound())
+def test_compound_command_reports_every_distinct_pattern_id_once_in_first_seen_order(case):
+    text, expected = case
+    _p6_check_consistency(match_command(text), expected)
+
+
+# Feature: reliquary-core, Property 6: All matched patterns in a command are reported
+@P6_SETTINGS
+@given(
+    st.lists(st.sampled_from(list(PatternId)), min_size=1, max_size=9, unique=True),
+    st.data(),
+)
+def test_any_subset_of_families_in_any_order_is_reported_in_that_order(families, data):
+    segments = [data.draw(P2_POSITIVE_BY_FAMILY[f])[0] for f in families]
+    seps = data.draw(
+        st.lists(st.sampled_from(P3_SEPARATORS), min_size=len(segments) - 1, max_size=len(segments) - 1)
+    )
+    result = match_command(_p3_join(segments, seps))
+    assert result.pattern_ids == tuple(families)
+    _p6_check_consistency(result, families)
+
+
+# Feature: reliquary-core, Property 6: All matched patterns in a command are reported
+@P6_SETTINGS
+@given(st.data(), st.sampled_from(list(PatternId)), st.integers(min_value=2, max_value=4))
+def test_repeated_family_is_reported_once_but_every_segment_still_matches(data, family, times):
+    segments = [data.draw(P2_POSITIVE_BY_FAMILY[family])[0] for _ in range(times)]
+    seps = data.draw(
+        st.lists(st.sampled_from(P3_SEPARATORS), min_size=times - 1, max_size=times - 1)
+    )
+    result = match_command(_p3_join(segments, seps))
+    assert result.pattern_ids == (family,)
+    assert len(result.matches) == times
+    _p6_check_consistency(result, [family] * times)
+
+
+# Feature: reliquary-core, Property 6: All matched patterns in a command are reported
+@P6_SETTINGS
+@given(p6_compound(), st.sampled_from(["sh", "bash", "zsh"]))
+def test_wrapped_compound_command_reports_the_same_pattern_ids(case, shell):
+    text, expected = case
+    _p6_check_consistency(match_command(f"{shell} -c {shlex.quote(text)}"), expected)
+
+
+# ---------------------------------------------------------------------------
+# Property 7: Untokenizable but pattern-looking command text is flagged
+# (task 2.11)
+# ---------------------------------------------------------------------------
+
+P7_SETTINGS = settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
+)
+
+P7_KEYWORDS = ("git", "rm", "mv", "find")
+# Words with no quote, backslash, operator, hyphen or slash, so that a word is
+# a keyword only when it is exactly one of P7_KEYWORDS.
+P7_PLAIN_WORD = st.text(
+    alphabet="abcdefghijklmnopqrstuvwxyz0123456789_.", min_size=1, max_size=8
+).filter(lambda w: w not in P7_KEYWORDS)
+P7_PLAIN_WORDS = st.lists(P7_PLAIN_WORD, min_size=0, max_size=5)
+P7_KEYWORD_WORD = st.builds(
+    lambda prefix, kw: prefix + kw,
+    st.sampled_from(["", "", "/usr/bin/", "./", "/bin/"]),
+    st.sampled_from(P7_KEYWORDS),
+)
+# Endings that the tokenizer cannot parse: an unterminated quote or a
+# trailing backslash.
+P7_BAD_ENDING = st.sampled_from([" '", ' "', " 'x y", ' "x y', " \\", "\\"])
+
+
+@st.composite
+def p7_with_keyword(draw):
+    """Unparsable text that contains a word beginning a supported pattern."""
+    before = draw(P7_PLAIN_WORDS)
+    after = draw(P7_PLAIN_WORDS)
+    keyword = draw(P7_KEYWORD_WORD)
+    ending = draw(P7_BAD_ENDING)
+    return " ".join([*before, keyword, *after]) + ending
+
+
+@st.composite
+def p7_keyword_inside_unbalanced_quote(draw):
+    """The keyword sits after the opening quote that never closes."""
+    before = draw(P7_PLAIN_WORDS)
+    quote = draw(st.sampled_from(["'", '"']))
+    keyword = draw(P7_KEYWORD_WORD)
+    after = draw(P7_PLAIN_WORDS)
+    return " ".join(before) + f" {quote}" + " ".join([keyword, *after])
+
+
+@st.composite
+def p7_without_keyword(draw):
+    """Unparsable text with no word that begins a supported pattern."""
+    words = draw(P7_PLAIN_WORDS)
+    return " ".join(words) + draw(P7_BAD_ENDING)
+
+
+@st.composite
+def p7_clean(draw):
+    """Tokenizable text, with or without keywords and balanced quotes."""
+    words = draw(
+        st.lists(
+            st.one_of(
+                P7_PLAIN_WORD,
+                P7_KEYWORD_WORD,
+                P7_PLAIN_WORD.map(lambda w: f"'{w}'"),
+                P7_PLAIN_WORD.map(lambda w: f'"{w}"'),
+                st.sampled_from(P7_KEYWORDS).map(lambda w: f'"{w} x"'),
+            ),
+            min_size=0,
+            max_size=6,
+        )
+    )
+    return " ".join(words)
+
+
+# Feature: reliquary-core, Property 7: Untokenizable but pattern-looking command text is flagged
+@P7_SETTINGS
+@given(p7_with_keyword())
+def test_untokenizable_text_with_a_pattern_word_sets_parse_failure(text):
+    assert tokenize(text).parse_failure
+    result = match_command(text)
+    assert result.tokenize_failed
+    assert result.parse_failure
+
+
+# Feature: reliquary-core, Property 7: Untokenizable but pattern-looking command text is flagged
+@P7_SETTINGS
+@given(p7_keyword_inside_unbalanced_quote())
+def test_pattern_word_after_an_unclosed_quote_still_sets_parse_failure(text):
+    result = match_command(text)
+    assert result.tokenize_failed
+    assert result.parse_failure
+
+
+# Feature: reliquary-core, Property 7: Untokenizable but pattern-looking command text is flagged
+@P7_SETTINGS
+@given(p7_without_keyword())
+def test_untokenizable_text_without_a_pattern_word_only_sets_tokenize_failed(text):
+    result = match_command(text)
+    assert result.tokenize_failed
+    assert not result.parse_failure
+    assert result.pattern_ids == ()
+
+
+# Feature: reliquary-core, Property 7: Untokenizable but pattern-looking command text is flagged
+@P7_SETTINGS
+@given(p7_clean())
+def test_clean_text_sets_neither_failure_flag(text):
+    result = match_command(text)
+    assert not result.tokenize_failed
+    assert not result.parse_failure
+
+
+# Feature: reliquary-core, Property 7: Untokenizable but pattern-looking command text is flagged
+@P7_SETTINGS
+@given(st.text(max_size=80))
+def test_parse_failure_is_tokenize_failed_and_a_pattern_word_for_any_text(text):
+    result = match_command(text)
+    assert result.parse_failure == (result.tokenize_failed and mentions_pattern_keyword(text))
+    if result.parse_failure:
+        assert result.tokenize_failed
+
+
+# Feature: reliquary-core, Property 7: Untokenizable but pattern-looking command text is flagged
+@P7_SETTINGS
+@given(
+    st.sampled_from(["sh", "bash", "zsh"]),
+    P7_KEYWORD_WORD,
+    P7_PLAIN_WORDS,
+    st.sampled_from(["'oops", "\\"]),
+)
+def test_unparsable_wrapped_script_with_a_pattern_word_sets_parse_failure(
+    shell, keyword, words, bad_tail
+):
+    script = " ".join([keyword, *words]) + " " + bad_tail
+    result = match_command(f'{shell} -c "{script}"' if bad_tail != "\\" else f"{shell} -c '{script}'")
+    assert result.tokenize_failed
+    assert result.parse_failure

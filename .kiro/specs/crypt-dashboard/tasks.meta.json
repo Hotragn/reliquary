@@ -23,6 +23,22 @@
     "4.4 Write property test for status rendering": {
       "status": "passed",
       "lastRunTimestamp": 1796078432925
+    },
+    "4.5 Write property test for verified badges": {
+      "status": "passed",
+      "lastRunTimestamp": 1796079020882
+    },
+    "4.6 Write property test for recoverability labels": {
+      "status": "passed",
+      "lastRunTimestamp": 1796079020984
+    },
+    "4.7 Write property test for the can-be-raised tally": {
+      "status": "passed",
+      "lastRunTimestamp": 1796079021340
+    },
+    "5.6 Write property test for allowed methods": {
+      "status": "passed",
+      "lastRunTimestamp": 1796079199977
     }
   },
   "executionHistory": {
@@ -251,6 +267,11 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796078315376
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078771080
       }
     ],
     "6.2 Create the JavaScript modules in `static/js/`": [
@@ -258,6 +279,11 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796078315386
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078771063
       }
     ],
     "2.4 Write property test for POST gating order": [
@@ -265,6 +291,11 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796078315809
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078771114
       }
     ],
     "4.4 Write property test for status rendering": [
@@ -272,6 +303,11 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796078316157
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078771051
       }
     ],
     "7.2 Write property test for export site structure": [
@@ -279,6 +315,203 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796078316541
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078771104
+      }
+    ],
+    "6. Implement the static front end": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078771067
+      }
+    ],
+    "5. Implement `server.py` (Live_Mode HTTP server)": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078771084
+      }
+    ],
+    "3.4 Write property test for per-manifest prefix isolation": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078782696
+      }
+    ],
+    "4.5 Write property test for verified badges": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078782705
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079214393
+      }
+    ],
+    "4.6 Write property test for recoverability labels": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078782712
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079214415
+      }
+    ],
+    "4.7 Write property test for the can-be-raised tally": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078782726
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079214430
+      }
+    ],
+    "5.4 Write unit and example tests for server startup, routing and list scope": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078783161
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079214774
+      }
+    ],
+    "5.5 Write property test for the Host gate": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078783824
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079215423
+      }
+    ],
+    "5.6 Write property test for allowed methods": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078784156
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079216158
+      }
+    ],
+    "7.3 Write property test for export field fidelity": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078785161
+      }
+    ],
+    "7.4 Write property test for blob presence flags": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078785458
+      }
+    ],
+    "7.5 Write property test for unsafe destinations": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078786165
+      }
+    ],
+    "6.3 Write property test that no em or en dash appears in UI output": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078786806
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079216777
+      }
+    ],
+    "6.4 Write property test that no out-of-scope term appears": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078787458
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079217441
+      }
+    ],
+    "6.5 Write property test for palette contrast": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078787793
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079217700
+      }
+    ],
+    "4.8 Write property test for grave detail completeness": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079223621
+      }
+    ],
+    "4.9 Write property test for grave list ordering, filtering and limits": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079223629
+      }
+    ],
+    "4.10 Write property test for corrupted manifests in the list": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079223636
+      }
+    ],
+    "5.7 Write property test for hardening headers": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079223643
+      }
+    ],
+    "5.8 Write property test for static path containment": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079224272
+      }
+    ],
+    "5.9 Write property test for Content-Type mapping": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796079224295
       }
     ]
   }

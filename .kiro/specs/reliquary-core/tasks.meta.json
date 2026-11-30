@@ -59,6 +59,18 @@
     "7.7 Write property test for existing targets and overwrite": {
       "status": "passed",
       "lastRunTimestamp": 1796078386871
+    },
+    "2.9 Write property test for `-C` and non-leading `cd` resolution": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078673637
+    },
+    "7.8 Write property test for idempotent restore": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078752358
+    },
+    "7.9 Write property test for Workspace containment": {
+      "status": "passed",
+      "lastRunTimestamp": 1796079017190
     }
   },
   "executionHistory": {
@@ -242,6 +254,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796078279510
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078687938
       }
     ],
     "2.10 Write property test for reporting all matched patterns": [
@@ -249,6 +266,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209093
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078694944
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078762994
       }
     ],
     "2.11 Write property test for flagging untokenizable pattern-like text": [
@@ -256,6 +283,21 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209097
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078768716
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796079204860
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796079206376
       }
     ],
     "2.12 Write property test for unresolvable token classification": [
@@ -530,6 +572,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796078279521
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078688934
       }
     ],
     "5.1 Implement `store.prune(older_than_days, confirm)`": [
@@ -661,6 +708,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796078279869
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078687239
       }
     ],
     "6.7 Write the `git_reset_hard` pattern test": [
@@ -668,6 +720,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209221
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078694955
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078763691
       }
     ],
     "6.8 Write the `git_checkout` pattern test": [
@@ -675,6 +737,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209226
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078769259
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796079029297
       }
     ],
     "6.9 Write the `git_restore` pattern test": [
@@ -971,6 +1043,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796078280156
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078688590
       }
     ],
     "7.8 Write property test for idempotent restore": [
@@ -978,6 +1055,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209413
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078695048
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078763949
       }
     ],
     "7.9 Write property test for Workspace containment": [
@@ -985,6 +1072,16 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209416
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078769640
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796079029285
       }
     ],
     "7.10 Write property test for preview": [
@@ -1314,6 +1411,13 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796077983621
+      }
+    ],
+    "4. Implement `manifest.py` (schema, status, atomic IO, shared lookups)": [
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078688940
       }
     ]
   }

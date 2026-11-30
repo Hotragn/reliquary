@@ -48,7 +48,7 @@ Key decisions carried from the design:
     - **Property 25: Token comparison is exact**
     - **Validates: Requirements 12.5**
 
-  - [-]* 2.4 Write property test for POST gating order
+  - [x]* 2.4 Write property test for POST gating order
     - **Property 26: Both authenticated POST routes enforce identical gating, in order**
     - Generate header and body combinations and assert the first failing check decides the status
     - **Validates: Requirements 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12**
@@ -71,7 +71,7 @@ Key decisions carried from the design:
     - **Property 49: The `command` field is always left exactly as recorded**
     - **Validates: Requirements 19.3**
 
-  - [ ]* 3.4 Write property test for per-manifest prefix isolation
+  - [-]* 3.4 Write property test for per-manifest prefix isolation
     - **Property 52: Distinct manifests' prefixes never cross-contaminate**
     - **Validates: Requirements 19.8**
 
@@ -98,33 +98,33 @@ Key decisions carried from the design:
     - Offer no overwrite field anywhere in these structures
     - _Requirements: 9.2, 9.3, 9.4, 9.5, 9.7, 9.8, 9.9, 10.5, 11.1, 11.7, 11.8, 11.9, 11.10_
 
-  - [-]* 4.4 Write property test for status rendering
+  - [x]* 4.4 Write property test for status rendering
     - **Property 29: Status rendering is exact, distinct, and reserves favorable language**
     - Put in `tests/test_view.py`
     - **Validates: Requirements 5.1, 5.2, 5.3, 5.4, 5.5, 5.7, 5.8, 15.3**
 
-  - [ ]* 4.5 Write property test for verified badges
+  - [x]* 4.5 Write property test for verified badges
     - **Property 20: Verified-badge rendering is total and exact**
     - **Validates: Requirements 11.1, 11.2, 11.3, 11.4, 11.5**
 
-  - [ ]* 4.6 Write property test for recoverability labels
+  - [x]* 4.6 Write property test for recoverability labels
     - **Property 11: Recoverability labeling is total and exact**
     - **Validates: Requirements 7.2, 7.3, 7.4, 7.5, 7.6**
 
-  - [ ]* 4.7 Write property test for the can-be-raised tally
+  - [x]* 4.7 Write property test for the can-be-raised tally
     - **Property 12: The "can be raised" count matches the tally**
     - **Validates: Requirements 7.8**
 
-  - [ ]* 4.8 Write property test for grave detail completeness
+  - [-]* 4.8 Write property test for grave detail completeness
     - **Property 30: Grave detail rendering is complete and counts are consistent**
     - **Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5**
 
-  - [ ]* 4.9 Write property test for grave list ordering, filtering and limits
+  - [-]* 4.9 Write property test for grave list ordering, filtering and limits
     - **Property 7: Grave list respects ordering, workspace scope, status filter, and limit bounds**
     - Cover ordering, status filter, limit clamping and `total` here; workspace scope is covered by the server list test in task 5.4
     - **Validates: Requirements 4.1, 4.3, 4.4, 4.5, 4.6, 4.7**
 
-  - [ ]* 4.10 Write property test for corrupted manifests in the list
+  - [-]* 4.10 Write property test for corrupted manifests in the list
     - **Property 8: A corrupted Manifest is reported, not fatal, in the list**
     - **Validates: Requirements 4.8**
 
@@ -166,7 +166,7 @@ Key decisions carried from the design:
     - Use Captured_Files whose Blob bytes are random, large, binary and unicode, and assert those bytes never appear in any list, detail, preview or raise structure
     - **Validates: Requirements 8.1, 8.2, 8.3**
 
-- [ ] 5. Implement `server.py` (Live_Mode HTTP server)
+- [x] 5. Implement `server.py` (Live_Mode HTTP server)
   - [x] 5.1 Implement the server skeleton in `src/reliquary/crypt/server.py`
     - `serve(port, workspace)`: bind 127.0.0.1 only (default port 8765, `0` selects an unused port), generate the Session_Token, print `http://127.0.0.1:<port>/`, close the socket and exit 0 on interrupt, print an error naming the port and error class to stderr and exit non-zero when bind fails
     - `CryptRequestHandler`: Host check first (403, no Store read), method check (405 for anything but GET and POST), hardening headers on every response (`X-Content-Type-Options: nosniff`, same-origin no-framing `Content-Security-Policy`, no `Access-Control-Allow-Origin`, `Cache-Control: no-store` on `/api/`)
@@ -182,36 +182,36 @@ Key decisions carried from the design:
     - No route returns Blob or workspace file bytes; no route deletes or modifies the Store
     - _Requirements: 4.1, 4.4, 4.5, 4.6, 6.7, 6.8, 7.1, 8.1, 10.6, 13.2, 13.3_
 
-  - [-] 5.3 Implement the POST routes in `server.py`
+  - [x] 5.3 Implement the POST routes in `server.py`
     - `POST /api/graves/{event_id}/preview` and `POST /api/graves/{event_id}/raise`: run `auth.validate_post` before anything else; reject non-string path entries with 400; reject any `overwrite` value other than JSON `false` with 400; call `restore.preview` or `restore.restore` with `overwrite=False` regardless of the body; return `view.to_raise_preview` or `view.to_raise_response`
     - Unknown Event_Id yields 404 naming it, with no Restore_Engine call
     - POST is accepted only on these two routes
     - Contain no restore logic, no Blob reads, no SHA-256 for restore
     - _Requirements: 9.1, 9.2, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 12.4, 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12, 13.3, 13.4_
 
-  - [ ]* 5.4 Write unit and example tests for server startup, routing and list scope
+  - [x]* 5.4 Write unit and example tests for server startup, routing and list scope
     - Put in `tests/test_server.py`
     - Cover: root page shape and embedded config, bind failure message, port `0`, interrupt exit code, empty Store not created, `--workspace` scope versus all workspaces (the workspace part of Property 7), empty-state data, access log omits token and bodies
     - _Requirements: 1.1, 1.2, 1.3, 1.6, 1.7, 4.4, 4.5, 4.9, 12.2, 13.2, 13.5_
 
-  - [ ]* 5.5 Write property test for the Host gate
+  - [x]* 5.5 Write property test for the Host gate
     - **Property 1: Host header gates every request**
     - **Validates: Requirements 2.1**
 
-  - [ ]* 5.6 Write property test for allowed methods
+  - [x]* 5.6 Write property test for allowed methods
     - **Property 2: Only GET and POST are ever accepted**
     - **Validates: Requirements 2.2, 2.3**
 
-  - [ ]* 5.7 Write property test for hardening headers
+  - [-]* 5.7 Write property test for hardening headers
     - **Property 3: Hardening headers are present on every response**
     - **Validates: Requirements 2.4, 2.5, 2.6**
 
-  - [ ]* 5.8 Write property test for static path containment
+  - [-]* 5.8 Write property test for static path containment
     - **Property 4: Static file serving cannot escape `static/`**
     - Include `..`, URL-encoded traversal and absolute path inputs
     - **Validates: Requirements 3.5**
 
-  - [ ]* 5.9 Write property test for Content-Type mapping
+  - [-]* 5.9 Write property test for Content-Type mapping
     - **Property 5: Content-Type matches the file extension**
     - **Validates: Requirements 3.6**
 
@@ -253,7 +253,7 @@ Key decisions carried from the design:
     - **Property 13: No file content ever appears in a crypt output** (server level: responses, 500 bodies and access log lines)
     - **Validates: Requirements 8.1, 8.2, 8.3**
 
-- [ ] 6. Implement the static front end
+- [x] 6. Implement the static front end
   - [x] 6.1 Create `static/index.html` and `static/css/theme.css`
     - Semantic landmarks and headings, a `<script id="reliquary-config" type="application/json">__RELIQUARY_CONFIG__</script>` placeholder block, script tags for `js/api.js`, `js/data.js`, `js/render.js`, `js/app.js`, an ARIA live region, a dialog container for the Raise preview, and the honest statement on every view
     - Define the palette tokens from the design as CSS custom properties (`--stone-bg`, `--parchment-text`, the four candle accents, `--focus-ring`) and tune the values so contrast meets 4.5 to 1 for body text and 3 to 1 for accents and focus ring
@@ -262,7 +262,7 @@ Key decisions carried from the design:
     - Total static assets under 1 MiB, no em or en dashes
     - _Requirements: 3.2, 3.3, 3.4, 5.2, 14.1, 14.3, 14.5, 14.6, 14.7, 14.8, 14.9, 15.1, 15.4, 15.5, 15.6, 16.1, 16.5_
 
-  - [-] 6.2 Create the JavaScript modules in `static/js/`
+  - [x] 6.2 Create the JavaScript modules in `static/js/`
     - `data.js`: Export_Mode loaders for `data/graves.json` and `data/graves/<id>.json`; a missing or unparsable file produces one error naming that file while the remaining Graves still render; sends no POST
     - `api.js`: Live_Mode fetch wrappers for the Crypt_API; Raise and preview calls send the `X-Reliquary-Session-Token` header and JSON body without any overwrite field
     - `render.js`: DOM building shared by both modes, rendering `view.py` output verbatim (labels, badges, notes, counts); no restore logic and no overwrite option
@@ -270,17 +270,17 @@ Key decisions carried from the design:
     - No em or en dashes in string literals
     - _Requirements: 3.3, 4.2, 4.3, 4.7, 4.8, 4.9, 9.1, 9.3, 9.5, 9.6, 9.7, 9.8, 9.9, 10.7, 11.1, 11.9, 12.4, 14.2, 14.4, 16.5, 18.1, 18.2, 18.3, 18.4, 18.5, 18.7, 18.8_
 
-  - [ ]* 6.3 Write property test that no em or en dash appears in UI output
+  - [x]* 6.3 Write property test that no em or en dash appears in UI output
     - **Property 33: No em dash or en dash in anything the UI emits**
     - Scan every static asset, every server message string, and the `reliquary crypt --help` text; include a generated-text case proving the scanner flags U+2014 and U+2013
     - Put in `tests/test_crypt_static.py`
     - **Validates: Requirements 16.5, 20.6**
 
-  - [ ]* 6.4 Write property test that no out-of-scope term appears
+  - [x]* 6.4 Write property test that no out-of-scope term appears
     - **Property 34: No out-of-scope reference in anything the UI emits**
     - **Validates: Requirements 16.6**
 
-  - [ ]* 6.5 Write property test for palette contrast
+  - [x]* 6.5 Write property test for palette contrast
     - **Property 36: The defined palette meets its contrast thresholds**
     - Parse the custom properties from the real `theme.css` and compute WCAG ratios
     - **Validates: Requirements 14.1, 14.3**
@@ -316,20 +316,20 @@ Key decisions carried from the design:
     - Copy no Blob and no workspace file; modify nothing in the Store; the exported data holds no Session_Token
     - _Requirements: 8.4, 17.1, 17.2, 17.3, 17.4, 17.5, 17.6, 17.7, 17.8, 17.9, 17.10, 17.11, 17.12, 17.13, 17.14, 18.6, 19.1, 19.2, 19.3, 19.4, 19.5, 19.6, 19.7, 19.8_
 
-  - [-]* 7.2 Write property test for export site structure
+  - [x]* 7.2 Write property test for export site structure
     - **Property 37: Export site structure is complete for any manifest set**
     - Put in `tests/test_export.py`
     - **Validates: Requirements 17.2, 17.6**
 
-  - [ ]* 7.3 Write property test for export field fidelity
+  - [-]* 7.3 Write property test for export field fidelity
     - **Property 38: Exported Grave data is field-faithful, modulo redaction and source**
     - **Validates: Requirements 17.4, 17.7, 17.8, 19.7**
 
-  - [ ]* 7.4 Write property test for blob presence flags
+  - [-]* 7.4 Write property test for blob presence flags
     - **Property 39: Exported blob-presence flags reflect the Store at export time**
     - **Validates: Requirements 17.5**
 
-  - [ ]* 7.5 Write property test for unsafe destinations
+  - [-]* 7.5 Write property test for unsafe destinations
     - **Property 40: An unsafe export destination is always refused before any write**
     - **Validates: Requirements 17.9, 17.13**
 

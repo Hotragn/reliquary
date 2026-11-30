@@ -911,3 +911,304 @@ def test_property_37_existing_targets_refused_by_type(
             assert entry.outcome == Outcome.RESTORED_VERIFIED
             assert entry.verified is True
             assert (env.workspace / rel).read_bytes() == current_bytes
+
+
+# ---------------------------------------------------------------------------
+# Property 38: Restore is idempotent (task 7.8)
+# ---------------------------------------------------------------------------
+
+
+def _workspace_state(env: Env) -> dict[str, tuple[bytes, int]]:
+    """Relative path to (bytes, mtime_ns) for every file in the Workspace."""
+    return {
+        p.relative_to(env.workspace).as_posix(): (p.read_bytes(), p.stat().st_mtime_ns)
+        for p in env.workspace.rglob("*")
+        if p.is_file()
+    }
+
+
+# Feature: reliquary-core, Property 38: Restore is idempotent
+@settings(max_examples=150, deadline=None)
+@given(data=st.data(), files=file_sets(max_files=8))
+def test_property_38_restore_is_idempotent(data, files):
+    """**Validates: Requirements 16.6**
+
+    Restore the same grave and selection twice. The second restore leaves every
+    byte (and mtime) written by the first unchanged, records refused_exists with
+    target_exists for each file the first restored_verified, adds nothing to the
+    Store, and appends a second Restore_Record without disturbing the first.
+    """
+    rels = sorted(files)
+    # Some targets already exist before the first restore, so it refuses those.
+    preexisting = set(data.draw(st.sets(st.sampled_from(rels)), label="preexisting"))
+    selection = data.draw(
+        st.one_of(st.none(), st.sets(st.sampled_from(rels), min_size=1).map(sorted)),
+        label="selection",
+    )
+
+    with grave_env() as env:
+        grave = make_grave(env, files)
+        for rel in preexisting:
+            put(env, rel, b"current bytes that must survive")
+
+        first = restore.restore(grave.event_id, selection)
+        assert first.recorded is True
+
+        selected = set(rels) if selection is None else set(selection)
+        first_by_path = {e.path: e for e in first.entries}
+        assert sorted(first_by_path) == rels
+        first_restored = {
+            rel for rel, e in first_by_path.items() if e.outcome == Outcome.RESTORED_VERIFIED
+        }
+        # Sanity on the setup: exactly the selected, absent targets were restored.
+        assert first_restored == selected - preexisting
+
+        state_after_first = _workspace_state(env)
+        blobs_after_first = blob_files()
+        record_after_first = grave.manifest().restore_records[0]
+        assert len(grave.manifest().restore_records) == 1
+        for rel in first_restored:
+            assert state_after_first[rel][0] == files[rel]
+
+        second = restore.restore(grave.event_id, selection)
+
+        # The workspace is identical to the state after the first restore.
+        assert _workspace_state(env) == state_after_first
+        # Nothing was displaced or added to the Store.
+        assert blob_files() == blobs_after_first
+
+        second_by_path = {e.path: e for e in second.entries}
+        assert sorted(second_by_path) == rels
+        for rel in rels:
+            entry = second_by_path[rel]
+            if rel in selected:
+                # Every selected file now exists, so every one is refused.
+                assert entry.outcome == Outcome.REFUSED_EXISTS
+                assert entry.outcome_reason == OutcomeReason.TARGET_EXISTS
+                assert entry.verified is False
+                assert entry.displaced_blob is None
+            else:
+                assert entry.outcome == Outcome.NOT_REQUESTED
+                assert entry.outcome_reason == OutcomeReason.NOT_SELECTED
+        for rel in first_restored:
+            assert second_by_path[rel].outcome == Outcome.REFUSED_EXISTS
+        assert second.summary[Outcome.REFUSED_EXISTS.value] == len(selected)
+        assert second.summary[Outcome.RESTORED_VERIFIED.value] == 0
+        assert second.all_selected_verified is False
+        assert second.recorded is True
+
+        # A second Restore_Record was appended and the first is undisturbed.
+        records = grave.manifest().restore_records
+        assert len(records) == 2
+        assert records[0] == record_after_first
+        assert {e.path: e.outcome for e in records[1].entries} == {
+            rel: e.outcome for rel, e in second_by_path.items()
+        }
+        for directory in {env.workspace, *(p.parent for p in env.workspace.rglob("*") if p.is_file())}:
+            assert restore_temp_files(directory) == []
+
+
+# ---------------------------------------------------------------------------
+# Property 39: Workspace containment is absolute and request-independent (task 7.9)
+# ---------------------------------------------------------------------------
+
+import contextlib  # noqa: E402
+
+_ESCAPE_KINDS = (
+    "absolute_outside",
+    "absolute_inside",
+    "dotdot_out",
+    "dotdot_mid",
+    "dotdot_deep",
+    "symlink_top",
+    "symlink_nested",
+    "symlink_parent",
+    "symlink_chain",
+)
+
+_NAME = st.text(alphabet="abcdefgh", min_size=1, max_size=6).map(lambda s: s + ".txt")
+
+
+def _escape_path(env: Env, kind: str, name: str) -> str:
+    """A Manifest-recorded path that tries to leave the Workspace (or is not relative)."""
+    outside = env.base / "outside"
+    return {
+        "absolute_outside": str(outside / name),
+        "absolute_inside": str(env.workspace / name),
+        "dotdot_out": f"../outside/{name}",
+        "dotdot_mid": f"sub/../{name}",
+        "dotdot_deep": f"a/b/../../../outside/{name}",
+        "symlink_top": f"link/{name}",
+        "symlink_nested": f"d/link2/sub/{name}",
+        "symlink_parent": f"uplink/outside/{name}",
+        "symlink_chain": f"chain/{name}",
+    }[kind]
+
+
+def _build_escape_infrastructure(env: Env) -> None:
+    """Create the sibling outside directory and the symlinked ancestors inside the Workspace."""
+    outside = env.base / "outside"
+    outside.mkdir()
+    (outside / "seed.bin").write_bytes(b"outside seed bytes")
+    (env.base / "sentinel.txt").write_bytes(b"sibling sentinel bytes")
+    ws = env.workspace
+    os.symlink(outside, ws / "link")
+    (ws / "d").mkdir()
+    os.symlink(outside, ws / "d" / "link2")
+    os.symlink(env.base, ws / "uplink")
+    os.symlink(ws / "hop", ws / "chain")
+    os.symlink(outside, ws / "hop")
+
+
+def _tree_snapshot(root: Path, skip: frozenset[str] = frozenset()) -> dict:
+    """Map every entry under ``root`` (not following links) to what it is.
+
+    Files map to their bytes and mtime, links to their target, directories to a
+    marker. Top-level names in ``skip`` are ignored.
+    """
+    snap: dict[str, object] = {}
+    for current, dirs, files in os.walk(root, followlinks=False):
+        here = Path(current)
+        if here == root:
+            dirs[:] = [d for d in dirs if d not in skip]
+            files = [f for f in files if f not in skip]
+        for name in [*dirs, *files]:
+            path = here / name
+            rel = path.relative_to(root).as_posix()
+            mode = os.lstat(path).st_mode
+            if stat.S_ISLNK(mode):
+                snap[rel] = ("link", os.readlink(path))
+            elif stat.S_ISDIR(mode):
+                snap[rel] = ("dir",)
+            else:
+                snap[rel] = ("file", path.read_bytes(), os.lstat(path).st_mtime_ns)
+    # os.walk lists a symlink to a directory under dirs but does not descend.
+    return snap
+
+
+def _outside_snapshot(env: Env) -> dict:
+    """Everything beside the Workspace and the Store under the shared temp base."""
+    return _tree_snapshot(env.base, skip=frozenset({"ws", "home"}))
+
+
+# Feature: reliquary-core, Property 39: Workspace containment is absolute and request-independent
+@settings(max_examples=150, deadline=None)
+@given(
+    data=st.data(),
+    escapes=st.dictionaries(
+        st.tuples(st.sampled_from(_ESCAPE_KINDS), _NAME),
+        st.binary(max_size=48),
+        min_size=1,
+        max_size=6,
+    ),
+    safe=st.dictionaries(_NAME, st.binary(max_size=48), max_size=3),
+    overwrite=st.booleans(),
+    outside_collisions=st.booleans(),
+)
+def test_property_39_workspace_containment_is_absolute(
+    data, escapes, safe, overwrite, outside_collisions
+):
+    """**Validates: Requirements 18.1, 18.2, 18.3**
+
+    A Manifest whose recorded paths are absolute, contain "..", or run through a
+    symlinked ancestor is contained. In preview and in a real restore, with or
+    without the Overwrite_Flag and whatever selection the caller gives, each such
+    path is failed/outside_workspace, nothing is written, replaced or created
+    outside the Workspace (a sibling directory and the shared base are
+    snapshotted), and no Displaced_Blob is made. Paths that are safe still
+    restore. The decision uses the Workspace in the Manifest, so it does not
+    depend on the process working directory.
+    """
+    with grave_env() as env:
+        _build_escape_infrastructure(env)
+
+        files: dict[str, bytes] = {}
+        for (kind, name), content in escapes.items():
+            files[_escape_path(env, kind, name)] = content
+        escape_paths = set(files)
+        safe_paths = {f"safe/{n}": c for n, c in safe.items()}
+        files.update(safe_paths)
+
+        if outside_collisions:
+            # Existing files at the escape targets, which a bug would clobber.
+            for (kind, name), _content in escapes.items():
+                if kind in ("absolute_outside", "dotdot_out", "dotdot_deep"):
+                    (env.base / "outside" / name).write_bytes(b"pre-existing outside bytes")
+
+        grave = make_grave(env, files)
+        keys = sorted(files)
+        extras = sorted({
+            f"../outside/unlisted-{n}" for n in ("a", "b")
+        } | {str(env.base / "outside" / "unlisted-abs.txt")})
+        selection = data.draw(
+            st.one_of(
+                st.none(),
+                st.lists(st.sampled_from(keys + extras), unique=True, max_size=len(keys) + len(extras)),
+            ),
+            label="selection",
+        )
+        selected = None if selection is None else set(selection)
+
+        outside_before = _outside_snapshot(env)
+        ws_before = _tree_snapshot(env.workspace)
+        blobs_before = blob_files()
+
+        def expected(rel: str):
+            if rel in extras:
+                return Outcome.FAILED, OutcomeReason.NOT_IN_GRAVE
+            if selected is not None and rel not in selected:
+                return Outcome.NOT_REQUESTED, OutcomeReason.NOT_SELECTED
+            if rel in escape_paths:
+                return Outcome.FAILED, OutcomeReason.OUTSIDE_WORKSPACE
+            return Outcome.RESTORED_VERIFIED, None
+
+        expected_paths = set(keys) | (set(extras) & (selected or set()))
+
+        def check_entries(result, is_preview: bool):
+            assert sorted(e.path for e in result.entries) == sorted(expected_paths)
+            for entry in result.entries:
+                outcome, reason = expected(entry.path)
+                assert (entry.outcome, entry.outcome_reason) == (outcome, reason), entry.path
+                if is_preview:
+                    assert entry.verified is None
+                else:
+                    assert (entry.verified is True) == (outcome == Outcome.RESTORED_VERIFIED)
+                assert entry.displaced_blob is None
+            assert result.would_displace == []
+
+        # The caller's working directory is the outside directory: if the engine
+        # took any base from the process rather than the Manifest, this exposes it.
+        with contextlib.chdir(env.base / "outside"):
+            previewed = restore.preview(grave.event_id, selection, overwrite)
+            check_entries(previewed, is_preview=True)
+            assert _outside_snapshot(env) == outside_before
+            assert _tree_snapshot(env.workspace) == ws_before
+            assert blob_files() == blobs_before
+            assert grave.manifest().restore_records == []
+
+            result = restore.restore(grave.event_id, selection, overwrite)
+
+        check_entries(result, is_preview=False)
+        assert result.recorded is True
+        assert _outside_snapshot(env) == outside_before
+        assert blob_files() == blobs_before
+
+        # Inside the Workspace only the selected safe files appeared.
+        ws_after = _tree_snapshot(env.workspace)
+        for rel, content in safe_paths.items():
+            if selected is None or rel in selected:
+                assert (env.workspace / rel).read_bytes() == content
+        new_entries = set(ws_after) - set(ws_before)
+        allowed_new = {"safe"} | {
+            rel for rel in safe_paths if selected is None or rel in selected
+        }
+        assert new_entries <= allowed_new
+        assert {k: v for k, v in ws_after.items() if k in ws_before and v != ws_before[k]} == {}
+
+        # The recorded history reflects the refusals without naming file bytes.
+        record = grave.manifest().restore_records[-1]
+        by_path = {e.path: e for e in record.entries}
+        for rel in escape_paths:
+            if selected is None or rel in selected:
+                assert by_path[rel].outcome == Outcome.FAILED
+                assert by_path[rel].outcome_reason == OutcomeReason.OUTSIDE_WORKSPACE
