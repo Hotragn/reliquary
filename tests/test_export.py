@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from dataclasses import replace
 from pathlib import Path
 
@@ -427,3 +428,320 @@ def test_unsafe_export_destination_is_refused_before_any_write(
         assert "error" in captured.err.lower()
         assert str(resolved) in (summary.error or "")
         assert captured.out == ""
+
+
+# ---------------------------------------------------------------------------
+# Property 41: A second export converges exactly to the current manifest set
+# ---------------------------------------------------------------------------
+
+# Files a user (not the builder) might leave in an export directory. None of
+# these names is ever written by the builder, so none is in the marker.
+_FOREIGN_NAMES = [
+    "notes.txt",
+    "data/graves/foreign.json",
+    "static/js/foreign.js",
+    "custom/dir/keep.bin",
+]
+
+
+@st.composite
+def _reexport_cases(draw):
+    ms = draw(helpers.manifest_lists(min_size=0, max_size=5))
+    n = len(ms)
+    mask = st.lists(st.booleans(), min_size=n, max_size=n)
+    return {
+        "manifests": ms,
+        "first": draw(mask),
+        "second": draw(mask),
+        "mutated": draw(mask),
+        "foreign": draw(
+            st.dictionaries(st.sampled_from(_FOREIGN_NAMES), st.binary(max_size=12), max_size=4)
+        ),
+        "redact_enabled": draw(st.booleans()),
+    }
+
+
+def _normalise_export_file(rel: str, data: bytes) -> object:
+    """Bytes of an export file, with the export time removed from the two files that carry it."""
+    if rel in ("data/graves.json", export.EXPORT_MARKER_NAME):
+        parsed = json.loads(data)
+        parsed.pop("export_time", None)
+        return parsed
+    return data
+
+
+# Feature: crypt-dashboard, Property 41: A second export converges exactly to the current manifest set
+@EXPORT_SETTINGS
+@given(case=_reexport_cases())
+def test_second_export_converges_to_current_manifest_set(tmp_path, case):
+    """**Validates: Requirements 17.10**"""
+    ms = case["manifests"]
+    redact_enabled = case["redact_enabled"]
+    foreign = case["foreign"]
+    with helpers.scratch_store(tmp_path) as synth:
+        for m, was_in in zip(ms, case["first"]):
+            if was_in:
+                synth.write_manifest(m)
+        dest = synth.root / "export"
+
+        first_summary = export.build(dest, redact_enabled=redact_enabled)
+        assert first_summary.ok
+        first_files = files_under(dest)
+        for m, was_in in zip(ms, case["first"]):
+            assert (f"data/graves/{m.event_id}.json" in first_files) is was_in
+
+        # Files the builder did not write.
+        for rel, data in foreign.items():
+            target = dest / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+        # Change the manifest set: remove some, add some, change some that stay.
+        current_ids = set()
+        for m, was_in, now_in, mutated in zip(ms, case["first"], case["second"], case["mutated"]):
+            if was_in and not now_in:
+                manifest_mod.manifest_path(m.event_id).unlink()
+            elif now_in:
+                synth.write_manifest(replace(m, command=m.command + " --changed") if mutated else m)
+                current_ids.add(m.event_id)
+
+        second_summary = export.build(dest, redact_enabled=redact_enabled)
+        assert second_summary.ok
+        assert second_summary.exported_count == len(current_ids)
+
+        second_files = files_under(dest)
+
+        # Files outside the marker are untouched.
+        for rel, data in foreign.items():
+            assert second_files[rel] == data, rel
+
+        # Stale grave files are gone, current ones are there.
+        for m, was_in, now_in in zip(ms, case["first"], case["second"]):
+            rel = f"data/graves/{m.event_id}.json"
+            assert (rel in second_files) is now_in, rel
+            if was_in and not now_in:
+                assert rel in first_files
+
+        # Everything the builder owns equals a fresh export of the new set.
+        fresh_dest = synth.root / "fresh"
+        assert export.build(fresh_dest, redact_enabled=redact_enabled).ok
+        fresh_files = files_under(fresh_dest)
+        mine = {rel: data for rel, data in second_files.items() if rel not in foreign}
+        assert set(mine) == set(fresh_files)
+        for rel in fresh_files:
+            assert _normalise_export_file(rel, mine[rel]) == _normalise_export_file(
+                rel, fresh_files[rel]
+            ), rel
+
+
+# ---------------------------------------------------------------------------
+# Property 42: A corrupted Manifest is reported, not fatal, during export
+# ---------------------------------------------------------------------------
+
+_CORRUPT_TEXTS = [
+    "",
+    "{",
+    "[]",
+    "null",
+    "not json at all",
+    "{}",
+    '{"schema_version": 999}',
+    '{"event_id": 5}',
+    "MISMATCH",  # replaced by a valid Manifest saved under the wrong file name
+]
+
+
+@st.composite
+def _corrupt_cases(draw):
+    manifests = draw(
+        helpers.manifest_lists(
+            min_size=0, max_size=3, workspaces=[_WS_MAIN, _WS_SIBLING]
+        )
+    )
+    corrupt = draw(
+        st.lists(
+            st.tuples(
+                st.text(alphabet="0123456789abcdef", min_size=1, max_size=8).map(
+                    lambda s: "corrupt" + s
+                ),
+                st.sampled_from(_CORRUPT_TEXTS),
+            ),
+            min_size=1,
+            max_size=3,
+            unique_by=lambda t: t[0],
+        )
+    )
+    return manifests, corrupt
+
+
+# Feature: crypt-dashboard, Property 42: A corrupted Manifest is reported, not fatal, during export
+@EXPORT_SETTINGS
+@given(
+    case=_corrupt_cases(),
+    source=st.sampled_from(["store", "store_ws", "dir", "dir_ws"]),
+    redact_enabled=st.booleans(),
+)
+def test_corrupt_manifest_is_reported_and_export_continues(
+    tmp_path, capsys, case, source, redact_enabled
+):
+    """**Validates: Requirements 17.11**"""
+    manifests, corrupt = case
+    with helpers.scratch_store(tmp_path) as synth:
+        from_dir = source.startswith("dir")
+        scoped = source.endswith("_ws")
+        texts = []
+        for name, text in corrupt:
+            if text == "MISMATCH":
+                text = manifest_mod.to_json(manifests[0]) if manifests else "{"
+            texts.append((name, text))
+
+        if from_dir:
+            manifests_dir = synth.root / "manifests_src"
+            manifests_dir.mkdir()
+            for m in manifests:
+                (manifests_dir / f"{m.event_id}.json").write_text(
+                    manifest_mod.to_json(m), encoding="utf-8"
+                )
+            for name, text in texts:
+                (manifests_dir / f"{name}.json").write_text(text, encoding="utf-8")
+            where = manifests_dir
+        else:
+            manifests_dir = None
+            for m in manifests:
+                synth.write_manifest(m)
+            for name, text in texts:
+                synth.write_corrupt_manifest(name, text)
+            where = store.manifests_dir()
+
+        valid = [m for m in manifests if not scoped or m.workspace == _WS_MAIN]
+        dest = synth.root / "export"
+        capsys.readouterr()
+
+        summary = export.build(
+            dest,
+            workspace=_WS_MAIN if scoped else None,
+            manifests_dir=manifests_dir,
+            redact_enabled=redact_enabled,
+        )
+        err_lines = capsys.readouterr().err.splitlines()
+
+        # Not fatal: the export succeeds and the counts add up.
+        assert summary.ok and summary.exit_code == 0
+        assert summary.exported_count == len(valid)
+        assert summary.skipped_count == len(texts)
+
+        # Each unparsable file is named with its path and a non-empty reason on stderr.
+        for name, _ in texts:
+            path = str(where / f"{name}.json")
+            prefix = f"skipped manifest {path}: "
+            assert any(
+                line.startswith(prefix) and line[len(prefix):].strip() for line in err_lines
+            ), path
+
+        # Every remaining grave is exported, and nothing else.
+        written = files_under(dest)
+        grave_files = {r for r in written if r.startswith("data/graves/")}
+        assert grave_files == {f"data/graves/{m.event_id}.json" for m in valid}
+        listing = json.loads(written["data/graves.json"])
+        assert listing["skipped_count"] == len(texts)
+        assert listing["total"] == len(valid)
+        assert {g["event_id"] for g in listing["graves"]} == {m.event_id for m in valid}
+        for name, _ in texts:
+            assert f"data/graves/{name}.json" not in written
+            assert str(where / f"{name}.json").encode("utf-8") not in b"".join(written.values())
+
+
+# ---------------------------------------------------------------------------
+# Property 43: Export never mutates the Store
+# ---------------------------------------------------------------------------
+
+
+def full_snapshot(root: Path) -> dict[str, object]:
+    """Every entry under root with bytes, permission bits and mtime, for a no-change check.
+
+    Files: bytes, mode and mtime. Directories: mode and mtime. Symlinks: target.
+    A root that does not exist is recorded as None, so creating the Store shows up.
+    """
+    root = Path(root)
+
+    def entry(path: Path) -> object:
+        info = os.lstat(path)
+        if stat.S_ISLNK(info.st_mode):
+            return ("link", os.readlink(path))
+        mode = stat.S_IMODE(info.st_mode)
+        if stat.S_ISDIR(info.st_mode):
+            return ("dir", mode, info.st_mtime_ns)
+        return ("file", mode, info.st_mtime_ns, path.read_bytes())
+
+    if not os.path.lexists(root):
+        return {".": None}
+    snap: dict[str, object] = {".": entry(root)}
+    if root.is_dir() and not root.is_symlink():
+        for p in sorted(root.rglob("*")):
+            snap[p.relative_to(root).as_posix()] = entry(p)
+    return snap
+
+
+_real_graves = st.lists(
+    st.dictionaries(
+        st.sampled_from(["a.txt", "b/c.bin", "d/e/f.dat"]),
+        st.binary(max_size=24),
+        min_size=0,
+        max_size=3,
+    ),
+    min_size=0,
+    max_size=2,
+)
+
+
+# Feature: crypt-dashboard, Property 43: Export never mutates the Store
+@EXPORT_SETTINGS
+@given(
+    manifests=helpers.manifest_lists(
+        min_size=0, max_size=3, workspaces=[_WS_MAIN, _WS_SIBLING], with_restore_records=True
+    ),
+    real_graves=_real_graves,
+    with_missing_blob=st.booleans(),
+    with_corrupt=st.booleans(),
+    source=st.sampled_from(["store", "workspace", "manifests_dir_store", "manifests_dir_copy"]),
+    redact_enabled=st.booleans(),
+)
+def test_export_never_mutates_the_store(
+    tmp_path, manifests, real_graves, with_missing_blob, with_corrupt, source, redact_enabled
+):
+    """**Validates: Requirements 17.12**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        for i, files in enumerate(real_graves):
+            missing = set(files) if (with_missing_blob and i == 0) else set()
+            synth.add_grave(files, missing_blobs=missing, workspace=_WS_MAIN if i % 2 else None)
+        if with_corrupt:
+            synth.write_corrupt_manifest("corrupt0", "{")
+
+        manifests_dir = None
+        workspace = None
+        if source == "workspace":
+            workspace = _WS_MAIN
+        elif source == "manifests_dir_store":
+            manifests_dir = store.manifests_dir()
+        elif source == "manifests_dir_copy":
+            manifests_dir = synth.root / "manifests_copy"
+            manifests_dir.mkdir()
+            for m in manifests:
+                (manifests_dir / f"{m.event_id}.json").write_text(
+                    manifest_mod.to_json(m), encoding="utf-8"
+                )
+
+        dest = synth.root / "export"
+        before = full_snapshot(synth.home)
+
+        summary = export.build(
+            dest,
+            workspace=workspace,
+            manifests_dir=manifests_dir,
+            redact_enabled=redact_enabled,
+        )
+
+        assert summary.ok
+        assert full_snapshot(synth.home) == before
