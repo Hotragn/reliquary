@@ -405,17 +405,17 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 9. Implement `mcp_server.py`
-  - [-] 9.1 Implement the JSON-RPC 2.0 stdio loop
+  - [x] 9.1 Implement the JSON-RPC 2.0 stdio loop
     - Read newline-delimited requests from stdin and write only JSON-RPC messages to stdout, with `if __name__ == "__main__"` so `python -m reliquary.mcp_server` works
     - Handle `initialize` (protocol version, server name, `tools` capability), `tools/list` (four tools with input schemas), error -32700 for invalid JSON, -32601 for unknown methods, and no response for notifications. Keep reading after an invalid line
     - _Requirements: 21.1, 21.2, 21.3, 21.4, 21.5, 21.7, 21.8_
 
-  - [-] 9.2 Implement the four tool handlers
+  - [x] 9.2 Implement the four tool handlers
     - `list_graves` (workspace default is the server's cwd via `manifest.workspace_for`, limit default 50, optional `status` filter, -32602 for an invalid status), `show_manifest`, `preview_restore` and `restore` (overwrite default false). Validate arguments and answer -32602 when they are missing or the wrong type
     - Call only `manifest.py`, `restore.py` and `store.py`. A tool exception becomes `isError: true` with a message limited to paths, counts and codes. Present `NOTHING_AT_RISK` graves with the shared text and a restorable count of 0. Expose no tool that deletes anything
     - _Requirements: 13.9, 14.1, 14.2, 21.6, 21.9, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 22.8, 22.9_
 
-  - [-] 9.3 Write unit tests for the MCP protocol
+  - [x] 9.3 Write unit tests for the MCP protocol
     - In `tests/test_mcp_server.py`: exact `initialize` and `tools/list` shapes (four tool names with schemas), and a subprocess smoke test of the stdio loop
     - _Requirements: 21.2, 21.3_
 
@@ -452,7 +452,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 22.6**
 
 - [ ] 10. Implement `cli.py`
-  - [~] 10.1 Implement the CLI skeleton and shared helpers
+  - [-] 10.1 Implement the CLI skeleton and shared helpers
     - Build the `argparse` parser with `install`, `list`, `show`, `restore` and `prune`. `--version` prints the version and the `TESTED_ON` line. Failures print a message to stderr and return a non-zero code, and `--json` is supported for `list` and `show`
     - Implement the Event_Id prefix resolver (unique prefix resolves, zero or several matches give an error naming the argument)
     - Add `[project.scripts] reliquary = "reliquary.cli:main"` to `pyproject.toml`
