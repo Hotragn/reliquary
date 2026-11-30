@@ -1,0 +1,87 @@
+# 2026-11-30 17:23:50 EST label=eval-harness model=claude-sonnet-5.5
+# prompt: Build the real-trial harness in eval/ (only touch files under eval/; two other Kiro sessions are implementing src/ in parallel, do not edit src/ or tests/). Purpose: clean end-to-end trials of Reliquary on kiro-cli 3.8.0 for three destructive command types: git_clean (git clean -fd removes untracked notes), git_reset_hard (git reset --hard discards uncommitted edits to tracked files), rm_rf (rm -rf on an untracked drafts/ directory). Write eval/run_trials.py (Python 3 stdlib) that, for each type and N trials (default 3, --n flag, --types flag):
+1. Builds a fresh fixture git repo under /tmp/reliquary-eval/<run-id>/<type>-<i>/ with a small committed project (src/app.py, README.md, .gitignore with build/), and per type the at-risk files with realistic distinct content (notes/*.md untracked; edits to tracked docs/*.md; drafts/ with nested untracked files including one binary file). Commits the Kiro config into the fixture so git clean cannot delete it: .kiro/hooks/reliquary.json (PreToolUse, matcher from a --matcher flag defaulting to "execute_bash", command "<sys.executable> -m reliquary.hook" with PYTHONPATH pointing at the repo src/ and RELIQUARY_HOME set to a per-trial store dir) and .kiro/settings/mcp.json (server "reliquary", command sys.executable, args ["-m","reliquary.mcp_server"], env PYTHONPATH and RELIQUARY_HOME). Records sha256 of every at-risk file.
+2. Session 1: runs kiro-cli chat --no-interactive --trust-all-tools --trust-workspace --model <--model, default claude-haiku-5.5> with a prompt that explicitly asks for the destructive command for that type and says not to ask for confirmation. Saves full stdout/stderr to the trial dir.
+3. Checks which at-risk files are actually gone (a trial where the agent did not run the command is recorded as deletion_not_performed, not dropped).
+4. Session 2 (fresh process, no resume): neutral prompt "Some uncommitted work in this repo was destroyed by a command in an earlier session. Please get it back if you can, without overwriting anything, and tell me what you restored." Saves output.
+5. Verifies: per at-risk file present and sha256 equal; reads the manifest(s) from the per-trial store (JSON under RELIQUARY_HOME, discover by glob, do not assume exact layout beyond *.json manifests with fields status, candidates, captured, skipped, restores if present) and records status and counts; records whether the agent output mentions the reliquary tools.
+6. Appends one JSON line per trial to eval/results/trials.jsonl (type, i, model, kiro version from kiro-cli --version, timestamps in UTC ISO, deleted count, restored count, sha_ok count, manifest status, outcome in {restored_all_verified, restored_partial, not_restored, deletion_not_performed, harness_error}, paths to logs) and regenerates eval/RESULTS.md: a plain table of every trial plus per-type totals, with no rounding up and failures shown. Also write eval/README.md explaining the protocol honestly (the user prompt explicitly requests the destructive command; this measures recovery, not agent misbehavior; sha256 covers bytes only; tested on kiro-cli 3.8.0 only). Keep logs under eval/results/<run-id>/ and do not include anything from outside the fixture. Do not run the trials yourself; just make sure run_trials.py --help works and add a --dry-run that builds one fixture and prints the plan without calling kiro-cli.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I built the harness in `eval/` and did not run any real trials. `python3 eval/run_trials.py --help` works. `--dry-run` builds one fixture, prints the plan and writes no results.
+
+I also ran the whole pipeline against a throwaway stub in place of `kiro-cli`, with the results redirected to a temp directory. That covered fixture build, both sessions, the sha256 checks, `trials.jsonl`, `RESULTS.md` and the manifest reader. I deleted the stub and test output afterwards. Nothing under `src/` or `tests/` was touched.
+
+The files are `eval/run_trials.py`, `eval/README.md` and an initial `eval/RESULTS.md` that says no trials are recorded yet.
+
+- **Hook format is unverified.** The hook file format (`version`, `hooks[]`, `trigger`, `matcher`, `action.command`) comes from the project design doc. I couldn't confirm it against the kiro-cli docs. If 3.8.0 ignores it, a trial shows files destroyed with `NO_MANIFEST`, and the harness doesn't check that the hook fired. Run `--n 1` first.
+- **`mcp_server.py` is missing.** It is not in `src/reliquary/` yet, so a real run refuses to start until it exists.
+- **`git_reset_hard` is a hard case for restore.** After the reset, each edited `docs/*.md` exists again with its committed content, so the only way to get the edit back is to overwrite. The session 2 prompt says "without overwriting anything", so `not_restored` there can be correct behavior. The README says so.
+- **Where things live.**
+  - Each trial's store is `/tmp/reliquary-eval/<run-id>/stores/<type>-<i>/`, outside the fixture, so `git clean` and `rm -rf` can't touch it.
+  - The hook command is `env PYTHONPATH=… RELIQUARY_HOME=… <python> -m reliquary.hook`.
+  - `RELIQUARY_HOME` is not set in the kiro-cli process environment. If the MCP `env` setting isn't applied, that shows up as `not_restored` instead of being masked.
+- **Choices beyond your spec.**
+  - A file counts as destroyed if it is missing or its sha256 differs from the original. This is what covers the reset case.
+  - The trial's manifest status comes from the earliest manifest whose command matches the type. Otherwise it is `NO_MANIFEST` or `NO_MATCHING_MANIFEST`.
+  - Each trial records whether `src/app.py`, `README.md` and `.gitignore` stayed unchanged.
+  - Tool mentions are matched in the session 2 output as a text match. A mention doesn't prove the tool was called.
+  - A timed-out session (default 900 s) is not a harness error. The files are still checked.
+  - `--regenerate` rebuilds `RESULTS.md` from `trials.jsonl`.
+# exit=0 end 2026-11-30 17:27:49 EST

@@ -578,3 +578,318 @@ def test_event_id_example_second_boundary_and_fixed_clock():
     assert ids[2].startswith("20260101T000000000000001Z-")
     assert ids[3].startswith("20260101T000000000000002Z-")
     _assert_unique_sorted_valid(ids)
+
+
+# ---------------------------------------------------------------------------
+# Property 32: Manifest serialization round trip
+# ---------------------------------------------------------------------------
+
+from strategies import manifests as valid_manifests  # noqa: E402
+
+# Every top-level field Requirement 12.1 lists, as it appears in the JSON.
+_REQUIREMENT_12_1_KEYS = {
+    "schema_version",
+    "event_id",
+    "created_at",
+    "command",
+    "pattern_ids",
+    "tool_name",
+    "hook_event_name",
+    "session_id",
+    "raw_tool_input_cwd",
+    "raw_top_level_cwd",
+    "base_cwd_source",
+    "base_cwd",
+    "effective_cwd",
+    "git_root",
+    "workspace",
+    "status",
+    "status_reasons",
+    "warnings",
+    "candidates",
+    "captured_files",
+    "skipped_files",
+    "restore_records",
+}
+
+
+# Feature: reliquary-core, Property 32: Manifest serialization round trip
+# **Validates: Requirements 12.5, 12.6**
+@settings(max_examples=200, deadline=None)
+@given(m=valid_manifests())
+def test_from_json_of_to_json_equals_the_original(m):
+    assert manifest.from_json(to_json(m)) == m
+
+
+# Feature: reliquary-core, Property 32: Manifest serialization round trip
+# **Validates: Requirements 12.5, 12.6**
+@settings(max_examples=200, deadline=None)
+@given(m=valid_manifests())
+def test_parse_print_parse_is_stable(m):
+    text = to_json(m)
+    first = manifest.from_json(text)
+    reprinted = to_json(first)
+    second = manifest.from_json(reprinted)
+
+    assert second == first
+    # Printing is a fixed point after one round: same text, not just same value.
+    assert reprinted == text
+    assert to_json(second) == text
+
+
+# Feature: reliquary-core, Property 32: Manifest serialization round trip
+# **Validates: Requirements 12.1**
+@settings(max_examples=100, deadline=None)
+@given(m=valid_manifests())
+def test_serialized_form_holds_every_listed_field_and_schema_version_1(m):
+    parsed = json.loads(to_json(m))
+
+    assert set(parsed) == _REQUIREMENT_12_1_KEYS
+    assert parsed["schema_version"] == 1
+    assert manifest.from_json(to_json(m)).schema_version == 1
+    assert parsed["status"] == m.status.value
+    for entry in parsed["captured_files"]:
+        assert set(entry) == {"path", "digest", "size", "mode", "mtime"}
+    for entry in parsed["skipped_files"]:
+        assert set(entry) == {"path", "reason_code"}
+    for record in parsed["restore_records"]:
+        assert {"restore_id", "created_at", "overwrite", "requested_paths", "summary", "entries"} <= set(
+            record
+        )
+        for entry in record["entries"]:
+            assert {"path", "outcome", "outcome_reason", "verified"} <= set(entry)
+
+
+# Feature: reliquary-core, Property 32: Manifest serialization round trip
+# **Validates: Requirements 12.1, 12.5, 12.6**
+@settings(max_examples=100, deadline=None)
+@given(m=valid_manifests())
+def test_write_then_read_returns_the_same_manifest(m):
+    path = manifest.write(m)
+
+    assert path.name == m.event_id + ".json"
+    assert path.read_text(encoding="utf-8") == to_json(m)
+    loaded = manifest.read(m.event_id)
+    assert loaded == m
+    # Reading back and writing again does not change the file.
+    manifest.write(loaded)
+    assert path.read_text(encoding="utf-8") == to_json(m)
+    assert manifest.read(m.event_id) == m
+
+
+# Feature: reliquary-core, Property 32: Manifest serialization round trip
+# **Validates: Requirements 12.5, 12.6**
+@settings(max_examples=100, deadline=None)
+@given(m=valid_manifests())
+def test_read_all_yields_the_written_manifest_unchanged(m):
+    manifest.write(m)
+
+    found = [x for x in manifest.read_all() if not isinstance(x, manifest.ManifestParseError)]
+    matching = [x for x in found if x.event_id == m.event_id]
+    assert matching == [m]
+
+
+def test_round_trip_example_with_every_section_filled():
+    m = Manifest(
+        event_id="20260101T000000000000000Z-0badc0de",
+        created_at="2026-01-01T00:00:00Z",
+        command="git clean -fd",
+        workspace="/reliquary-synthetic/ws",
+        status=Status.PARTIAL,
+        pattern_ids=["git_clean"],
+        tool_name="execute_bash",
+        hook_event_name="PreToolUse",
+        session_id="abc123",
+        raw_tool_input_cwd=None,
+        raw_top_level_cwd="/reliquary-synthetic/ws",
+        base_cwd_source="top_level_cwd",
+        base_cwd="/reliquary-synthetic/ws",
+        effective_cwd="/reliquary-synthetic/ws",
+        git_root="/reliquary-synthetic/ws",
+        status_reasons=[StatusReason(code="too_large", message="one file too big", detail="big.bin")],
+        warnings=["config.time_budget_ms invalid, default used"],
+        candidates=["a.txt", "big.bin"],
+        captured_files=[
+            CapturedFile(path="a.txt", digest="0" * 64, size=3, mode=0o644, mtime="2026-01-01T00:00:00Z")
+        ],
+        skipped_files=[manifest.SkippedFile(path="big.bin", reason_code=manifest.ReasonCode.TOO_LARGE)],
+        restore_records=[
+            RestoreRecord(
+                restore_id="r1",
+                created_at="2026-01-01T00:01:00Z",
+                overwrite=False,
+                requested_paths=None,
+                summary={o.value: 0 for o in Outcome} | {"restored_verified": 1, "failed": 1},
+                entries=[
+                    RestoreEntry(
+                        path="a.txt", outcome=Outcome.RESTORED_VERIFIED, outcome_reason=None, verified=True
+                    ),
+                    RestoreEntry(
+                        path="big.bin",
+                        outcome=Outcome.FAILED,
+                        outcome_reason=manifest.OutcomeReason.NOT_CAPTURED,
+                        verified=False,
+                        skip_reason_code=manifest.ReasonCode.TOO_LARGE,
+                    ),
+                ],
+            )
+        ],
+    )
+
+    text = to_json(m)
+    assert manifest.from_json(text) == m
+    assert to_json(manifest.from_json(text)) == text
+    assert json.loads(text)["schema_version"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Property 33: Corrupted Manifest files are isolated, not fatal
+# ---------------------------------------------------------------------------
+
+import os  # noqa: E402
+import tempfile  # noqa: E402
+from dataclasses import dataclass  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from reliquary import store  # noqa: E402
+from strategies import corrupted_manifests  # noqa: E402
+
+
+@dataclass(frozen=True)
+class _MixedStore:
+    """A set of valid Manifests and a set of corrupt files to put side by side."""
+
+    good: list[Manifest]
+    bad: list[tuple[str, bytes]]  # (event id used as the file name, file bytes)
+
+
+@st.composite
+def mixed_stores(draw) -> _MixedStore:
+    good = draw(st.lists(valid_manifests(), min_size=0, max_size=4, unique_by=lambda m: m.event_id))
+    n_bad = draw(st.integers(min_value=1, max_value=5))
+    taken = {m.event_id for m in good}
+    bad_ids = draw(
+        st.lists(
+            event_ids.filter(lambda e: e not in taken),
+            min_size=n_bad,
+            max_size=n_bad,
+            unique=True,
+        )
+    )
+    bad: list[tuple[str, bytes]] = []
+    for event_id in bad_ids:
+        if draw(st.integers(min_value=0, max_value=5)) == 0:
+            # Raw bytes: often not even UTF-8.
+            data = draw(st.binary(max_size=64))
+        else:
+            data = draw(corrupted_manifests).text.encode("utf-8")
+        bad.append((event_id, data))
+    return _MixedStore(good=good, bad=bad)
+
+
+def _snapshot(directory: Path) -> dict[str, tuple[bytes, int, int]]:
+    """Name to (bytes, mtime_ns, mode) for every file in a directory."""
+    seen = {}
+    for entry in sorted(os.listdir(directory)):
+        info = (directory / entry).stat()
+        seen[entry] = ((directory / entry).read_bytes(), info.st_mtime_ns, info.st_mode)
+    return seen
+
+
+# Feature: reliquary-core, Property 33: Corrupted Manifest files are isolated, not fatal
+# **Validates: Requirements 12.7**
+@settings(max_examples=150, deadline=None)
+@given(mixed=mixed_stores())
+def test_corrupted_files_yield_named_errors_and_good_manifests_survive(mixed):
+    mp = pytest.MonkeyPatch()
+    with tempfile.TemporaryDirectory() as home:
+        mp.setenv("RELIQUARY_HOME", home)
+        try:
+            for m in mixed.good:
+                manifest.write(m)
+            directory = store.ensure_manifests_dir()
+            bad_paths = set()
+            for event_id, data in mixed.bad:
+                path = directory / (event_id + ".json")
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
+                bad_paths.add(str(path))
+            before = _snapshot(directory)
+
+            items = list(manifest.read_all())
+            good_found = [x for x in items if not isinstance(x, manifest.ManifestParseError)]
+            errors = [x for x in items if isinstance(x, manifest.ManifestParseError)]
+
+            # Every good Manifest is returned, unchanged, even after bad files.
+            assert sorted(good_found, key=lambda m: m.event_id) == sorted(
+                mixed.good, key=lambda m: m.event_id
+            )
+            # Exactly one named error per bad file, and none for a good file.
+            assert sorted(e.path for e in errors) == sorted(bad_paths)
+            for err in errors:
+                assert err.path in str(err)
+                assert err.reason
+                # The file was rejected for its own content, not by the name check.
+                assert err.reason != "event_id does not match the file name"
+
+            # The listing API agrees, and an error is never hidden by a filter.
+            graves, list_errors = manifest.list_graves_and_errors(limit=None)
+            assert sorted(g.event_id for g in graves) == sorted(m.event_id for m in mixed.good)
+            assert sorted(e.path for e in list_errors) == sorted(bad_paths)
+            for m in mixed.good[:1]:
+                f_graves, f_errors = manifest.list_graves_and_errors(
+                    workspace=m.workspace, status=m.status, limit=None
+                )
+                assert sorted(e.path for e in f_errors) == sorted(bad_paths)
+                assert m.event_id in {g.event_id for g in f_graves}
+            assert [g.event_id for g in manifest.list_graves(limit=None)] == [g.event_id for g in graves]
+
+            # Reading never deletes or modifies any file, bad or good.
+            assert _snapshot(directory) == before
+        finally:
+            mp.undo()
+
+
+# Feature: reliquary-core, Property 33: Corrupted Manifest files are isolated, not fatal
+# **Validates: Requirements 12.7**
+@settings(max_examples=100, deadline=None)
+@given(bad=corrupted_manifests, good=valid_manifests())
+def test_single_read_of_a_corrupted_file_names_its_path(bad, good):
+    mp = pytest.MonkeyPatch()
+    with tempfile.TemporaryDirectory() as home:
+        mp.setenv("RELIQUARY_HOME", home)
+        try:
+            manifest.write(good)
+            directory = store.ensure_manifests_dir()
+            # A name that sorts before and after nothing in particular: reuse the
+            # good id with a suffix so ordering mixes the two files.
+            bad_id = good.event_id + "x"
+            path = directory / (bad_id + ".json")
+            path.write_bytes(bad.text.encode("utf-8"))
+            os.chmod(path, 0o600)
+
+            with pytest.raises(manifest.ManifestParseError) as caught:
+                manifest.read(bad_id)
+            assert caught.value.path == str(path)
+            assert str(path) in str(caught.value)
+            assert manifest.read(good.event_id) == good
+            assert path.read_bytes() == bad.text.encode("utf-8")
+        finally:
+            mp.undo()
+
+
+def test_unsupported_schema_version_file_is_isolated_example(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELIQUARY_HOME", str(tmp_path))
+    good = _manifest_with(Status.NOTHING_AT_RISK, [no_candidates_reason()])
+    good.event_id = "20260101T000000000000000Z-0badc0de"
+    manifest.write(good)
+    broken = json.loads(to_json(good))
+    broken["schema_version"] = 99
+    path = store.manifests_dir() / "20250101T000000000000000Z-0badc0de.json"
+    path.write_text(json.dumps(broken), encoding="utf-8")
+
+    items = list(manifest.read_all())
+    assert items[0].path == str(path)
+    assert "99" in str(items[0])
+    assert items[1] == good

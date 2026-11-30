@@ -15,21 +15,21 @@ Key decisions carried from the design:
 
 ## Tasks
 
-- [ ] 1. Set up the crypt package skeleton and test helpers
-  - [ ] 1.1 Create the crypt package layout and packaging
+- [x] 1. Set up the crypt package skeleton and test helpers
+  - [x] 1.1 Create the crypt package layout and packaging
     - Create `src/reliquary/crypt/__init__.py` (no imports at package import time) and the empty directories `src/reliquary/crypt/static/`, `static/css/`, `static/js/`
     - Update `pyproject.toml` so `crypt/static/**` ships as package data
     - Do not create stub modules; each module is created by its own task
     - _Requirements: 3.1, 3.2, 20.5_
 
-  - [ ] 1.2 Create shared test helpers for crypt tests
+  - [x] 1.2 Create shared test helpers for crypt tests
     - Create `tests/crypt_helpers.py` with Hypothesis strategies: Manifest-shaped dicts (random Status, Status_Reasons, Captured_Files, Skipped_Files, Restore_Records), header dicts (Host, Origin, Content-Type, token with missing, empty and near-miss values), request bodies (random `overwrite` values, path lists with non-string entries), and workspace prefix pairs including sibling-prefix collisions such as `/home/user` and `/home/username`
     - Add a helper that builds a synthetic Store and workspace inside `tmp_path` with `RELIQUARY_HOME` set to a tmp path, writing Manifests and Blobs through `manifest.py` and `store.py`
     - Use synthetic data only, never real captured data
     - _Requirements: 8.2, 13.2_
 
-- [ ] 2. Implement `auth.py` (pure request validation)
-  - [ ] 2.1 Implement `src/reliquary/crypt/auth.py`
+- [x] 2. Implement `auth.py` (pure request validation)
+  - [x] 2.1 Implement `src/reliquary/crypt/auth.py`
     - `allowed_hosts(port)`, `allowed_origins(port)`, `host_is_allowed`, `origin_is_allowed`
     - `new_session_token()` using `secrets` with at least 32 bytes of entropy
     - `tokens_match(supplied, real)` using `hmac.compare_digest`, safe for missing or empty values
@@ -38,7 +38,7 @@ Key decisions carried from the design:
     - Standard library imports only, no I/O
     - _Requirements: 2.1, 12.1, 12.5, 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12_
 
-  - [ ]* 2.2 Write property test for session token strength and host/origin checks
+  - [-]* 2.2 Write property test for session token strength and host/origin checks
     - **Property 23: Session tokens are strong and distinct**
     - Also add example tests for `host_is_allowed` and `origin_is_allowed` with near-miss ports and hosts
     - Put in `tests/test_auth.py`
@@ -53,8 +53,8 @@ Key decisions carried from the design:
     - Generate header and body combinations and assert the first failing check decides the status
     - **Validates: Requirements 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12**
 
-- [ ] 3. Implement `redact.py` (pure workspace path redaction)
-  - [ ] 3.1 Implement `src/reliquary/crypt/redact.py`
+- [x] 3. Implement `redact.py` (pure workspace path redaction)
+  - [x] 3.1 Implement `src/reliquary/crypt/redact.py`
     - `WORKSPACE_PLACEHOLDER = "<workspace>/"`
     - `replace_prefix(text, prefix)`: boundary-aware replace (match only when the next character is the path separator or end of string)
     - `apply(grave, workspace_prefix)`: return a new dict with in-scope fields redacted (`workspace`, `git_root`, `base_cwd`, `effective_cwd`, `raw_tool_input_cwd`, `raw_top_level_cwd`, Status_Reason `detail` and `message`, warnings, every path in Captured_Files, Skipped_Files and Restore_Entries) and `command` left untouched
@@ -62,7 +62,7 @@ Key decisions carried from the design:
     - Never mutate the input
     - _Requirements: 19.1, 19.2, 19.3, 19.4, 19.5, 19.8, 19.9_
 
-  - [ ]* 3.2 Write property test for redaction scope and boundaries
+  - [-]* 3.2 Write property test for redaction scope and boundaries
     - **Property 48: Redaction substitutes every occurrence in scope, and nowhere else, at a boundary**
     - Put in `tests/test_redact.py`, include sibling-prefix collision cases
     - **Validates: Requirements 19.2, 19.5, 19.9**
@@ -76,7 +76,7 @@ Key decisions carried from the design:
     - **Validates: Requirements 19.8**
 
 - [ ] 4. Implement `view.py` (pure view models shared by Live_Mode and Export_Mode)
-  - [ ] 4.1 Implement the label and badge primitives in `src/reliquary/crypt/view.py`
+  - [x] 4.1 Implement the label and badge primitives in `src/reliquary/crypt/view.py`
     - Constants: `HONEST_STATEMENT = "Tested on kiro-cli 3.8.0 (V3) on Linux only"`, "SHA-256 verifies file bytes only", "Existing files will not be overwritten", the NOT_PROTECTED notice, the ignored-files statement, the export Raise-disabled note, the export "target location was not checked" statement, and the metaphor pairings ("Grave" with "destructive command", "Raise" with "restore files", "Crypt" with "recorded commands")
     - `status_view(status)` per the design table (label "NOT PROTECTED" for `NOT_PROTECTED`, distinct icon, candle state and CSS class per Status, plus a text statement of the candle mapping)
     - `verified_badge(verified)` returning "SHA-256 verified", "NOT verified" or "not restored" with distinct CSS classes and accessible names
@@ -85,7 +85,7 @@ Key decisions carried from the design:
     - Favorable wording ("protected", "safety net") appears only for `PROTECTED`
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 6.3, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 15.2, 15.3, 16.1, 16.2_
 
-  - [ ] 4.2 Implement summary, list and detail view models in `view.py`
+  - [-] 4.2 Implement summary, list and detail view models in `view.py`
     - `to_grave_summary`, `to_grave_list(manifests, status, limit)` with newest-first ordering, limit clamped to `[1, 500]` default 50, `total` equal to the true matching count, and one `{path, reason}` error entry per unreadable Manifest
     - `to_grave_detail(manifest, preview=None, blob_present=None)` including command, pattern ids, event id, times, workspace, git root, effective cwd, status view and reasons, warnings, captured files (path, size, digest), skipped files with plain labels, restore records newest first with badges, recoverability entries from `preview`, `can_be_raised_count`, and the honest statement
     - When `blob_present` is given (export), add per-file labels "Stored copy present at export time" or "Stored copy missing at export time", the "target location was not checked" statement, and the Raise-disabled note
@@ -167,7 +167,7 @@ Key decisions carried from the design:
     - **Validates: Requirements 8.1, 8.2, 8.3**
 
 - [ ] 5. Implement `server.py` (Live_Mode HTTP server)
-  - [ ] 5.1 Implement the server skeleton in `src/reliquary/crypt/server.py`
+  - [-] 5.1 Implement the server skeleton in `src/reliquary/crypt/server.py`
     - `serve(port, workspace)`: bind 127.0.0.1 only (default port 8765, `0` selects an unused port), generate the Session_Token, print `http://127.0.0.1:<port>/`, close the socket and exit 0 on interrupt, print an error naming the port and error class to stderr and exit non-zero when bind fails
     - `CryptRequestHandler`: Host check first (403, no Store read), method check (405 for anything but GET and POST), hardening headers on every response (`X-Content-Type-Options: nosniff`, same-origin no-framing `Content-Security-Policy`, no `Access-Control-Allow-Origin`, `Cache-Control: no-store` on `/api/`)
     - Static serving under `/static/` with `Path.resolve()` and `is_relative_to` containment (404 for escapes and `..`), Content-Type by extension for `.html .css .js .json .svg .png`
@@ -254,7 +254,7 @@ Key decisions carried from the design:
     - **Validates: Requirements 8.1, 8.2, 8.3**
 
 - [ ] 6. Implement the static front end
-  - [ ] 6.1 Create `static/index.html` and `static/css/theme.css`
+  - [x] 6.1 Create `static/index.html` and `static/css/theme.css`
     - Semantic landmarks and headings, a `<script id="reliquary-config" type="application/json">__RELIQUARY_CONFIG__</script>` placeholder block, script tags for `js/api.js`, `js/data.js`, `js/render.js`, `js/app.js`, an ARIA live region, a dialog container for the Raise preview, and the honest statement on every view
     - Define the palette tokens from the design as CSS custom properties (`--stone-bg`, `--parchment-text`, the four candle accents, `--focus-ring`) and tune the values so contrast meets 4.5 to 1 for body text and 3 to 1 for accents and focus ring
     - Distinct shape, icon and border per Status, visible focus ring on every focusable element, system font stacks only, no `http://` or `https://` URLs, no text over decorative imagery

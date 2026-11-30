@@ -1,0 +1,131 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Create the crypt package layout and packaging": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077362900
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077393662
+      }
+    ],
+    "1.2 Create shared test helpers for crypt tests": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077399830
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077739297
+      }
+    ],
+    "6.1 Create `static/index.html` and `static/css/theme.css`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077399837
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077739315
+      }
+    ],
+    "1. Set up the crypt package skeleton and test helpers": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077739303
+      }
+    ],
+    "2.1 Implement `src/reliquary/crypt/auth.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077741947
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077918478
+      }
+    ],
+    "3.1 Implement `src/reliquary/crypt/redact.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077741954
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077918557
+      }
+    ],
+    "4.1 Implement the label and badge primitives in `src/reliquary/crypt/view.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077742263
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077918986
+      }
+    ],
+    "2. Implement `auth.py` (pure request validation)": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077918489
+      }
+    ],
+    "3. Implement `redact.py` (pure workspace path redaction)": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077918561
+      }
+    ],
+    "2.2 Write property test for session token strength and host/origin checks": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077925695
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077942670
+      }
+    ],
+    "4.2 Implement summary, list and detail view models in `view.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077942653
+      }
+    ],
+    "5.1 Implement the server skeleton in `src/reliquary/crypt/server.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077942661
+      }
+    ],
+    "3.2 Write property test for redaction scope and boundaries": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796077942676
+      }
+    ]
+  }
+}

@@ -474,3 +474,932 @@ def test_configuration_load_defaults_and_fallback(
             for name in _ALL_SETTINGS:
                 if name not in invalid:
                     assert not any(name in w for w in warnings), name
+
+
+# ---------------------------------------------------------------------------
+# Unit tests for the Store (task 3.6)
+# Requirements 11.4, 2.4, 28.2
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def fake_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point HOME at a tmp directory so the real home is never consulted."""
+    home = tmp_path / "fake_user_home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    return home
+
+
+def test_reliquary_home_is_honoured_and_default_location_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_home: Path
+) -> None:
+    """With RELIQUARY_HOME set, everything lands under it and the default
+    ~/.reliquary (here under a fake HOME) is never created. Requirement 28.2.
+    """
+    root = tmp_path / "custom_root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+
+    assert store.store_root() == root
+
+    digest = store.write_blob(b"synthetic bytes")
+    store.write_fallback_line("evt-1", "2026-01-01T00:00:00Z", "reason")
+    store.ensure_manifests_dir()
+
+    assert (root / "blobs" / digest[:2] / digest).is_file()
+    assert (root / "fallback.log").is_file()
+    assert (root / "manifests").is_dir()
+    assert not (fake_home / ".reliquary").exists()
+    assert list(fake_home.iterdir()) == []
+
+
+def test_store_root_is_resolved_at_call_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_home: Path
+) -> None:
+    """Changing RELIQUARY_HOME between calls moves the store with it."""
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+
+    monkeypatch.setenv("RELIQUARY_HOME", str(first))
+    digest = store.write_blob(b"one")
+    monkeypatch.setenv("RELIQUARY_HOME", str(second))
+
+    assert store.store_root() == second
+    assert not store.blob_exists(digest)
+    assert (first / "blobs" / digest[:2] / digest).is_file()
+    assert not second.exists()
+
+
+@pytest.mark.parametrize("mode", ["unset", "empty"])
+def test_default_root_used_when_reliquary_home_unset_or_empty(
+    mode: str, monkeypatch: pytest.MonkeyPatch, fake_home: Path
+) -> None:
+    """An unset or empty RELIQUARY_HOME falls back to ~/.reliquary. HOME is a
+    tmp path here, so the real home directory is never used.
+    """
+    if mode == "unset":
+        monkeypatch.delenv("RELIQUARY_HOME", raising=False)
+    else:
+        monkeypatch.setenv("RELIQUARY_HOME", "")
+
+    assert store.store_root() == fake_home / ".reliquary"
+
+    digest = store.write_blob(b"default location")
+    assert (fake_home / ".reliquary" / "blobs" / digest[:2] / digest).is_file()
+    assert os.stat(fake_home / ".reliquary").st_mode & 0o777 == 0o700
+
+
+def test_tilde_in_reliquary_home_expands_to_fake_home(
+    monkeypatch: pytest.MonkeyPatch, fake_home: Path
+) -> None:
+    monkeypatch.setenv("RELIQUARY_HOME", "~/custom_store")
+    assert store.store_root() == fake_home / "custom_store"
+
+
+def test_relative_reliquary_home_becomes_absolute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("RELIQUARY_HOME", "rel_store")
+    root = store.store_root()
+    assert root.is_absolute()
+    assert root == tmp_path / "rel_store"
+
+
+def test_failed_rename_leaves_no_partial_blob(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the final rename fails, nothing remains under a digest name or as a
+    stray temporary file, the error propagates, and a later write succeeds.
+    Requirement 11.4.
+    """
+    import hashlib
+
+    root = tmp_path / "root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+    data = b"synthetic payload for rename failure"
+    digest = hashlib.sha256(data).hexdigest()
+
+    def failing_replace(src: object, dst: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", failing_replace)
+        with pytest.raises(OSError):
+            store.write_blob(data)
+
+    assert not store.blob_exists(digest)
+    assert not (root / "blobs" / digest[:2] / digest).exists()
+    # The temporary file was removed too, so no file of any name is left.
+    assert _blob_files(root) == []
+
+    # The store is still usable afterwards and the blob is complete.
+    assert store.write_blob(data) == digest
+    assert store.read_blob(digest) == data
+    assert [f.name for f in _blob_files(root)] == [digest]
+
+
+def test_failed_rename_leaves_existing_blobs_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed write of one blob does not disturb a blob stored earlier."""
+    root = tmp_path / "root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+    kept = store.write_blob(b"already stored")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            os, "replace", lambda src, dst: (_ for _ in ()).throw(PermissionError())
+        )
+        with pytest.raises(PermissionError):
+            store.write_blob(b"a different blob")
+
+    assert store.read_blob(kept) == b"already stored"
+    assert [f.name for f in _blob_files(root)] == [kept]
+
+
+def test_failed_write_of_bytes_leaves_no_partial_blob(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure while writing the bytes (before any rename) also leaves
+    nothing behind. The temp file is created, then removed on error.
+    """
+    import hashlib
+
+    root = tmp_path / "root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+    data = b"payload whose write fails"
+    digest = hashlib.sha256(data).hexdigest()
+
+    def failing_fdopen(fd: int, *args: object, **kwargs: object):
+        os.close(fd)
+        raise OSError(5, "Input/output error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fdopen", failing_fdopen)
+        with pytest.raises(OSError):
+            store.write_blob(data)
+
+    assert not store.blob_exists(digest)
+    assert _blob_files(root) == []
+
+
+def test_duplicate_write_does_not_need_a_rename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writing bytes that are already stored succeeds even when rename would
+    fail, because the existing blob is reused and nothing is written.
+    """
+    monkeypatch.setenv("RELIQUARY_HOME", str(tmp_path / "root"))
+    digest = store.write_blob(b"stored once")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            os, "replace", lambda src, dst: (_ for _ in ()).throw(OSError("boom"))
+        )
+        assert store.write_blob(b"stored once") == digest
+
+
+def test_write_fallback_line_appends_one_line_per_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each call appends exactly one line and earlier lines are kept.
+    Requirement 2.4.
+    """
+    root = tmp_path / "root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+    log = root / "fallback.log"
+
+    store.write_fallback_line("evt-1", "2026-01-01T00:00:00Z", "disk full")
+    first = log.read_text(encoding="utf-8")
+    assert first.count("\n") == 1 and first.endswith("\n")
+    assert first.rstrip("\n").split("\t") == [
+        "evt-1",
+        "2026-01-01T00:00:00Z",
+        "NOT_PROTECTED",
+        "disk full",
+    ]
+
+    store.write_fallback_line("evt-2", "2026-01-01T00:00:01Z", "permission error")
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert lines[0] == first.rstrip("\n")
+    assert lines[1].split("\t")[0] == "evt-2"
+    assert lines[1].split("\t")[2] == "NOT_PROTECTED"
+
+
+def test_write_fallback_line_creates_private_root_and_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "missing" / "root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+
+    store.write_fallback_line("evt-1", "2026-01-01T00:00:00Z", "reason")
+
+    assert os.stat(root).st_mode & 0o777 == 0o700
+    assert os.stat(root / "fallback.log").st_mode & 0o777 == 0o600
+
+
+def test_write_fallback_line_keeps_a_record_on_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Line breaks and tabs in a field cannot split or widen the record."""
+    root = tmp_path / "root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+
+    store.write_fallback_line("evt\n1", "2026\t01", "first line\nsecond line\r\nthird")
+
+    text = (root / "fallback.log").read_text(encoding="utf-8")
+    assert text.count("\n") == 1
+    fields = text.rstrip("\n").split("\t")
+    assert len(fields) == 4
+    assert fields[3] == "first line second line third"
+
+
+def test_write_fallback_line_raises_when_it_cannot_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller needs the error to fall back to stderr, so it propagates."""
+    blocker = tmp_path / "not_a_directory"
+    blocker.write_bytes(b"x")
+    monkeypatch.setenv("RELIQUARY_HOME", str(blocker / "root"))
+
+    with pytest.raises(OSError):
+        store.write_fallback_line("evt-1", "2026-01-01T00:00:00Z", "reason")
+
+
+_BAD_DIGESTS = [
+    "",
+    "abc",
+    "a" * 63,
+    "a" * 65,
+    "A" * 64,
+    "g" * 64,
+    "../" + "a" * 61,
+    "a" * 62 + "/.",
+    "a" * 64 + "\n",
+    "/etc/passwd",
+]
+
+
+@pytest.mark.parametrize("digest", _BAD_DIGESTS)
+def test_malformed_digest_is_rejected(
+    digest: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A digest that is not 64 lowercase hex characters never becomes a path.
+    read_blob raises ValueError, blob_exists is False, and nothing is created.
+    """
+    root = tmp_path / "root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+
+    assert not store.is_valid_digest(digest)
+    with pytest.raises(ValueError):
+        store.read_blob(digest)
+    with pytest.raises(ValueError):
+        store.blob_path(digest)
+    assert store.blob_exists(digest) is False
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("digest", [None, 12345, b"a" * 64, ["a" * 64]])
+def test_non_string_digest_is_rejected(
+    digest: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RELIQUARY_HOME", str(tmp_path / "root"))
+    assert not store.is_valid_digest(digest)
+    assert store.blob_exists(digest) is False  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        store.read_blob(digest)  # type: ignore[arg-type]
+
+
+def test_missing_blob_with_valid_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A well-formed digest that is not stored is a missing blob, not a bad one."""
+    monkeypatch.setenv("RELIQUARY_HOME", str(tmp_path / "root"))
+    digest = "0" * 64
+    assert store.is_valid_digest(digest)
+    assert store.blob_exists(digest) is False
+    with pytest.raises(FileNotFoundError):
+        store.read_blob(digest)
+
+
+# ---------------------------------------------------------------------------
+# Unit tests for prune (task 5.2)
+# Requirements 27.1, 27.2, 27.4, 27.6
+#
+# Graves are built directly with store.write_blob and manifest.write, so these
+# tests do not depend on the hook. All data is synthetic.
+# ---------------------------------------------------------------------------
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from reliquary import manifest as _pm  # noqa: E402
+
+# Planted in blob bytes and in garbage manifests. No prune result may repeat it.
+PRUNE_MARKER = "PRUNE-SECRET-MARKER-91c2"
+
+
+@pytest.fixture
+def prune_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A fresh Store_Root under tmp_path. The real ~/.reliquary is never used."""
+    home = tmp_path / "fake_user_home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    root = tmp_path / "prune_root"
+    monkeypatch.setenv("RELIQUARY_HOME", str(root))
+    return root
+
+
+def _prune_put(data: bytes) -> tuple[str, int]:
+    """Store a blob and return (digest, size)."""
+    return store.write_blob(data), len(data)
+
+
+def _prune_manifest(
+    event_id: str,
+    days_ago: float,
+    captured: tuple[str, ...] = (),
+    displaced: tuple[str, ...] = (),
+    created_at: str | None = None,
+) -> _pm.Manifest:
+    """Build a synthetic Manifest created `days_ago` days ago.
+
+    `captured` digests become captured files. `displaced` digests become
+    Displaced_Blob references inside one restore record.
+    """
+    when = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    files = [
+        _pm.CapturedFile(
+            path=f"dir/file{i}.txt",
+            digest=digest,
+            size=1,
+            mode=0o644,
+            mtime="2026-01-01T00:00:00Z",
+        )
+        for i, digest in enumerate(captured)
+    ]
+    records = []
+    if displaced:
+        records.append(
+            _pm.RestoreRecord(
+                restore_id=f"{event_id}-restore",
+                created_at=when.isoformat(),
+                overwrite=True,
+                requested_paths=None,
+                summary={"restored_verified": len(displaced)},
+                entries=[
+                    _pm.RestoreEntry(
+                        path=f"dir/restored{i}.txt",
+                        outcome=_pm.Outcome.RESTORED_VERIFIED,
+                        verified=True,
+                        displaced_blob=digest,
+                    )
+                    for i, digest in enumerate(displaced)
+                ]
+                + [
+                    # An entry with no displaced blob must not confuse the scan.
+                    _pm.RestoreEntry(
+                        path="dir/other.txt",
+                        outcome=_pm.Outcome.NOT_REQUESTED,
+                        outcome_reason=_pm.OutcomeReason.NOT_SELECTED,
+                    )
+                ],
+            )
+        )
+    return _pm.Manifest(
+        event_id=event_id,
+        created_at=created_at if created_at is not None else when.isoformat(),
+        command="rm -rf dir",
+        workspace="/synthetic/workspace",
+        status=_pm.Status.PROTECTED,
+        pattern_ids=["rm"],
+        candidates=[f.path for f in files],
+        captured_files=files,
+        restore_records=records,
+    )
+
+
+def _prune_write(*args: object, **kwargs: object) -> Path:
+    return _pm.write(_prune_manifest(*args, **kwargs))  # type: ignore[arg-type]
+
+
+def _prune_tree(root: Path) -> tuple[dict[str, object], set[str]]:
+    """Snapshot every file (bytes, or the target for a symlink) and directory."""
+    files: dict[str, object] = {}
+    dirs: set[str] = set()
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames:
+            dirs.add((Path(dirpath) / name).relative_to(root).as_posix())
+        for name in filenames:
+            path = Path(dirpath) / name
+            rel = path.relative_to(root).as_posix()
+            files[rel] = os.readlink(path) if path.is_symlink() else path.read_bytes()
+    return files, dirs
+
+
+def _prune_blob_file(digest: str) -> Path:
+    return store.blob_path(digest)
+
+
+@pytest.fixture
+def prune_graves(prune_root: Path) -> dict[str, object]:
+    """Two graves and one orphan blob.
+
+    old   40 days old, captures `old_only`, `shared`
+    new   1 day old, captures `new_only`, `shared`
+    orphan blob that no manifest references
+    """
+    old_only = _prune_put(b"old only bytes " + PRUNE_MARKER.encode())
+    new_only = _prune_put(b"new only bytes")
+    shared = _prune_put(b"shared bytes " + b"x" * 40)
+    orphan = _prune_put(b"orphan bytes " + b"y" * 25)
+    old_path = _prune_write("evt-old", 40, captured=(old_only[0], shared[0]))
+    new_path = _prune_write("evt-new", 1, captured=(new_only[0], shared[0]))
+    return {
+        "root": prune_root,
+        "old_only": old_only,
+        "new_only": new_only,
+        "shared": shared,
+        "orphan": orphan,
+        "old_path": old_path,
+        "new_path": new_path,
+    }
+
+
+# --- dry run -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_prune_dry_run_deletes_nothing(
+    prune_graves: dict[str, object], explicit: bool
+) -> None:
+    """Without confirm, prune reports what it would delete and changes nothing.
+    Requirement 27.1.
+    """
+    root = prune_graves["root"]
+    before = _prune_tree(root)  # type: ignore[arg-type]
+
+    result = store.prune(30, confirm=False) if explicit else store.prune(30)
+
+    assert result.dry_run is True
+    assert result.confirm is False
+    assert result.older_than_days == 30
+    assert result.manifests == [str(prune_graves["old_path"])]
+    # The blobs only the old manifest and nobody references: old_only and orphan.
+    assert result.blob_count == 2
+    assert result.bytes_total == (
+        prune_graves["old_only"][1] + prune_graves["orphan"][1]  # type: ignore[index]
+    )
+    assert result.unparsable == []
+    assert result.failures == []
+    assert _prune_tree(root) == before  # type: ignore[arg-type]
+
+
+def test_prune_dry_run_matches_what_confirm_then_deletes(
+    prune_graves: dict[str, object],
+) -> None:
+    """The preview and the confirmed run agree on manifests, blob count and bytes."""
+    preview = store.prune(30)
+    done = store.prune(30, confirm=True)
+
+    assert done.dry_run is False
+    assert done.manifests == preview.manifests
+    assert done.blob_count == preview.blob_count
+    assert done.bytes_total == preview.bytes_total
+
+
+# --- confirm: the right set --------------------------------------------------
+
+
+def test_prune_confirm_deletes_exactly_the_right_set(
+    prune_graves: dict[str, object],
+) -> None:
+    """Old manifests go, then exactly the blobs nothing references any more.
+    Requirements 27.2, 27.4.
+    """
+    result = store.prune(30, confirm=True)
+
+    assert result.confirm is True
+    assert result.manifests == [str(prune_graves["old_path"])]
+    assert result.blob_count == 2
+    assert result.bytes_total == (
+        prune_graves["old_only"][1] + prune_graves["orphan"][1]  # type: ignore[index]
+    )
+    assert result.failures == []
+    assert result.unparsable == []
+
+    assert not Path(prune_graves["old_path"]).exists()  # type: ignore[arg-type]
+    assert Path(prune_graves["new_path"]).is_file()  # type: ignore[arg-type]
+    assert not store.blob_exists(prune_graves["old_only"][0])  # type: ignore[index]
+    assert not store.blob_exists(prune_graves["orphan"][0])  # type: ignore[index]
+    assert store.blob_exists(prune_graves["new_only"][0])  # type: ignore[index]
+    assert store.blob_exists(prune_graves["shared"][0])  # type: ignore[index]
+    # The surviving manifest still parses and its blobs still read back.
+    survivor = _pm.read("evt-new")
+    assert {c.digest for c in survivor.captured_files} == {
+        prune_graves["new_only"][0],  # type: ignore[index]
+        prune_graves["shared"][0],  # type: ignore[index]
+    }
+    assert store.read_blob(prune_graves["shared"][0]).startswith(b"shared bytes")  # type: ignore[index]
+
+
+def test_prune_reports_zero_when_nothing_is_old_enough(
+    prune_graves: dict[str, object],
+) -> None:
+    """A threshold older than every manifest deletes no manifest. Only the blob
+    that no manifest references is removed.
+    """
+    result = store.prune(100, confirm=True)
+
+    assert result.manifests == []
+    assert Path(prune_graves["old_path"]).is_file()  # type: ignore[arg-type]
+    assert Path(prune_graves["new_path"]).is_file()  # type: ignore[arg-type]
+    assert result.blob_count == 1
+    assert result.bytes_total == prune_graves["orphan"][1]  # type: ignore[index]
+    assert store.blob_exists(prune_graves["old_only"][0])  # type: ignore[index]
+    assert not store.blob_exists(prune_graves["orphan"][0])  # type: ignore[index]
+
+
+def test_prune_zero_days_selects_every_manifest_created_in_the_past(
+    prune_root: Path,
+) -> None:
+    digest, size = _prune_put(b"zero day bytes")
+    path = _prune_write("evt-hour", 1 / 24, captured=(digest,))
+
+    result = store.prune(0, confirm=True)
+
+    assert result.manifests == [str(path)]
+    assert not path.exists()
+    assert result.blob_count == 1
+    assert result.bytes_total == size
+    assert not store.blob_exists(digest)
+
+
+def test_prune_age_boundary_uses_created_at_not_file_time(prune_root: Path) -> None:
+    """Age comes from the manifest's created_at. A fresh file with an old
+    created_at is old, and an old file with a fresh created_at is not.
+    """
+    old_digest, _ = _prune_put(b"created long ago")
+    new_digest, _ = _prune_put(b"created just now")
+    old_path = _prune_write("evt-created-old", 90, captured=(old_digest,))
+    new_path = _prune_write("evt-created-new", 0.5, captured=(new_digest,))
+    long_ago = datetime(2020, 1, 1).timestamp()
+    os.utime(new_path, (long_ago, long_ago))  # file time is ancient
+
+    result = store.prune(30, confirm=True)
+
+    assert result.manifests == [str(old_path)]
+    assert new_path.is_file()
+    assert store.blob_exists(new_digest)
+    assert not store.blob_exists(old_digest)
+
+
+# --- shared blobs ------------------------------------------------------------
+
+
+def test_prune_shared_blob_survives_while_any_manifest_references_it(
+    prune_root: Path,
+) -> None:
+    """A blob referenced by an old and a surviving manifest is kept. Once the
+    survivor is old enough too, the next prune deletes it. Requirement 27.2.
+    """
+    shared, size = _prune_put(b"held by two manifests")
+    _prune_write("evt-a-old", 50, captured=(shared,))
+    survivor = _prune_write("evt-b-new", 2, captured=(shared,))
+
+    first = store.prune(30, confirm=True)
+    assert first.blob_count == 0
+    assert first.bytes_total == 0
+    assert store.blob_exists(shared)
+    assert survivor.is_file()
+
+    # Age the survivor by rewriting its created_at, then prune again.
+    _pm.write(_prune_manifest("evt-b-new", 50, captured=(shared,)))
+    second = store.prune(30, confirm=True)
+    assert second.manifests == [str(survivor)]
+    assert second.blob_count == 1
+    assert second.bytes_total == size
+    assert not store.blob_exists(shared)
+
+
+def test_prune_blob_shared_only_by_deleted_manifests_is_counted_once(
+    prune_root: Path,
+) -> None:
+    shared, size = _prune_put(b"shared by two old manifests")
+    _prune_write("evt-old-1", 60, captured=(shared,))
+    _prune_write("evt-old-2", 70, captured=(shared,))
+
+    preview = store.prune(30)
+    result = store.prune(30, confirm=True)
+
+    assert len(result.manifests) == 2
+    assert preview.blob_count == result.blob_count == 1
+    assert preview.bytes_total == result.bytes_total == size
+    assert not store.blob_exists(shared)
+
+
+# --- displaced blobs ---------------------------------------------------------
+
+
+def test_prune_displaced_blob_digest_counts_as_a_reference(prune_root: Path) -> None:
+    """A blob that a surviving manifest holds only as a Displaced_Blob is kept.
+    A blob nobody references is not. Requirement 27.2.
+    """
+    kept_capture, _ = _prune_put(b"captured by the survivor")
+    displaced, _ = _prune_put(b"bytes displaced by an overwrite restore")
+    orphan, orphan_size = _prune_put(b"nobody references this one")
+    _prune_write("evt-survivor", 1, captured=(kept_capture,), displaced=(displaced,))
+
+    preview = store.prune(30)
+    result = store.prune(30, confirm=True)
+
+    assert preview.blob_count == result.blob_count == 1
+    assert result.bytes_total == orphan_size
+    assert store.blob_exists(displaced)
+    assert store.blob_exists(kept_capture)
+    assert not store.blob_exists(orphan)
+
+
+def test_prune_displaced_blob_of_a_deleted_manifest_is_deleted(
+    prune_root: Path,
+) -> None:
+    """References come from surviving manifests only. A Displaced_Blob that only
+    an old manifest points at goes with it.
+    """
+    displaced, size = _prune_put(b"displaced, owned by an old manifest")
+    old = _prune_write("evt-old-restore", 45, displaced=(displaced,))
+
+    result = store.prune(30, confirm=True)
+
+    assert result.manifests == [str(old)]
+    assert result.blob_count == 1
+    assert result.bytes_total == size
+    assert not store.blob_exists(displaced)
+
+
+# --- unparsable manifests keep everything -----------------------------------
+
+
+def _prune_bad_invalid_json(directory: Path) -> Path:
+    path = directory / "broken.json"
+    path.write_bytes(b"{ this is not json " + PRUNE_MARKER.encode())
+    return path
+
+
+def _prune_bad_not_utf8(directory: Path) -> Path:
+    path = directory / "broken.json"
+    path.write_bytes(b"\xff\xfe" + PRUNE_MARKER.encode())
+    return path
+
+
+def _prune_bad_schema_version(directory: Path) -> Path:
+    path = directory / "broken.json"
+    path.write_text(json.dumps({"schema_version": 99, "note": PRUNE_MARKER}))
+    return path
+
+
+def _prune_bad_status(directory: Path) -> Path:
+    data = _pm.manifest_to_dict(_prune_manifest("broken", 60))
+    data["status"] = PRUNE_MARKER
+    path = directory / "broken.json"
+    path.write_text(json.dumps(data))
+    return path
+
+
+def _prune_bad_event_id_mismatch(directory: Path) -> Path:
+    data = _pm.manifest_to_dict(_prune_manifest("some-other-id", 60))
+    path = directory / "broken.json"
+    path.write_text(json.dumps(data))
+    return path
+
+
+_PRUNE_BAD_MANIFESTS = [
+    _prune_bad_invalid_json,
+    _prune_bad_not_utf8,
+    _prune_bad_schema_version,
+    _prune_bad_status,
+    _prune_bad_event_id_mismatch,
+]
+
+
+@pytest.mark.parametrize("make_bad", _PRUNE_BAD_MANIFESTS)
+def test_prune_unparsable_manifest_keeps_it_and_every_blob(
+    make_bad, prune_graves: dict[str, object]
+) -> None:
+    """With an unparsable manifest present, nothing referenced by it can be known,
+    so no blob is deleted, the file is kept and its path is reported.
+    Requirement 27.6.
+    """
+    root: Path = prune_graves["root"]  # type: ignore[assignment]
+    bad = make_bad(store.manifests_dir())
+    bad_bytes = bad.read_bytes()
+    all_blobs = [
+        prune_graves[name][0]  # type: ignore[index]
+        for name in ("old_only", "new_only", "shared", "orphan")
+    ]
+
+    preview = store.prune(30)
+    assert [path for path, _ in preview.unparsable] == [str(bad)]
+    assert preview.blob_count == 0
+    assert preview.bytes_total == 0
+
+    result = store.prune(30, confirm=True)
+
+    assert [path for path, _ in result.unparsable] == [str(bad)]
+    assert all(isinstance(reason, str) and reason for _, reason in result.unparsable)
+    assert result.blob_count == 0
+    assert result.bytes_total == 0
+    assert bad.read_bytes() == bad_bytes
+    for digest in all_blobs:
+        assert store.blob_exists(digest)
+    assert Path(prune_graves["new_path"]).is_file()  # type: ignore[arg-type]
+    assert PRUNE_MARKER not in repr(result)
+    assert PRUNE_MARKER not in repr(preview)
+
+    # Once the broken file is gone, the next prune can delete the orphans.
+    bad.unlink()
+    again = store.prune(30, confirm=True)
+    assert again.unparsable == []
+    assert not store.blob_exists(prune_graves["orphan"][0])  # type: ignore[index]
+    assert not store.blob_exists(prune_graves["old_only"][0])  # type: ignore[index]
+    assert store.blob_exists(prune_graves["shared"][0])  # type: ignore[index]
+    assert root.is_dir()
+
+
+def test_prune_manifest_with_unusable_created_at_is_kept_and_reported(
+    prune_root: Path,
+) -> None:
+    """A manifest that parses but cannot be dated is treated like an unparsable
+    one: it is kept, reported, and no blob is deleted.
+    """
+    digest, _ = _prune_put(b"referenced by an undatable manifest")
+    orphan, _ = _prune_put(b"orphan next to an undatable manifest")
+    path = _prune_write("evt-undatable", 0, captured=(digest,), created_at="not a date")
+
+    result = store.prune(0, confirm=True)
+
+    assert path.is_file()
+    assert [p for p, _ in result.unparsable] == [str(path)]
+    assert result.manifests == []
+    assert result.blob_count == 0
+    assert store.blob_exists(digest)
+    assert store.blob_exists(orphan)
+
+
+def test_prune_manifest_delete_failure_keeps_its_blobs(
+    prune_graves: dict[str, object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If an old manifest cannot be deleted it still counts as a reference, so
+    the blobs only it holds survive. The failure is reported by path.
+    """
+    old_path = str(prune_graves["old_path"])
+    real_unlink = os.unlink
+
+    def selective_unlink(path: object, *args: object, **kwargs: object) -> None:
+        if str(path) == old_path:
+            raise PermissionError(13, "Permission denied")
+        real_unlink(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", selective_unlink)
+        result = store.prune(30, confirm=True)
+
+    assert result.failures == [old_path]
+    assert result.manifests == []
+    assert Path(old_path).is_file()
+    assert store.blob_exists(prune_graves["old_only"][0])  # type: ignore[index]
+    assert store.blob_exists(prune_graves["shared"][0])  # type: ignore[index]
+    # A blob nothing references is still deleted.
+    assert not store.blob_exists(prune_graves["orphan"][0])  # type: ignore[index]
+    assert result.blob_count == 1
+
+
+# --- bad arguments -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+@pytest.mark.parametrize(
+    "bad_days", [-1, -100, True, False, "7", "", 1.5, 0.0, None, [30]]
+)
+def test_prune_rejects_bad_older_than_days_and_deletes_nothing(
+    bad_days: object, confirm: bool, prune_graves: dict[str, object]
+) -> None:
+    root = prune_graves["root"]
+    before = _prune_tree(root)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError):
+        store.prune(bad_days, confirm=confirm)  # type: ignore[arg-type]
+
+    assert _prune_tree(root) == before  # type: ignore[arg-type]
+
+
+def test_prune_requires_the_age_argument(prune_graves: dict[str, object]) -> None:
+    with pytest.raises(TypeError):
+        store.prune()  # type: ignore[call-arg]
+
+
+# --- files prune must leave alone -------------------------------------------
+
+
+def test_prune_skips_temp_and_foreign_files(prune_graves: dict[str, object]) -> None:
+    """Temporary files, odd names, symlinks and misplaced blobs are neither
+    counted nor deleted. Only a genuine unreferenced blob is.
+    """
+    root: Path = prune_graves["root"]  # type: ignore[assignment]
+    orphan_digest = prune_graves["orphan"][0]  # type: ignore[index]
+    orphan_size = prune_graves["orphan"][1]  # type: ignore[index]
+    shard = store.blobs_dir() / orphan_digest[:2]
+    other_digest = "ab" + "0" * 62
+
+    outside = root.parent / "outside_target.bin"
+    outside.write_bytes(b"outside the store " + PRUNE_MARKER.encode())
+
+    strays = {
+        # write_blob temp file for an unreferenced digest
+        shard / f"{orphan_digest}.tmp-123-0": b"partial bytes",
+        shard / f"{other_digest}.tmp-9-9": b"another partial",
+        # names that are not a digest
+        shard / "not-a-digest": b"junk",
+        shard / ("G" * 64): b"upper case and non hex",
+        # a digest name in the wrong shard directory
+        store.blobs_dir() / "zz" / other_digest: b"misplaced",
+        # a plain file directly under blobs/
+        store.blobs_dir() / "stray-file": b"not in a shard",
+        # a manifest temp file and a non manifest file in the manifests dir
+        store.manifests_dir() / ".evt-x.tmp-1-0": b"temp manifest",
+        store.manifests_dir() / "notes.txt": b"not a manifest",
+    }
+    for path, data in strays.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    link_digest = "cd" + "1" * 62
+    link = store.blobs_dir() / link_digest[:2] / link_digest
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(outside)
+
+    preview = store.prune(30)
+    result = store.prune(30, confirm=True)
+
+    # old_only and the genuine orphan are the only blobs counted.
+    assert preview.blob_count == result.blob_count == 2
+    assert result.bytes_total == (
+        prune_graves["old_only"][1] + orphan_size  # type: ignore[index]
+    )
+    assert result.unparsable == []
+    assert result.failures == []
+    assert not store.blob_exists(orphan_digest)
+    for path, data in strays.items():
+        assert path.read_bytes() == data, path.name
+    assert link.is_symlink()
+    assert outside.read_bytes().startswith(b"outside the store")
+
+
+# --- empty and missing stores ------------------------------------------------
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_prune_on_a_store_that_does_not_exist_changes_nothing(
+    prune_root: Path, confirm: bool
+) -> None:
+    assert not prune_root.exists()
+
+    result = store.prune(1, confirm=confirm)
+
+    assert result.manifests == []
+    assert result.blob_count == 0
+    assert result.bytes_total == 0
+    assert result.unparsable == []
+    assert result.failures == []
+    assert not prune_root.exists()
+
+
+# --- no file contents in results ---------------------------------------------
+
+
+def test_prune_result_carries_no_file_contents(prune_graves: dict[str, object]) -> None:
+    """Results hold paths, counts, sizes and short reasons, never blob bytes.
+    The marker sits inside a blob that prune deletes and inside a garbage
+    manifest whose parse error mentions its value. Requirement 14 applies to
+    prune output too.
+    """
+    bad = _prune_bad_status(store.manifests_dir())
+    marker_blob = prune_graves["old_only"][0]  # type: ignore[index]
+    assert PRUNE_MARKER.encode() in store.read_blob(marker_blob)
+
+    outputs = []
+    for confirm in (False, True):
+        result = store.prune(30, confirm=confirm)
+        outputs.append(result)
+        text = " ".join(
+            [repr(result), str(result.manifests), str(result.unparsable), str(result.failures)]
+        )
+        assert PRUNE_MARKER not in text
+        assert bad.name in text  # the path is reported, the value is not
+
+    # Remove the bad file so the blob is deleted, then check that result too.
+    bad.unlink()
+    final = store.prune(30, confirm=True)
+    assert final.blob_count >= 1
+    assert not store.blob_exists(marker_blob)
+    assert PRUNE_MARKER not in repr(final)

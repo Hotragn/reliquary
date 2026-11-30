@@ -54,19 +54,19 @@ Conventions that apply to every task:
     - In `tests/test_detect.py`: every positive and negative shape (`git clean -n`, `git clean --dry-run`, `>>` alone), `-C`, wrapped `bash -c`, compound commands matching several Pattern_Ids, and the `parse_failure` flag
     - _Requirements: 4.2, 4.11, 5.2, 5.3, 5.5, 5.7_
 
-  - [-] 2.5 Write property test for detect never raising
+  - [x] 2.5 Write property test for detect never raising
     - **Property 1: Detect never raises**
     - **Validates: Requirements 5.6**
 
-  - [~] 2.6 Write property test for precise pattern-family matching
+  - [x] 2.6 Write property test for precise pattern-family matching
     - **Property 2: Pattern families are matched precisely**
     - **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11**
 
-  - [~] 2.7 Write property test for segment splitting
+  - [x] 2.7 Write property test for segment splitting
     - **Property 3: Segment splitting preserves independent segments**
     - **Validates: Requirements 5.1**
 
-  - [~] 2.8 Write property test for shell wrapper transparency
+  - [-] 2.8 Write property test for shell wrapper transparency
     - **Property 4: Shell wrapper is transparent to matching**
     - **Validates: Requirements 5.2**
 
@@ -86,7 +86,7 @@ Conventions that apply to every task:
     - **Property 8: Unresolvable directory and target tokens are classified consistently**
     - **Validates: Requirements 1.11, 5.8, 7.9**
 
-- [ ] 3. Implement `store.py` (location, blobs, fallback record, configuration)
+- [x] 3. Implement `store.py` (location, blobs, fallback record, configuration)
   - [x] 3.1 Implement the Store root, blob storage and fallback record
     - Resolve the Store_Root at call time from `RELIQUARY_HOME`, else `~/.reliquary`, so tests can redirect it. Define the layout: `blobs/<digest[:2]>/<digest>`, `manifests/<event_id>.json`, `config.json`, `fallback.log`
     - Create directories with mode 0700 and files with mode 0600, and never widen permissions
@@ -106,11 +106,11 @@ Conventions that apply to every task:
     - **Property 29: Content addressing and deduplication round trip**
     - **Validates: Requirements 11.2, 11.3, 11.5**
 
-  - [-] 3.5 Write property test for configuration loading
+  - [x] 3.5 Write property test for configuration loading
     - **Property 25: Configuration load, defaults, and per-field fallback**
     - **Validates: Requirements 10.1, 10.2, 10.3**
 
-  - [~] 3.6 Write unit tests for the Store
+  - [x] 3.6 Write unit tests for the Store
     - In `tests/test_store.py`: `RELIQUARY_HOME` is honoured and `~/.reliquary` is untouched, a failed rename leaves no partial blob under a digest name, and `write_fallback_line` appends one line
     - _Requirements: 11.4, 2.4, 28.2_
 
@@ -141,19 +141,19 @@ Conventions that apply to every task:
     - **Property 30: No file contents in a Manifest**
     - **Validates: Requirements 12.2**
 
-  - [-] 4.6 Write property test for Event_Id ordering
+  - [x] 4.6 Write property test for Event_Id ordering
     - **Property 31: Event_Id is unique and sorts in creation order**
     - **Validates: Requirements 12.3**
 
-  - [~] 4.7 Write property test for Manifest round trip
+  - [x] 4.7 Write property test for Manifest round trip
     - **Property 32: Manifest serialization round trip**
     - **Validates: Requirements 12.1, 12.5, 12.6**
 
-  - [~] 4.8 Write property test for corrupted Manifest isolation
+  - [x] 4.8 Write property test for corrupted Manifest isolation
     - **Property 33: Corrupted Manifest files are isolated, not fatal**
     - **Validates: Requirements 12.7**
 
-  - [~] 4.9 Write property test for closed-set violations
+  - [-] 4.9 Write property test for closed-set violations
     - **Property 34: Closed-set violations are rejected by name**
     - **Validates: Requirements 12.8**
 
@@ -161,14 +161,14 @@ Conventions that apply to every task:
     - In `tests/test_manifest.py`: a write interrupted before `os.replace` leaves no partial Manifest, `append_restore_record` returns False when the write fails and leaves the old file intact, and `list_graves` ordering, limit and status filter
     - _Requirements: 12.4, 19.11, 22.1_
 
-- [ ] 5. Implement `prune` in `store.py`
+- [x] 5. Implement `prune` in `store.py`
   - [x] 5.1 Implement `store.prune(older_than_days, confirm)`
     - Default to a dry-run `PruneResult` listing Manifests, Blob count and bytes. With `confirm=True`, delete Manifests older than the threshold, then delete exactly the Blobs that no remaining Manifest references as a Captured_File or a Displaced_Blob
     - Keep any Manifest that cannot be parsed together with every Blob in the Store, and report its path
     - Import `manifest` lazily inside the function to avoid an import cycle. `prune` is the only function in the package that unlinks a Blob or a Manifest
     - _Requirements: 27.1, 27.2, 27.4, 27.5, 27.6_
 
-  - [~] 5.2 Write unit tests for prune
+  - [x] 5.2 Write unit tests for prune
     - In `tests/test_store.py`: dry run deletes nothing, confirm deletes the right set, shared blobs survive while any Manifest references them, Displaced_Blob digests count as references, and an unparsable Manifest keeps everything
     - _Requirements: 27.1, 27.2, 27.4, 27.6_
 
@@ -181,18 +181,18 @@ Conventions that apply to every task:
     - Wire `_run` as an ordered pipeline (validate, match, resolve cwd, candidates, capture, manifest) in which later steps are added by tasks 6.2 to 6.5. On an internal error write `NOT_PROTECTED` with `internal_error:<ExcClass>` (class name only), then try `store.write_fallback_line`, then one stderr line
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.15, 1.16, 1.17, 1.18, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 3.4, 5.7_
 
-  - [-] 6.2 Implement cwd resolution and Workspace detection
+  - [x] 6.2 Implement cwd resolution and Workspace detection
     - Resolve Base_Cwd from `tool_input.cwd` (string), else the top-level `cwd`, and apply Leading_Cd in order to get the Effective_Cwd
     - Write `NOT_PROTECTED` with `cd_target_missing`, `cd_target_unresolvable`, `missing_field`, `malformed_field` or `cwd_invalid` as specified, using the process working directory when the Base_Cwd is unusable
     - Resolve the Workspace through `manifest.workspace_for` with a git subprocess timeout bounded by the remaining Time_Budget. A git timeout or failure records `git_failed` and continues with what was resolved. Write `not_a_git_repo` for git-only patterns with no Explicit_Target. Record Base_Cwd, Effective_Cwd, git root, Workspace, the raw cwd fields and the field that supplied the Base_Cwd
     - _Requirements: 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.14, 3.2, 3.3, 6.1, 6.2, 6.3, 12.1_
 
-  - [~] 6.3 Implement Candidate resolution for the git patterns
+  - [x] 6.3 Implement Candidate resolution for the git patterns
     - `git_clean`: untracked files within the command scope, plus ignored files with `-x` or `-X`. `git_reset_hard`: modified tracked files plus files staged as newly added. `git_checkout` and `git_restore`: modified tracked files matching the path arguments, or all of them for `.`. `git_stash_untracked`: modified tracked plus untracked files
     - Use bounded, read-only git subprocess calls (`git status --porcelain=v1 -z`, `git ls-files`, `git check-ignore`) and honour `-C <dir>`
     - _Requirements: 7.1, 7.2, 7.3, 7.4, 3.2, 3.3, 5.3_
 
-  - [~] 6.4 Implement Candidate resolution for the explicit-target patterns
+  - [x] 6.4 Implement Candidate resolution for the explicit-target patterns
     - `rm`: existing regular files named by operands, recursive for directory operands with a recursive option. `mv_overwrite`: the existing destination file. `truncate_redirect`: the existing redirection target. `find_delete`: files matched by a read-only evaluation within the Time_Budget
     - Expand glob operands against the filesystem, list variable or command-substitution tokens and targets after an unresolvable non-leading `cd` as Skipped_Files with `unresolvable_target`, and deduplicate to unique Workspace-relative paths
     - When not in a git work tree, capture Explicit_Targets that lie inside the Workspace
@@ -335,16 +335,16 @@ Conventions that apply to every task:
     - Under the Overwrite_Flag, capture the existing regular file as a Displaced_Blob first, record its digest, replace only after the new bytes verify, and report `overwrite_capture_failed` while leaving the file unchanged when the capture fails. Other target types stay refused
     - _Requirements: 16.5, 16.6, 17.1, 17.2, 17.3, 17.5, 19.1, 19.2, 19.3, 19.4, 19.5, 19.6, 19.7, 19.8, 19.9, 19.13_
 
-  - [-] 7.3 Implement the summary, write-back and public API
+  - [x] 7.3 Implement the summary, write-back and public API
     - Build the per-Outcome summary and `all_selected_verified`. Append one Restore_Record holding every entry (including `not_requested`) through `manifest.append_restore_record`. Set `recorded` false with a message when the Manifest cannot be updated
     - Expose `preview(event_id, paths, overwrite)` and `restore(event_id, paths, overwrite)`. Include the bytes-only verification statement in every result. Never delete anything from the Store
     - _Requirements: 19.10, 19.11, 19.12, 20.8, 20.9_
 
-  - [~] 7.4 Write unit tests for restore edge cases
+  - [x] 7.4 Write unit tests for restore edge cases
     - In `tests/test_restore.py`: overwrite preview prediction, a forced write failure, a target that appears between the check and placement, a failed Manifest update giving `recorded: false`, best-effort mode and mtime not counted as verified, temp file removal failure after a mismatch recording the leftover path, and a failed Displaced_Blob capture
     - _Requirements: 15.5, 17.3, 19.5, 19.7, 19.8, 19.11, 19.13_
 
-  - [~] 7.5 Write property test for snapshot and restore round trip
+  - [x] 7.5 Write property test for snapshot and restore round trip
     - **Property 35: Snapshot and restore round trip**
     - **Validates: Requirements 16.5, 19.1, 19.2**
 

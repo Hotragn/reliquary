@@ -809,3 +809,810 @@ class TestEveryPatternHasAPositiveExample:
 # ===========================================================================
 # Section B: property tests (tasks 2.5 to 2.12 append below this line)
 # ===========================================================================
+
+# ---------------------------------------------------------------------------
+# Property 1: Detect never raises (task 2.5)
+#
+# Every public entry point of detect.py must return a well-typed result for
+# any input, however malformed, oversized or oddly quoted. Inputs are
+# synthetic text only. No filesystem, no temp directory.
+# ---------------------------------------------------------------------------
+
+from hypothesis import HealthCheck, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from reliquary.detect import (  # noqa: E402
+    CdResolution,
+    CommandMatch,
+    PatternMatch,
+    SegmentCd,
+    SplitResult,
+    Token,
+    TokenizeResult,
+)
+
+P1_SETTINGS = settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[
+        HealthCheck.too_slow,
+        HealthCheck.data_too_large,
+        HealthCheck.large_base_example,
+        HealthCheck.filter_too_much,
+    ],
+)
+P1_HEAVY_SETTINGS = settings(
+    max_examples=100,
+    deadline=None,
+    suppress_health_check=list(HealthCheck),
+)
+
+# Fragments that stress the tokenizer, the splitter and the matchers.
+P1_FRAGMENTS = [
+    "git", "clean", "-f", "-fd", "-fdx", "-n", "--force", "--dry-run", "reset",
+    "--hard", "checkout", "--", ".", "restore", "--staged", "stash", "-u", "push",
+    "save", "-C", " ", "  ", "\t", "\n", "\r\n", "\\\n", ";", "&&", "||", "|",
+    "&", "|&", ">", ">>", ">|", "&>", "2>&1", "<", "<<", "<<<", "'", '"', "\\",
+    "`", "$(", ")", "(", "{", "}", "$", "${", "$((", "#", "bash -c", "sh -c",
+    "zsh -c", "-lc", "bash -c '", 'bash -c "', "cd", "cd -", "cd --", "rm",
+    "-rf", "-r", "mv", "find", "-delete", "-exec", "{}", "sudo", "env", "FOO=bar",
+    "xargs", "command -v", "*", "?", "[", "]", "~", "\x00", "\x1b[0m", "\u00e9",
+    "\u202e", "\u200b", "\ud800", "\udfff", "\U0001f480",
+]  # fmt: skip
+
+P1_LEAVES = [
+    "rm -rf build",
+    "git clean -fdx",
+    "git reset --hard",
+    "cd /x && rm y",
+    "find . -name '*.tmp' -delete",
+    "echo hi > f",
+    "mv a b",
+    "git -C sub checkout -- a b",
+    "git stash -u",
+    "",
+]
+
+_p1_any_char = st.one_of(
+    st.characters(min_codepoint=0, max_codepoint=0x10FFFF),
+    st.sampled_from(["\ud800", "\udbff", "\udc00", "\udfff", "\x00", "\x7f", "\x85"]),
+)
+
+P1_ARBITRARY_TEXT = st.text(alphabet=_p1_any_char, max_size=300)
+
+P1_CONTROL_TEXT = st.text(
+    alphabet=st.characters(min_codepoint=0, max_codepoint=0x9F), max_size=200
+)
+
+# Raw bytes decoded so that invalid UTF-8 becomes lone surrogates.
+P1_BYTES_TEXT = st.binary(max_size=300).map(
+    lambda b: b.decode("utf-8", errors="surrogateescape")
+)
+
+P1_SHELLISH_TEXT = st.one_of(
+    st.lists(st.sampled_from(P1_FRAGMENTS), max_size=40).map("".join),
+    st.lists(st.sampled_from(P1_FRAGMENTS), max_size=40).map(" ".join),
+)
+
+P1_HUGE_TEXT = st.builds(
+    lambda frag, count, tail: frag * count + tail,
+    st.sampled_from(P1_FRAGMENTS),
+    st.integers(min_value=1000, max_value=20000),
+    st.text(alphabet=_p1_any_char, max_size=20),
+)
+
+
+def _p1_wrap(inner: str, style: int) -> str:
+    """Wrap inner in one more level of shell nesting."""
+    if style == 0:
+        return "bash -c '" + inner.replace("'", "'\\''") + "'"
+    if style == 1:
+        return 'sh -c "' + inner.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    if style == 2:
+        return "zsh -lc '" + inner.replace("'", "'\\''") + "'"
+    if style == 3:
+        return "(" + inner + ")"
+    if style == 4:
+        return "$(" + inner + ")"
+    if style == 5:
+        return "bash -c " + inner
+    if style == 6:
+        return "sudo env X=1 bash -c '" + inner.replace("'", "'\\''") + "'"
+    return "bash -c '" + inner  # unbalanced on purpose
+
+
+def _p1_nest(leaf: str, styles: list[int]) -> str:
+    text = leaf
+    for style in styles:
+        if len(text) > 100_000:
+            break
+        text = _p1_wrap(text, style)
+    return text
+
+
+P1_NESTED_TEXT = st.builds(
+    _p1_nest,
+    st.one_of(st.sampled_from(P1_LEAVES), P1_SHELLISH_TEXT),
+    st.lists(st.integers(min_value=0, max_value=7), max_size=40),
+)
+
+P1_NON_STRINGS = st.one_of(
+    st.none(),
+    st.booleans(),
+    st.integers(),
+    st.floats(),
+    st.binary(max_size=50),
+    st.lists(st.text(max_size=10), max_size=5),
+    st.tuples(st.text(max_size=5)),
+    st.dictionaries(st.text(max_size=5), st.integers(), max_size=3),
+    st.just(object()),
+    st.just(...),
+)
+
+P1_ANY_TEXT = st.one_of(
+    P1_ARBITRARY_TEXT, P1_CONTROL_TEXT, P1_BYTES_TEXT, P1_SHELLISH_TEXT, P1_NESTED_TEXT
+)
+
+
+def _p1_is_str_tuple(value: object) -> bool:
+    return isinstance(value, tuple) and all(isinstance(v, str) for v in value)
+
+
+def _p1_check_pattern_match(match: object) -> None:
+    assert isinstance(match, PatternMatch)
+    assert isinstance(match.pattern_id, PatternId)
+    assert _p1_is_str_tuple(match.raw_targets)
+    assert isinstance(match.flags, frozenset)
+    assert all(isinstance(f, str) for f in match.flags)
+    assert _p1_is_str_tuple(match.git_dirs)
+    assert _p1_is_str_tuple(match.argv)
+    assert _p1_is_str_tuple(match.sources)
+
+
+def _p1_check_tokenize(result: object) -> None:
+    assert isinstance(result, TokenizeResult)
+    assert isinstance(result.parse_failure, bool)
+    assert isinstance(result.tokens, tuple)
+    for token in result.tokens:
+        assert isinstance(token, Token)
+        assert isinstance(token.text, str)
+        assert isinstance(token.quoted, bool)
+
+
+def _p1_check_split(result: object) -> None:
+    assert isinstance(result, SplitResult)
+    assert isinstance(result.parse_failure, bool)
+    assert _p1_is_str_tuple(result.segments)
+    assert all(segment != "" for segment in result.segments)
+
+
+def _p1_check_command_match(result: object) -> None:
+    assert isinstance(result, CommandMatch)
+    assert isinstance(result.tokenize_failed, bool)
+    assert isinstance(result.parse_failure, bool)
+    assert isinstance(result.matches, tuple)
+    for match in result.matches:
+        _p1_check_pattern_match(match)
+    assert isinstance(result.pattern_ids, tuple)
+    assert all(isinstance(p, PatternId) for p in result.pattern_ids)
+    # pattern_ids lists each matched id once, in first-seen order.
+    first_seen: list[PatternId] = []
+    for match in result.matches:
+        if match.pattern_id not in first_seen:
+            first_seen.append(match.pattern_id)
+    assert result.pattern_ids == tuple(first_seen)
+    # parse_failure is the narrower flag of Requirement 5.7.
+    if result.parse_failure:
+        assert result.tokenize_failed
+
+
+def _p1_check_cd_resolution(result: object, segment_count: int | None) -> None:
+    assert isinstance(result, CdResolution)
+    assert isinstance(result.parse_failure, bool)
+    for group in (result.leading, result.non_leading):
+        assert isinstance(group, tuple)
+        for cd in group:
+            assert isinstance(cd, CdToken)
+            assert isinstance(cd.segment_index, int)
+            assert isinstance(cd.token, str)
+            assert isinstance(cd.resolvable, bool)
+    assert isinstance(result.segments, tuple)
+    for pos, seg in enumerate(result.segments):
+        assert isinstance(seg, SegmentCd)
+        assert seg.segment_index == pos
+        assert isinstance(seg.unresolvable, bool)
+        assert isinstance(seg.cds, tuple)
+        assert all(isinstance(c, CdToken) for c in seg.cds)
+    if segment_count is not None:
+        assert len(result.segments) == segment_count
+
+
+def _p1_exercise_text(text: str) -> None:
+    """Call every public text entry point on text and check each result."""
+    tokenized = tokenize(text)
+    _p1_check_tokenize(tokenized)
+
+    split = split_command(text)
+    _p1_check_split(split)
+    segments = split_segments(text)
+    assert isinstance(segments, list)
+    assert tuple(segments) == split.segments
+
+    for segment in split.segments:
+        found = match_segment(segment)
+        assert isinstance(found, list)
+        for match in found:
+            _p1_check_pattern_match(match)
+
+    command_match = match_command(text)
+    _p1_check_command_match(command_match)
+    assert command_match == match_command(text)  # deterministic
+    assert command_match.tokenize_failed == split.parse_failure
+
+    assert isinstance(mentions_pattern_keyword(text), bool)
+    assert isinstance(is_glob(text), bool)
+    assert isinstance(has_dynamic_expansion(text), bool)
+    assert isinstance(is_unresolvable_token(text), bool)
+
+    cd = resolve_cd_chain(text)
+    _p1_check_cd_resolution(cd, len(split.segments))
+    assert cd.parse_failure == split.parse_failure
+
+    # The pure path helpers take whatever the matchers extracted.
+    for base in (None, "/w", text[:40]):
+        for seg_cd in cd.segments:
+            resolved = resolve_segment_base(base, seg_cd)
+            assert resolved is None or isinstance(resolved, str)
+        for match in command_match.matches:
+            targets = resolve_match_targets(match, base)
+            assert isinstance(targets, tuple)
+            for target in targets:
+                assert isinstance(target, ResolvedTarget)
+                assert isinstance(target.raw, str)
+                assert target.path is None or isinstance(target.path, str)
+                assert isinstance(target.glob, bool)
+        resolved_dirs = resolve_dirs(base, [text, ".."])
+        assert resolved_dirs is None or isinstance(resolved_dirs, str)
+        for target in resolve_targets(base, [text]):
+            assert isinstance(target, ResolvedTarget)
+    assert isinstance(join_dir("/w", text), str)
+    assert isinstance(join_dir(text, "x"), str)
+
+
+# Feature: reliquary-core, Property 1: Detect never raises
+@P1_SETTINGS
+@given(P1_ARBITRARY_TEXT)
+def test_detect_never_raises_on_arbitrary_unicode(text):
+    _p1_exercise_text(text)
+
+
+# Feature: reliquary-core, Property 1: Detect never raises
+@P1_SETTINGS
+@given(st.one_of(P1_CONTROL_TEXT, P1_BYTES_TEXT))
+def test_detect_never_raises_on_control_characters_and_invalid_utf8(text):
+    _p1_exercise_text(text)
+
+
+# Feature: reliquary-core, Property 1: Detect never raises
+@P1_SETTINGS
+@given(P1_SHELLISH_TEXT)
+def test_detect_never_raises_on_shell_syntax_soup(text):
+    _p1_exercise_text(text)
+
+
+# Feature: reliquary-core, Property 1: Detect never raises
+@P1_HEAVY_SETTINGS
+@given(P1_NESTED_TEXT)
+def test_detect_never_raises_on_deeply_nested_wrappers(text):
+    _p1_exercise_text(text)
+
+
+# Feature: reliquary-core, Property 1: Detect never raises
+@P1_HEAVY_SETTINGS
+@given(P1_HUGE_TEXT)
+def test_detect_never_raises_on_huge_input(text):
+    _p1_exercise_text(text)
+
+
+# Feature: reliquary-core, Property 1: Detect never raises
+@P1_SETTINGS
+@given(P1_NON_STRINGS)
+def test_detect_never_raises_on_non_string_input(value):
+    result = tokenize(value)
+    _p1_check_tokenize(result)
+    assert result.tokens == ()
+
+    split = split_command(value)
+    _p1_check_split(split)
+    assert split.segments == ()
+
+    assert split_segments(value) == []
+    assert match_segment(value) == []
+
+    command_match = match_command(value)
+    _p1_check_command_match(command_match)
+    assert command_match.pattern_ids == ()
+
+    assert mentions_pattern_keyword(value) is False
+    assert isinstance(is_glob(value), bool)
+    assert isinstance(has_dynamic_expansion(value), bool)
+    assert isinstance(is_unresolvable_token(value), bool)
+
+    _p1_check_cd_resolution(resolve_cd_chain(value), 0)
+
+
+# Feature: reliquary-core, Property 1: Detect never raises
+@P1_SETTINGS
+@given(st.sampled_from(P1_FRAGMENTS), st.integers(min_value=1, max_value=400))
+def test_detect_never_raises_on_repeated_single_fragment(fragment, count):
+    _p1_exercise_text(fragment * count)
+
+
+# Feature: reliquary-core, Property 1: Detect never raises
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        " ",
+        "\x00",
+        "\ud800",
+        "'",
+        '"',
+        "\\",
+        "`",
+        "$(",
+        "bash -c",
+        "bash -c '",
+        "git",
+        "git -C",
+        "git clean -",
+        "rm \\",
+        "cd",
+        "cd &&",
+        "&& &&",
+        ">",
+        "2>&",
+        "find -delete (",
+        "x" * 1_000_000,
+        "git clean -f " * 50_000,
+        "bash -c '" * 5_000,
+        "(" * 10_000,
+        "$(" * 10_000,
+        "; " * 100_000,
+        "bash -c " * 1_000 + "rm -rf x",
+    ],
+)
+def test_detect_never_raises_on_fixed_pathological_inputs(text):
+    _p1_exercise_text(text)
+
+
+# ---------------------------------------------------------------------------
+# Property 2: Pattern families are matched precisely (task 2.6)
+#
+# Positive shapes of each of the nine families, with option permutations and
+# combined short options, must match exactly that Pattern_Id and no other.
+# Near-miss shapes (dry-run clean, append-only redirection, mv with no
+# destination, index-only restore, and so on) must match nothing.
+# Command text is synthetic. No filesystem, no temp directory.
+# ---------------------------------------------------------------------------
+
+from strategies import shell_safe_paths  # noqa: E402
+
+P2_SETTINGS = settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
+)
+
+
+def _p2_join(*parts: str) -> str:
+    return " ".join(p for p in parts if p)
+
+
+_p2_paths = st.lists(shell_safe_paths, min_size=1, max_size=3)
+_p2_revs = st.sampled_from(["", "HEAD", "HEAD~1", "origin/main"])
+
+# An optional git prefix: nothing, -C <dir> or -c <key=value>.
+_p2_git_prefix = st.one_of(
+    st.just("git"),
+    shell_safe_paths.map(lambda d: f"git -C {d}"),
+    st.just("git -c core.quotepath=off"),
+)
+
+
+@st.composite
+def _p2_git_clean_force_tokens(draw):
+    """Option tokens for git clean that include a force option, permuted."""
+    extras = draw(st.sampled_from([(), ("d",), ("x",), ("X",), ("q",), ("d", "x"), ("d", "X")]))
+    style = draw(st.sampled_from(["short_cluster", "separate", "long_force"]))
+    letters = list(extras)
+    if style == "short_cluster":
+        cluster = draw(st.permutations(["f", *letters]))
+        tokens = ["-" + "".join(cluster)]
+    elif style == "separate":
+        tokens = draw(st.permutations(["-f", *("-" + c for c in letters)]))
+    else:
+        tokens = draw(st.permutations(["--force", *("-" + c for c in letters)]))
+    return list(tokens)
+
+
+@st.composite
+def p2_git_clean(draw):
+    tokens = draw(_p2_git_clean_force_tokens())
+    paths = draw(st.one_of(st.just([]), _p2_paths))
+    tail = ["--", *paths] if paths and draw(st.booleans()) else paths
+    return _p2_join(draw(_p2_git_prefix), "clean", *tokens, *tail), PatternId.GIT_CLEAN
+
+
+@st.composite
+def p2_git_reset_hard(draw):
+    pieces = ["--hard", *draw(st.sampled_from([[], ["-q"]]))]
+    pieces = list(draw(st.permutations(pieces)))
+    rev = draw(_p2_revs)
+    if rev and draw(st.booleans()):
+        pieces.insert(0, rev)
+    elif rev:
+        pieces.append(rev)
+    return _p2_join(draw(_p2_git_prefix), "reset", *pieces), PatternId.GIT_RESET_HARD
+
+
+@st.composite
+def p2_git_checkout(draw):
+    prefix = draw(_p2_git_prefix)
+    form = draw(st.sampled_from(["dot", "dash_dot", "dash_paths", "rev_dash_paths"]))
+    if form == "dot":
+        text = _p2_join(prefix, "checkout .")
+    elif form == "dash_dot":
+        text = _p2_join(prefix, "checkout -- .")
+    elif form == "dash_paths":
+        text = _p2_join(prefix, "checkout --", *draw(_p2_paths))
+    else:
+        rev = draw(st.sampled_from(["HEAD", "HEAD~1", "origin/main"]))
+        text = _p2_join(prefix, "checkout", rev, "--", *draw(_p2_paths))
+    return text, PatternId.GIT_CHECKOUT
+
+
+@st.composite
+def p2_git_restore(draw):
+    opts = draw(
+        st.sampled_from(
+            [
+                [],
+                ["--worktree"],
+                ["-W"],
+                ["--staged", "--worktree"],
+                ["-S", "-W"],
+                ["--source=HEAD~1"],
+                ["--worktree", "--source=HEAD"],
+            ]
+        )
+    )
+    opts = list(draw(st.permutations(opts)))
+    operands = draw(st.one_of(st.just(["."]), _p2_paths))
+    return _p2_join(draw(_p2_git_prefix), "restore", *opts, *operands), PatternId.GIT_RESTORE
+
+
+@st.composite
+def p2_git_stash_untracked(draw):
+    verb = draw(st.sampled_from(["", "push", "save"]))
+    flag = draw(st.sampled_from(["-u", "--include-untracked"]))
+    extra = draw(st.sampled_from([[], ["-q"], ["-k"]]))
+    flags = list(draw(st.permutations([flag, *extra])))
+    # `save` takes a message, not paths. `push` and bare stash take pathspecs.
+    tail = []
+    if verb == "save":
+        tail = draw(st.sampled_from([[], ["wip"]]))
+    elif verb == "push" and draw(st.booleans()):
+        tail = ["--", *draw(_p2_paths)]
+    return _p2_join(draw(_p2_git_prefix), "stash", verb, *flags, *tail), PatternId.GIT_STASH_UNTRACKED
+
+
+@st.composite
+def p2_rm(draw):
+    style = draw(st.sampled_from(["none", "cluster", "separate", "long"]))
+    if style == "none":
+        opts: list[str] = []
+    elif style == "cluster":
+        opts = ["-" + "".join(draw(st.permutations(draw(st.sampled_from([["r"], ["R"], ["f"], ["r", "f"], ["R", "f"]])))))]
+    elif style == "separate":
+        opts = list(draw(st.permutations(draw(st.sampled_from([["-r"], ["-f"], ["-r", "-f"], ["-R", "-f"]])))))
+    else:
+        opts = list(draw(st.permutations(draw(st.sampled_from([["--recursive"], ["--force"], ["--recursive", "--force"]])))))
+    command = draw(st.sampled_from(["rm", "/bin/rm", "sudo rm"]))
+    return _p2_join(command, *opts, *draw(_p2_paths)), PatternId.RM
+
+
+@st.composite
+def p2_mv_overwrite(draw):
+    opts = draw(st.sampled_from([[], ["-f"], ["-v"], ["-f", "-v"], ["-fv"]]))
+    if draw(st.booleans()):
+        sources = draw(_p2_paths)
+        dst = draw(shell_safe_paths)
+        text = _p2_join("mv", *opts, *sources, dst)
+    else:
+        sources = draw(_p2_paths)
+        dst = draw(shell_safe_paths)
+        text = _p2_join("mv", *opts, "-t", dst, *sources)
+    return text, PatternId.MV_OVERWRITE
+
+
+@st.composite
+def p2_truncate_redirect(draw):
+    prefix = draw(st.sampled_from(["", ":", "echo hi", "printf x", "cat other_file"]))
+    op = draw(st.sampled_from([">", ">|", "1>", "2>", "&>"]))
+    target = draw(shell_safe_paths)
+    if draw(st.booleans()):
+        text = _p2_join(prefix, op, target)
+    else:
+        text = _p2_join(prefix, op + target)
+    return text, PatternId.TRUNCATE_REDIRECT
+
+
+@st.composite
+def p2_find_delete(draw):
+    starts = draw(st.one_of(st.just(["."]), st.lists(shell_safe_paths, min_size=1, max_size=2)))
+    tests = draw(
+        st.sampled_from(
+            [
+                [],
+                ["-type", "f"],
+                ["-name", "'*.tmp'"],
+                ["-empty", "-type", "f"],
+                ["-mindepth", "1"],
+            ]
+        )
+    )
+    return _p2_join("find", *starts, *tests, "-delete"), PatternId.FIND_DELETE
+
+
+P2_POSITIVE_BY_FAMILY = {
+    PatternId.GIT_CLEAN: p2_git_clean(),
+    PatternId.GIT_RESET_HARD: p2_git_reset_hard(),
+    PatternId.GIT_CHECKOUT: p2_git_checkout(),
+    PatternId.GIT_RESTORE: p2_git_restore(),
+    PatternId.GIT_STASH_UNTRACKED: p2_git_stash_untracked(),
+    PatternId.RM: p2_rm(),
+    PatternId.MV_OVERWRITE: p2_mv_overwrite(),
+    PatternId.TRUNCATE_REDIRECT: p2_truncate_redirect(),
+    PatternId.FIND_DELETE: p2_find_delete(),
+}
+
+
+def _p2_assert_exactly(segment: str, expected: PatternId) -> None:
+    found = match_segment(segment)
+    assert [m.pattern_id for m in found] == [expected], segment
+    assert ids(segment) == (expected,), segment
+
+
+@st.composite
+def p2_git_clean_near_miss(draw):
+    """git clean shapes that must match nothing: dry run, or no force."""
+    kind = draw(st.sampled_from(["dry_cluster", "dry_separate", "dry_long", "no_force"]))
+    prefix = draw(_p2_git_prefix)
+    paths = draw(st.one_of(st.just([]), _p2_paths))
+    if kind == "dry_cluster":
+        letters = draw(st.permutations(["f", "n", *draw(st.sampled_from([[], ["d"], ["x"]]))]))
+        opts = ["-" + "".join(letters)]
+    elif kind == "dry_separate":
+        opts = list(draw(st.permutations(["-f", "-n", *draw(st.sampled_from([[], ["-d"]]))])))
+    elif kind == "dry_long":
+        opts = list(draw(st.permutations(["--dry-run", draw(st.sampled_from(["-f", "--force", "-fd"]))])))
+    else:
+        opts = draw(st.sampled_from([[], ["-d"], ["-x"], ["-dx"], ["-q"]]))
+    return _p2_join(prefix, "clean", *opts, *paths)
+
+
+@st.composite
+def p2_other_near_miss(draw):
+    prefix = draw(_p2_git_prefix)
+    path = draw(shell_safe_paths)
+    rev = draw(st.sampled_from(["HEAD", "main", "v1.0"]))
+    choices = [
+        _p2_join(prefix, "reset --soft", rev),
+        _p2_join(prefix, "reset --mixed"),
+        _p2_join(prefix, "reset", "HEAD", path),
+        _p2_join(prefix, "checkout", rev),
+        _p2_join(prefix, "checkout -b", path),
+        _p2_join(prefix, "restore --staged", path),
+        _p2_join(prefix, "restore -S", path),
+        _p2_join(prefix, "stash"),
+        _p2_join(prefix, "stash push"),
+        _p2_join(prefix, "stash pop"),
+        _p2_join(prefix, "stash list"),
+        _p2_join(prefix, "status"),
+        _p2_join(prefix, "log --oneline"),
+        _p2_join(prefix, "rm", path),
+        _p2_join("rmdir", path),
+        _p2_join("mv", path),
+        "mv",
+        _p2_join("mv -t", path),
+        _p2_join("find", path, "-name '*.tmp'"),
+        _p2_join("find", path, "-type f -print"),
+        _p2_join("cat", path),
+        _p2_join("ls -la", path),
+        _p2_join("cat <", path),
+        _p2_join("echo hi >>", path),
+        _p2_join("echo hi 2>>", path),
+        _p2_join("cmd &>>", path),
+        "cmd 2>&1",
+        "cmd > /dev/null",
+        "echo hello",
+        "pwd",
+    ]
+    return draw(st.sampled_from(choices))
+
+
+P2_NEAR_MISSES = st.one_of(p2_git_clean_near_miss(), p2_other_near_miss())
+
+
+# Feature: reliquary-core, Property 2: Pattern families are matched precisely
+@P2_SETTINGS
+@given(st.data(), st.sampled_from(list(PatternId)))
+def test_each_family_shape_matches_exactly_its_pattern_id(data, family):
+    segment, expected = data.draw(P2_POSITIVE_BY_FAMILY[family])
+    assert expected is family
+    _p2_assert_exactly(segment, expected)
+
+
+# Feature: reliquary-core, Property 2: Pattern families are matched precisely
+@P2_SETTINGS
+@given(
+    st.one_of(*P2_POSITIVE_BY_FAMILY.values()),
+)
+def test_any_family_shape_matches_exactly_its_pattern_id(case):
+    segment, expected = case
+    _p2_assert_exactly(segment, expected)
+
+
+# Feature: reliquary-core, Property 2: Pattern families are matched precisely
+@P2_SETTINGS
+@given(P2_NEAR_MISSES)
+def test_excluded_near_miss_shapes_match_no_pattern_id(segment):
+    assert match_segment(segment) == [], segment
+    assert match_command(segment).pattern_ids == (), segment
+
+
+# Feature: reliquary-core, Property 2: Pattern families are matched precisely
+@P2_SETTINGS
+@given(
+    st.lists(shell_safe_paths, min_size=1, max_size=3),
+    shell_safe_paths,
+    st.sampled_from(["", ">", ">>"]),
+)
+def test_matched_targets_follow_the_command_shape(sources, dst, redirect):
+    # rm: every operand is a target, in order.
+    assert only("rm -rf " + " ".join(sources)).raw_targets == tuple(sources)
+    # mv: the destination is the last operand and the rest are sources.
+    mv = only(_p2_join("mv", *sources, dst))
+    assert mv.raw_targets == (dst,)
+    assert mv.sources == tuple(sources)
+    # Redirection: only the truncating form matches, and its target is the file.
+    segment = _p2_join("echo hi", redirect, dst)
+    if redirect == ">":
+        assert only(segment).raw_targets == (dst,)
+    else:
+        assert match_segment(segment) == []
+
+
+# ---------------------------------------------------------------------------
+# Property 3: Segment splitting preserves independent segments (task 2.7)
+#
+# Independent segments joined by any of ;, &&, ||, |, & or a newline come back
+# as the same segments, in the same order, and the whole command matches the
+# same Pattern_Ids as the segments matched one by one. A separator character
+# inside quotes does not split. Command text is synthetic. No filesystem.
+# ---------------------------------------------------------------------------
+
+P3_SETTINGS = settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
+)
+
+P3_SEPARATORS = [";", "&&", "||", "|", "&", "\n"]
+
+# Words that need no quoting and are never an option or a keyword.
+_p3_words = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789_", min_size=1, max_size=6).map(
+    lambda s: "w" + s
+)
+
+# Segments that hold no unquoted separator, no wrapper and no comment, and
+# that are already in canonical form (no leading or trailing whitespace).
+_p3_benign = st.one_of(
+    st.just("echo hello"),
+    st.just("pwd"),
+    st.just("ls -la"),
+    _p3_words.map(lambda w: f"cat {w}"),
+    _p3_words.map(lambda w: f"echo hi >> {w}"),
+    st.just("git status"),
+)
+
+_p3_family = st.one_of(*P2_POSITIVE_BY_FAMILY.values()).map(lambda case: case[0])
+
+
+@st.composite
+def p3_quoted_separator_segment(draw):
+    """A segment with a separator inside quotes. It must stay one segment."""
+    sep = draw(st.sampled_from(P3_SEPARATORS + [" ; ", " && ", " || ", " | ", " & ", ";;", "|&"]))
+    left, right = draw(_p3_words), draw(_p3_words)
+    quote = draw(st.sampled_from(["'", '"']))
+    inner = f"{left}{sep}{right}"
+    form = draw(st.sampled_from(["echo", "echo_pattern_text", "rm"]))
+    if form == "echo":
+        return f"echo {quote}{inner}{quote}", ()
+    if form == "echo_pattern_text":
+        return f"echo {quote}{left} {sep} rm -rf {right}{quote}", ()
+    return f"rm -rf {quote}{inner}{quote}", (PatternId.RM,)
+
+
+@st.composite
+def p3_segment_lists(draw):
+    """Two to five independent segments and one separator between each pair."""
+    segments = draw(
+        st.lists(
+            st.one_of(_p3_benign, _p3_family, p3_quoted_separator_segment().map(lambda c: c[0])),
+            min_size=2,
+            max_size=5,
+        )
+    )
+    seps = draw(
+        st.lists(st.sampled_from(P3_SEPARATORS), min_size=len(segments) - 1, max_size=len(segments) - 1)
+    )
+    return segments, seps
+
+
+def _p3_join(segments: list[str], seps: list[str]) -> str:
+    # A newline needs no padding. Other separators get a space on both sides.
+    text = segments[0]
+    for sep, seg in zip(seps, segments[1:]):
+        text += f"\n{seg}" if sep == "\n" else f" {sep} {seg}"
+    return text
+
+
+def _p3_expected_ids(segments: list[str]) -> tuple[PatternId, ...]:
+    seen: list[PatternId] = []
+    for seg in segments:
+        for m in match_segment(seg):
+            if m.pattern_id not in seen:
+                seen.append(m.pattern_id)
+    return tuple(seen)
+
+
+# Feature: reliquary-core, Property 3: Segment splitting preserves independent segments
+@P3_SETTINGS
+@given(p3_segment_lists())
+def test_joined_segments_split_back_to_the_same_segments(case):
+    segments, seps = case
+    assert split_segments(_p3_join(segments, seps)) == segments
+
+
+# Feature: reliquary-core, Property 3: Segment splitting preserves independent segments
+@P3_SETTINGS
+@given(p3_segment_lists())
+def test_joined_segments_match_the_same_pattern_ids_as_each_alone(case):
+    segments, seps = case
+    joined = match_command(_p3_join(segments, seps))
+    assert joined.pattern_ids == _p3_expected_ids(segments)
+    alone = [m for seg in segments for m in match_segment(seg)]
+    assert [m.pattern_id for m in joined.matches] == [m.pattern_id for m in alone]
+    assert not joined.tokenize_failed
+    assert not joined.parse_failure
+
+
+# Feature: reliquary-core, Property 3: Segment splitting preserves independent segments
+@P3_SETTINGS
+@given(st.lists(_p3_family, min_size=2, max_size=4), st.sampled_from(P3_SEPARATORS))
+def test_every_separator_kind_splits_destructive_segments(segments, sep):
+    joined = _p3_join(segments, [sep] * (len(segments) - 1))
+    assert split_segments(joined) == segments
+    assert match_command(joined).pattern_ids == _p3_expected_ids(segments)
+
+
+# Feature: reliquary-core, Property 3: Segment splitting preserves independent segments
+@P3_SETTINGS
+@given(p3_quoted_separator_segment())
+def test_separator_inside_quotes_does_not_split(case):
+    segment, expected = case
+    assert split_segments(segment) == [segment]
+    assert tuple(m.pattern_id for m in match_segment(segment)) == expected
+    assert match_command(segment).pattern_ids == expected
