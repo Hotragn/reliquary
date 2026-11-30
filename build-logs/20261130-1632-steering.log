@@ -1,0 +1,29 @@
+# 2026-11-30 16:32:44 EST label=steering model=claude-sonnet-5.5
+# prompt: Read docs/BRIEF.md. It is the product brief for Reliquary, written by the project owner. Create Kiro steering files in .kiro/steering/ with front matter: product.md (inclusion: always; purpose, users, the honest-claims rules from the brief), tech.md (inclusion: always; Python 3.11 stdlib-only runtime, pytest + hypothesis for tests, performance and never-raise rules for the hook), structure.md (inclusion: always; propose a clean package layout: src/reliquary/ with hook.py, detect.py, store.py, manifest.py, restore.py, mcp_server.py, cli.py, crypt/ for the dashboard; tests/; eval/; power/), safety.md (inclusion: always; restore never overwrites by default, never delete the store outside prune, never print file contents in logs, never commit secrets, no em dashes or en dashes in any prose), and testing.md (inclusion: fileMatch on tests/**; property-based tests with hypothesis for the snapshot/restore round trip and no-overwrite invariants). Keep each file short and specific. Do not write any code yet.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I created five steering files in `/workspace/kiro/reliquary/.kiro/steering/`. I wrote no code. A grep found no em or en dashes in them.
+
+- **`product.md`** (always): the pitch, users, how it works, and the honest-claims rules from the brief. Those rules cover truthful `PARTIAL` and `NOT_PROTECTED` status, byte-only SHA-256, claims only for patterns with passing tests, kiro-cli 3.8.0 only, and sourced problem claims only. It also lists the out-of-scope items, with Wet Ink under "future work".
+- **`tech.md`** (always): Python 3.11 stdlib-only runtime, and pytest and hypothesis as dev-only dependencies. The hook rules are a 300 ms budget, never raise, always exit 0, and write a `NOT_PROTECTED` manifest on any error. It also covers the store layout and a stdio MCP server with no SDK.
+- **`structure.md`** (always): the `src/reliquary/` layout you listed, with `crypt/` split into `server.py` and `static/`. Alongside it sit `tests/`, `eval/`, `power/` and `docs/`. It also sets dependency direction, says restore logic lives only in `restore.py`, and says `detect.py` is pure.
+- **`safety.md`** (always): the rules you listed, plus a few I added.
+- **`testing.md`** (`fileMatch` on `tests/**`): hypothesis properties for the snapshot and restore round trip and the no-overwrite invariants, plus one example test per destructive pattern.
+
+I added these beyond your list, so cut any you don't want:
+- Restore stays inside the recorded workspace and rejects path traversal and symlink escapes.
+- `prune` previews by default and needs a confirm flag to delete.
+- If the manifest can't be written, the hook falls back to a one-line record in the store root.
+- Manifests are written atomically.
+- Tests and evals never run destructive commands against the real working tree.
+
+I also made two choices of my own. The `fileMatch` front matter uses `fileMatchPattern: "tests/**"`, which is the Kiro key name as I know it. The manifest status values in the docs are `PROTECTED`, `PARTIAL` and `NOT_PROTECTED`. The brief only names the last two, so the name for the full-success status is my guess.
+# exit=0 end 2026-11-30 16:33:19 EST
