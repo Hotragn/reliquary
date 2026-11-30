@@ -270,8 +270,8 @@ class ExportSummary:
 
 `build` first resolves and checks `dest` (refuses a non-empty directory without the Export_Marker, and refuses a `dest` that resolves inside the Store root), then reads Manifests (from the Store via `manifest.read_all` or from `manifests_dir`), converts each to a `view.to_grave_detail` dict (with `blob_present` computed per Captured_File via `store.blob_exists`, no preview call since there is no live Restore_Engine to ask), applies `redact.apply` unless disabled, and writes:
 
-- `index.html`, `css/`, `js/` copied from `static/` unchanged.
-- `data/graves.json`: the list view, including per-grave `blob_present`-derived counts.
+- `index.html` at the top of `dest`, with the config script content replaced by `{"mode":"export","data_base":"data"}` (no token). The other assets keep their `static/` folder: `static/css/theme.css` and `static/js/*.js`, because `index.html` links them under `static/`.
+- `data/graves.json`: the list view shape of `view.to_grave_list` (all Graves, `errors` empty) plus the top-level keys `export_time`, `redacted` and `skipped_count`.
 - `data/graves/<event_id>.json`: one file per exported Grave.
 - `.reliquary-export`: the Export_Marker, holding the export time and a manifest of files `export.py` itself wrote (so a second run can remove only its own stale files, never anything else in `dest`).
 

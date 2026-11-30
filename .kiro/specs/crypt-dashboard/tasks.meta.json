@@ -3,6 +3,26 @@
     "2.2 Write property test for session token strength and host/origin checks": {
       "status": "passed",
       "lastRunTimestamp": 1796077995668
+    },
+    "2.3 Write property test for token comparison": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078201945
+    },
+    "3.3 Write property test for the untouched command field": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078216284
+    },
+    "7.2 Write property test for export site structure": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078411218
+    },
+    "2.4 Write property test for POST gating order": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078415160
+    },
+    "4.4 Write property test for status rendering": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078432925
     }
   },
   "executionHistory": {
@@ -109,6 +129,11 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796077942670
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078140879
       }
     ],
     "4.2 Implement summary, list and detail view models in `view.py`": [
@@ -116,6 +141,11 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796077942653
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078140850
       }
     ],
     "5.1 Implement the server skeleton in `src/reliquary/crypt/server.py`": [
@@ -123,6 +153,11 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796077942661
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078140863
       }
     ],
     "3.2 Write property test for redaction scope and boundaries": [
@@ -130,6 +165,120 @@
         "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796077942676
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078140891
+      }
+    ],
+    "4.3 Implement raise preview and raise response view models in `view.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078142561
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078311845
+      }
+    ],
+    "5.2 Implement the read routes in `server.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078143263
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078311473
+      }
+    ],
+    "2.3 Write property test for token comparison": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078144261
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078311462
+      }
+    ],
+    "3.3 Write property test for the untouched command field": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078144910
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078312112
+      }
+    ],
+    "7.1 Implement `src/reliquary/crypt/export.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078145297
+      },
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078311445
+      }
+    ],
+    "7. Implement `export.py` (static export builder)": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078311449
+      }
+    ],
+    "4. Implement `view.py` (pure view models shared by Live_Mode and Export_Mode)": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078311847
+      }
+    ],
+    "5.3 Implement the POST routes in `server.py`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078315376
+      }
+    ],
+    "6.2 Create the JavaScript modules in `static/js/`": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078315386
+      }
+    ],
+    "2.4 Write property test for POST gating order": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078315809
+      }
+    ],
+    "4.4 Write property test for status rendering": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078316157
+      }
+    ],
+    "7.2 Write property test for export site structure": [
+      {
+        "executionId": "98392812-832f-4d72-b5b4-1cc350156f70",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796078316541
       }
     ]
   }

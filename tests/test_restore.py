@@ -589,3 +589,325 @@ def test_property_35_snapshot_and_restore_round_trip(files):
             e.outcome == Outcome.RESTORED_VERIFIED and e.verified is True
             for e in records[0].entries
         )
+
+
+# ---------------------------------------------------------------------------
+# Property 36: Corrupted blobs are always caught, never reported as success (task 7.6)
+# ---------------------------------------------------------------------------
+
+from hypothesis import strategies as st  # noqa: E402
+
+
+def _apply_corruption(original: bytes, kind: str, noise: bytes, index: int) -> bytes:
+    """Return bytes that differ from ``original`` using one corruption style."""
+    if kind == "flip" and original:
+        pos = index % len(original)
+        altered = bytearray(original)
+        altered[pos] ^= 0xFF
+        damaged = bytes(altered)
+    elif kind == "truncate" and original:
+        damaged = original[: index % len(original)]
+    elif kind == "extend":
+        damaged = original + (noise or b"\x00")
+    else:  # "replace", or a style that cannot apply to an empty blob
+        damaged = noise
+    if damaged == original:
+        damaged = original + b"\x01"
+    return damaged
+
+
+# Feature: reliquary-core, Property 36: Corrupted blobs are always caught, never reported as success
+@settings(max_examples=150, deadline=None)
+@given(
+    files=file_sets(max_files=6),
+    data=st.data(),
+)
+def test_property_36_corrupted_blobs_are_caught_never_success(files, data):
+    """**Validates: Requirements 19.3, 19.9**
+
+    Alter the stored bytes of some blobs after capture (flip, truncate, extend or
+    replace). Every file backed by an altered blob must be recorded as
+    ``restored_hash_mismatch`` with ``verified`` false, leave no bytes at the target
+    (and leave a pre-existing target file unchanged), and leave no temp file.
+    Files backed by intact blobs in the same grave still restore verified, and the
+    result never claims the whole selection was verified.
+    """
+    with grave_env() as env:
+        grave = make_grave(env, files)
+
+        # Files with identical bytes share one blob, so corrupt by digest.
+        digests = sorted({grave.digest(rel) for rel in files})
+        corrupt_digests = set(
+            data.draw(st.lists(st.sampled_from(digests), min_size=1, unique=True), label="corrupt")
+        )
+        corrupted_bytes: dict[str, bytes] = {}
+        for digest in sorted(corrupt_digests):
+            original = next(files[r] for r in files if grave.digest(r) == digest)
+            kind = data.draw(st.sampled_from(["flip", "truncate", "extend", "replace"]))
+            noise = data.draw(st.binary(max_size=64))
+            index = data.draw(st.integers(min_value=0, max_value=1_000_000))
+            damaged = _apply_corruption(original, kind, noise, index)
+            assert damaged != original
+            store.blob_path(digest).write_bytes(damaged)
+            corrupted_bytes[digest] = damaged
+
+        bad = {rel for rel in files if grave.digest(rel) in corrupt_digests}
+        good = set(files) - bad
+
+        # Some corrupted targets already hold a file, restored with overwrite on.
+        overwrite = data.draw(st.booleans(), label="overwrite")
+        existing: dict[str, bytes] = {}
+        if overwrite:
+            for rel in sorted(bad):
+                if data.draw(st.booleans(), label=f"existing:{rel}"):
+                    existing[rel] = b"current synthetic bytes for " + rel.encode("utf-8")
+                    put(env, rel, existing[rel])
+
+        result = restore.restore(grave.event_id, overwrite=overwrite)
+
+        by_path = {e.path: e for e in result.entries}
+        assert sorted(by_path) == sorted(files)
+
+        for rel in bad:
+            entry = by_path[rel]
+            assert entry.outcome == Outcome.RESTORED_HASH_MISMATCH
+            assert entry.outcome_reason == OutcomeReason.HASH_MISMATCH
+            assert entry.verified is False
+            assert entry.leftover_temp_path is None
+            target = env.workspace / rel
+            if rel in existing:
+                # A pre-existing file is left exactly as it was, and not displaced.
+                assert target.read_bytes() == existing[rel]
+                assert entry.displaced_blob is None
+            else:
+                # No bytes from this restore reached the target path.
+                assert not target.exists() and not target.is_symlink()
+
+        for rel in good:
+            entry = by_path[rel]
+            assert entry.outcome == Outcome.RESTORED_VERIFIED
+            assert entry.outcome_reason is None
+            assert entry.verified is True
+            assert (env.workspace / rel).read_bytes() == files[rel]
+
+        # Never reported as success overall, and the counts say so.
+        assert result.all_selected_verified is False
+        assert result.summary[Outcome.RESTORED_HASH_MISMATCH.value] == len(bad)
+        assert result.summary[Outcome.RESTORED_VERIFIED.value] == len(good)
+        assert {e.path for e in result.entries if e.verified is True} == good
+
+        # `verified` is true only on restored_verified entries.
+        for entry in result.entries:
+            assert (entry.verified is True) == (entry.outcome == Outcome.RESTORED_VERIFIED)
+
+        # The restore removed its own temp files everywhere.
+        for directory in {env.workspace, *(p.parent for p in env.workspace.rglob("*"))}:
+            if directory.is_dir():
+                assert restore_temp_files(directory) == []
+
+        # The damaged blobs were left alone: restore deletes nothing from the Store.
+        for digest, damaged in corrupted_bytes.items():
+            assert store.blob_path(digest).read_bytes() == damaged
+
+        # The mismatch is written back to the Manifest as well.
+        assert result.recorded is True
+        record = grave.manifest().restore_records[-1]
+        recorded = {e.path: e for e in record.entries}
+        for rel in bad:
+            assert recorded[rel].outcome == Outcome.RESTORED_HASH_MISMATCH
+            assert recorded[rel].verified is False
+        for rel in good:
+            assert recorded[rel].outcome == Outcome.RESTORED_VERIFIED
+            assert recorded[rel].verified is True
+
+
+# ---------------------------------------------------------------------------
+# Property 37: Existing targets are refused by type, overwrite changes only the
+# regular-file case (task 7.7)
+# ---------------------------------------------------------------------------
+
+_TARGET_KINDS = ["file", "symlink", "dangling_symlink", "directory", "fifo"]
+
+_EXPECTED_REFUSAL = {
+    "file": OutcomeReason.TARGET_EXISTS,
+    "symlink": OutcomeReason.TARGET_IS_SYMLINK,
+    "dangling_symlink": OutcomeReason.TARGET_IS_SYMLINK,
+    "directory": OutcomeReason.TARGET_IS_DIRECTORY,
+    "fifo": OutcomeReason.TARGET_NOT_REGULAR,
+}
+
+
+def _make_target(env: Env, kind: str, rel: str, current: bytes) -> None:
+    """Create an existing target of the given type at ``rel`` in the Workspace."""
+    path = env.workspace / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "file":
+        path.write_bytes(current)
+    elif kind == "symlink":
+        dest = env.workspace / (rel + ".linked")
+        dest.write_bytes(current)
+        os.symlink(dest, path)
+    elif kind == "dangling_symlink":
+        os.symlink(env.workspace / "no-such-destination", path)
+    elif kind == "directory":
+        path.mkdir()
+        (path / "child.bin").write_bytes(current)
+    elif kind == "fifo":
+        os.mkfifo(path)
+    else:  # pragma: no cover
+        raise AssertionError(kind)
+
+
+def _snapshot_target(env: Env, kind: str, rel: str):
+    """Everything observable about a target and what it points at, without reading a FIFO."""
+    path = env.workspace / rel
+    st_ = os.lstat(path)
+    snap = [stat.S_IFMT(st_.st_mode)]
+    if kind == "file":
+        snap.append(path.read_bytes())
+        snap.append(st_.st_mtime_ns)
+    elif kind == "symlink":
+        snap.append(os.readlink(path))
+        snap.append((env.workspace / (rel + ".linked")).read_bytes())
+    elif kind == "dangling_symlink":
+        snap.append(os.readlink(path))
+    elif kind == "directory":
+        snap.append(sorted(p.name for p in path.iterdir()))
+        snap.append((path / "child.bin").read_bytes())
+    return snap
+
+
+def _grave_from_digest(env: Env, rel: str, digest: str, size: int) -> str:
+    """Write a Manifest whose one Captured_File points at an existing Blob digest."""
+    event_id = manifest.new_event_id()
+    manifest.write(
+        manifest.Manifest(
+            event_id=event_id,
+            created_at="2026-01-02T03:04:05.000Z",
+            command="rm -rf synthetic",
+            workspace=str(env.workspace),
+            status=Status.PROTECTED,
+            pattern_ids=["rm"],
+            candidates=[rel],
+            captured_files=[
+                CapturedFile(path=rel, digest=digest, size=size, mode=0o644, mtime=DEFAULT_MTIME)
+            ],
+        )
+    )
+    return event_id
+
+
+# Feature: reliquary-core, Property 37: Existing targets are refused by type, overwrite changes only the regular-file case
+@settings(max_examples=150, deadline=None)
+@given(
+    kinds=st.sets(st.sampled_from(_TARGET_KINDS), min_size=1).map(sorted),
+    nested=st.booleans(),
+    overwrite=st.booleans(),
+    captured_bytes=st.binary(max_size=64),
+    current_bytes=st.binary(max_size=64),
+)
+def test_property_37_existing_targets_refused_by_type(
+    kinds, nested, overwrite, captured_bytes, current_bytes
+):
+    """**Validates: Requirements 15.4, 15.5, 16.1, 16.2, 16.3, 16.4, 17.1, 17.2, 17.3, 17.4, 17.5**
+
+    One grave holds a file for each drawn target type, and every target already
+    exists as that type. Without the Overwrite_Flag every target is refused with
+    the type-specific reason and left untouched. With it, only the regular-file
+    target is replaced, after its bytes were captured as a Displaced_Blob, and
+    the other types are refused the same way. Preview predicts the same Outcomes.
+    The displaced bytes can then be restored from the Displaced_Blob.
+    """
+    with grave_env() as env:
+        prefix = "sub/dir/" if nested else ""
+        rels = {kind: f"{prefix}{kind}.bin" for kind in kinds}
+        grave = make_grave(env, {rel: captured_bytes for rel in rels.values()})
+        for kind, rel in rels.items():
+            _make_target(env, kind, rel, current_bytes)
+        before = {kind: _snapshot_target(env, kind, rel) for kind, rel in rels.items()}
+        blobs_before = blob_files()
+
+        preview = restore.preview(grave.event_id, overwrite=overwrite)
+
+        # Preview changes nothing and records nothing.
+        assert blob_files() == blobs_before
+        assert grave.manifest().restore_records == []
+        for kind, rel in rels.items():
+            assert _snapshot_target(env, kind, rel) == before[kind]
+
+        result = restore.restore(grave.event_id, overwrite=overwrite)
+
+        by_path = {e.path: e for e in result.entries}
+        assert sorted(by_path) == sorted(rels.values())
+        replaced = [kind for kind in kinds if kind == "file" and overwrite]
+
+        for kind, rel in rels.items():
+            entry = by_path[rel]
+            predicted = entry_for(preview, rel)
+            # Preview and restore decide the same way (Requirements 15.4, 15.5).
+            assert predicted.outcome == entry.outcome
+            assert predicted.outcome_reason == entry.outcome_reason
+            assert predicted.verified is None
+
+            if kind == "file" and overwrite:
+                # Only the regular-file case changes (Requirement 17.1, 17.5).
+                assert entry.outcome == Outcome.RESTORED_VERIFIED
+                assert entry.outcome_reason is None
+                assert entry.verified is True
+                assert (env.workspace / rel).read_bytes() == captured_bytes
+                assert not (env.workspace / rel).is_symlink()
+                # The existing bytes were captured first and the digest recorded (17.2).
+                assert entry.displaced_blob == hashlib.sha256(current_bytes).hexdigest()
+                assert store.read_blob(entry.displaced_blob) == current_bytes
+            else:
+                # Refused by type, untouched, nothing displaced (16.1 to 16.4, 17.4).
+                assert entry.outcome == Outcome.REFUSED_EXISTS
+                assert entry.outcome_reason == _EXPECTED_REFUSAL[kind]
+                assert entry.verified is False
+                assert entry.displaced_blob is None
+                assert _snapshot_target(env, kind, rel) == before[kind]
+
+        assert preview.would_displace == [rels[k] for k in replaced]
+        assert result.summary[Outcome.RESTORED_VERIFIED.value] == len(replaced)
+        assert result.summary[Outcome.REFUSED_EXISTS.value] == len(kinds) - len(replaced)
+        assert result.all_selected_verified is (len(replaced) == len(kinds))
+        for rel in rels.values():
+            assert restore_temp_files((env.workspace / rel).parent) == []
+
+        # Only a displaced regular file adds a Blob, and nothing is ever removed (17.1).
+        blobs_after = blob_files()
+        assert set(blobs_before) <= set(blobs_after)
+        added = {Path(p).name for p in set(blobs_after) - set(blobs_before)}
+        if replaced and hashlib.sha256(current_bytes).hexdigest() not in {
+            Path(p).name for p in blobs_before
+        }:
+            assert added == {hashlib.sha256(current_bytes).hexdigest()}
+        else:
+            assert added == set()
+
+        # The result is written back to the Manifest with the same decisions.
+        assert result.recorded is True
+        recorded = {e.path: e for e in grave.manifest().restore_records[-1].entries}
+        for rel, entry in by_path.items():
+            assert recorded[rel].outcome == entry.outcome
+            assert recorded[rel].outcome_reason == entry.outcome_reason
+            assert recorded[rel].displaced_blob == entry.displaced_blob
+
+        # The displaced bytes can themselves be restored from their Displaced_Blob.
+        if replaced:
+            rel = rels["file"]
+            digest = by_path[rel].displaced_blob
+            assert digest is not None
+            displaced_grave = _grave_from_digest(env, rel, digest, len(current_bytes))
+
+            # Refused by default because the replacement now sits at the path.
+            refused = restore.restore(displaced_grave)
+            assert entry_for(refused, rel).outcome == Outcome.REFUSED_EXISTS
+            assert (env.workspace / rel).read_bytes() == captured_bytes
+
+            # With the Overwrite_Flag the original current bytes come back, verified.
+            back = restore.restore(displaced_grave, overwrite=True)
+            entry = entry_for(back, rel)
+            assert entry.outcome == Outcome.RESTORED_VERIFIED
+            assert entry.verified is True
+            assert (env.workspace / rel).read_bytes() == current_bytes

@@ -66,11 +66,11 @@ Conventions that apply to every task:
     - **Property 3: Segment splitting preserves independent segments**
     - **Validates: Requirements 5.1**
 
-  - [-] 2.8 Write property test for shell wrapper transparency
+  - [x] 2.8 Write property test for shell wrapper transparency
     - **Property 4: Shell wrapper is transparent to matching**
     - **Validates: Requirements 5.2**
 
-  - [~] 2.9 Write property test for `-C` and non-leading `cd` resolution
+  - [-] 2.9 Write property test for `-C` and non-leading `cd` resolution
     - **Property 5: `-C` and non-leading `cd` redirect path resolution**
     - **Validates: Requirements 5.3, 5.4**
 
@@ -153,11 +153,11 @@ Conventions that apply to every task:
     - **Property 33: Corrupted Manifest files are isolated, not fatal**
     - **Validates: Requirements 12.7**
 
-  - [-] 4.9 Write property test for closed-set violations
+  - [x] 4.9 Write property test for closed-set violations
     - **Property 34: Closed-set violations are rejected by name**
     - **Validates: Requirements 12.8**
 
-  - [~] 4.10 Write unit tests for Manifest IO
+  - [-] 4.10 Write unit tests for Manifest IO
     - In `tests/test_manifest.py`: a write interrupted before `os.replace` leaves no partial Manifest, `append_restore_record` returns False when the write fails and leaves the old file intact, and `list_graves` ordering, limit and status filter
     - _Requirements: 12.4, 19.11, 22.1_
 
@@ -198,13 +198,13 @@ Conventions that apply to every task:
     - When not in a git work tree, capture Explicit_Targets that lie inside the Workspace
     - _Requirements: 5.8, 6.4, 7.5, 7.6, 7.7, 7.8, 7.9, 7.10, 7.11_
 
-  - [-] 6.5 Implement classification, capture, status and Manifest write
+  - [x] 6.5 Implement classification, capture, status and Manifest write
     - Classify each Candidate in order: `.git` internal, outside the Workspace (including through an ancestor symlink), symlink, not a regular file, ignored unless an allowlist pattern matches, unreadable, per-file cap, per-event cap, time budget. Give each Skipped_File exactly one Reason_Code
     - Copy bytes for passing Candidates, compute the digest from the bytes copied, record mode and mtime, and call `store.write_blob`. A write failure becomes `write_failed` and capture continues
     - Compute Status with `manifest.compute_status`, attach Status_Reasons, config warnings and the matched Pattern_Ids, and write the Manifest atomically. Fall back to the one-line record and then stderr as in task 6.1
     - _Requirements: 3.1, 8.1, 8.2, 8.3, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 10.3, 11.5, 11.6, 13.1, 13.2, 13.3, 13.5, 13.6, 13.7, 5.5_
 
-  - [~] 6.6 Write the `git_clean` pattern test
+  - [-] 6.6 Write the `git_clean` pattern test
     - In `tests/test_hook.py`, `test_pattern_git_clean`: a real temp git repo with tracked, untracked and ignored files. Cover `-f`, `-fd` and `-fx`, and check `-n` creates no Manifest. Assert the capture, then run the real command inside the temp repo, restore through `restore.restore` and assert byte-identical, verified files
     - _Requirements: 4.1, 4.2, 7.1, 28.3_
 
@@ -348,11 +348,11 @@ Conventions that apply to every task:
     - **Property 35: Snapshot and restore round trip**
     - **Validates: Requirements 16.5, 19.1, 19.2**
 
-  - [-] 7.6 Write property test for corrupted blobs
+  - [x] 7.6 Write property test for corrupted blobs
     - **Property 36: Corrupted blobs are always caught, never reported as success**
     - **Validates: Requirements 19.3, 19.9**
 
-  - [~] 7.7 Write property test for existing targets and overwrite
+  - [-] 7.7 Write property test for existing targets and overwrite
     - **Property 37: Existing targets are refused by type, overwrite changes only the regular-file case**
     - Include the check that, after an overwrite, the displaced bytes can themselves be restored from their Displaced_Blob
     - **Validates: Requirements 15.4, 15.5, 16.1, 16.2, 16.3, 16.4, 17.1, 17.2, 17.3, 17.4, 17.5**

@@ -34,9 +34,9 @@ A step may do three things to the event:
   anything.
 - Neither: the next step runs.
 
-Steps marked TASK 6.x are stubs that later tasks replace. Each stub states the
-contract it must keep. Until task 6.5 wires capture, the capture stub fails the
-event with a clear reason, so an interim build can never report PROTECTED.
+The capture step classifies every Candidate into exactly one Captured_File or
+Skipped_File, and the Status is computed from those final lists, so a Manifest
+can only say PROTECTED when every Candidate was copied and nothing failed.
 
 Tested on kiro-cli 3.8.0 (V3) on Linux only.
 """
@@ -73,7 +73,6 @@ REASON_CWD_INVALID = "cwd_invalid"
 REASON_CD_TARGET_MISSING = "cd_target_missing"
 REASON_CD_TARGET_UNRESOLVABLE = "cd_target_unresolvable"
 REASON_NOT_A_GIT_REPO = "not_a_git_repo"
-REASON_CAPTURE_NOT_WIRED = "capture_not_wired"
 
 # (code, message, detail). Plain tuples keep the event free of manifest imports.
 _Reason = tuple[str, str, "str | None"]
@@ -95,9 +94,9 @@ class _Candidate:
 
     ``path`` is relative to the Workspace, with forward slashes and no trailing
     slash. It can start with ``..`` when the command reaches outside the
-    Workspace (for example ``git -C ../other clean -fd``). Task 6.5 turns that
-    into a Skipped_File with ``outside_workspace``. The same holds for a
-    directory the command would remove: 6.5 skips it as ``not_regular_file``.
+    Workspace (for example ``git -C ../other clean -fd``). The capture step
+    skips it as ``outside_workspace``. A directory the command would remove
+    inside the Workspace is skipped as ``not_regular_file``.
 
     ``origin`` is one of the ``ORIGIN_*`` constants. ``pattern_id`` is the
     matched Pattern_Id value that produced the Candidate. When ``unresolvable``
@@ -109,8 +108,8 @@ class _Candidate:
 
     A ``.git`` directory found by ``rm -r`` or ``find`` is one Candidate for the
     whole directory (path ending in ``.git``), and so is a directory that
-    ``rm -r`` removes outside the Workspace. Task 6.5 should classify the first
-    as ``git_internal`` and the second as ``outside_workspace`` before it looks
+    ``rm -r`` removes outside the Workspace. The capture step classifies the
+    first as ``git_internal`` and the second as ``outside_workspace`` before it looks
     at the file type.
     """
 
@@ -1471,23 +1470,355 @@ def _tracked_origin(xy: str, *, against_head: bool) -> str | None:
     return None
 
 
-def _step_capture(ev: _Event) -> None:
-    """TASK 6.5 replaces this body.
+# -- classification and capture (task 6.5) ----------------------------------
 
-    Contract for the replacement:
-    - Classify each candidate, copy passing files with ``store.write_blob``
-      within the Time_Budget, and fill ``ev.captured`` and ``ev.skipped`` so
-      that ``len(ev.captured) + len(ev.skipped)`` equals the candidate count.
-    - Never put file contents in a Manifest or a message.
+_READ_CHUNK = 1024 * 1024
 
-    Interim behavior: nothing is captured, and the event says so. This keeps an
-    unfinished build from ever reporting a safety net it does not provide.
+
+def _skip(ev: _Event, manifest: Any, path: str, code: str) -> None:
+    """Record one Skipped_File with exactly one Reason_Code."""
+    ev.skipped.append(manifest.SkippedFile(path=path, reason_code=manifest.ReasonCode(code)))
+
+
+def _allowlisted(rel: str, patterns: list[str]) -> bool:
+    """True when an Allowlist pattern matches the Workspace-relative path.
+
+    Patterns are ``fnmatch`` style and relative to the Workspace, and ``*``
+    also matches ``/``. A leading ``./`` or ``/`` is ignored. A pattern matches
+    when it matches the whole path, when it names a directory above the path
+    (``build``, ``build/`` and ``build/*`` all cover ``build/x/y.o``), or, for a
+    pattern with no slash, when it matches the file name alone (``.env``
+    covers ``app/.env``).
     """
-    ev.fail(
-        REASON_CAPTURE_NOT_WIRED,
-        "file capture is not implemented in this build, nothing was captured",
-        halt=False,
-    )
+    import fnmatch
+
+    base = rel.rsplit("/", 1)[-1]
+    for raw in patterns:
+        pattern = raw
+        while pattern.startswith("./"):
+            pattern = pattern[2:]
+        pattern = pattern.lstrip("/")
+        if not pattern:
+            continue
+        if pattern.endswith("/"):
+            pattern += "*"
+        if fnmatch.fnmatchcase(rel, pattern):
+            return True
+        if "/" not in pattern and fnmatch.fnmatchcase(base, pattern):
+            return True
+        if fnmatch.fnmatchcase(rel, pattern.rstrip("/") + "/*"):
+            return True
+    return False
+
+
+def _classify_static(workspace: str, workspace_real: str, rel: str) -> str | None:
+    """Reason_Code for a Candidate that fails a check made on the path and its type alone.
+
+    Order (Requirement 9): ``git_internal``, ``outside_workspace`` (a path that
+    leaves the Workspace, or whose parent directory resolves outside it through
+    a symbolic link in any ancestor), ``symlink``, ``not_regular_file``. A
+    vanished or unstat-able file is ``unreadable``. Returns None when the
+    Candidate passes. Reads metadata only, never file contents. The directory
+    checks come before the file type check, so a ``.git`` directory is
+    ``git_internal`` and a directory outside the Workspace is
+    ``outside_workspace``, not ``not_regular_file``.
+    """
+    import stat
+
+    parts = rel.split("/")
+    absolute = os.path.join(workspace, rel)
+
+    if _GIT_DIR_NAME in parts[:-1]:
+        return "git_internal"
+    if parts[-1] == _GIT_DIR_NAME:
+        # A ``.git`` gitfile (a regular file, as in a submodule) holds no object
+        # data and is treated like any other file. A directory is git internal.
+        try:
+            if not stat.S_ISREG(os.lstat(absolute).st_mode):
+                return "git_internal"
+        except OSError:
+            return "git_internal"
+
+    if os.path.isabs(rel) or ".." in parts:
+        return "outside_workspace"
+    parent_real = os.path.realpath(os.path.dirname(absolute))
+    if not _under(parent_real, workspace_real):
+        return "outside_workspace"
+
+    try:
+        mode = os.lstat(absolute).st_mode
+    except OSError:
+        return "unreadable"
+    if stat.S_ISLNK(mode):
+        return "symlink"
+    if not stat.S_ISREG(mode):
+        return "not_regular_file"
+    return None
+
+
+def _git_check_ignore_batch(ev: _Event, workspace: str, rels: list[str]) -> tuple[set[str], bool | None]:
+    """One ``git check-ignore`` call for many paths.
+
+    Returns ``(ignored, ok)``. ``ok`` is True when git answered, False when it
+    failed in a way the per-path fallback can resolve (exit 128, for example a
+    path in a nested repository or behind a symbolic link), and None when the
+    answer is unknown (time out, git missing). Read-only. stderr is discarded.
+    """
+    timeout = ev.remaining()
+    if timeout <= 0:
+        return set(), None
+    import subprocess
+
+    env = dict(os.environ)
+    env.update(_GIT_ENV_OVERRIDES)
+    try:
+        result = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "check-ignore", "-z", "--stdin"],
+            cwd=workspace,
+            env=env,
+            input=b"\0".join(os.fsencode(r) for r in rels) + b"\0",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return set(), None
+    if result.returncode == 0:
+        return {os.fsdecode(p) for p in result.stdout.split(b"\0") if p}, True
+    if result.returncode == 1:
+        return set(), True
+    return set(), False
+
+
+def _git_check_ignore_one(ev: _Event, workspace: str, rel: str) -> bool | None:
+    """Ask git about one path from its own directory. None when the answer is unknown.
+
+    Used when the batch call fails. Running in the file's own directory lets git
+    pick the right repository (a nested one has its own rules). A path that no
+    work tree governs has no ignore rules, so any exit other than 0 is "not
+    ignored".
+    """
+    timeout = ev.remaining()
+    if timeout <= 0:
+        return None
+    import subprocess
+
+    absolute = os.path.join(workspace, rel)
+    directory = os.path.dirname(absolute)
+    env = dict(os.environ)
+    env.update(_GIT_ENV_OVERRIDES)
+    try:
+        result = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "check-ignore", "-q", "--", os.path.basename(absolute)],
+            cwd=directory,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return result.returncode == 0
+
+
+def _find_ignored(ev: _Event, workspace: str, items: list[_Candidate]) -> tuple[set[str], set[str]]:
+    """Which of ``items`` git ignores. Returns ``(ignored paths, undetermined paths)``.
+
+    Files git already reported as ignored (``git clean -x``) are ignored with no
+    call. Files from git state (untracked, modified, staged) are not. Files
+    named by the command are checked with a read-only ``git check-ignore``
+    inside a work tree, bounded by the remaining Time_Budget. Outside a work
+    tree no rules apply. Requirements 8.1 and 8.3: the rule is the same for every
+    origin.
+    """
+    ignored: set[str] = set()
+    to_check: list[str] = []
+    for item in items:
+        if item.origin == ORIGIN_GIT_IGNORED:
+            ignored.add(item.path)
+        elif item.origin == ORIGIN_EXPLICIT and ev.git_root is not None:
+            to_check.append(item.path)
+    if not to_check:
+        return ignored, set()
+
+    batch_ignored, ok = _git_check_ignore_batch(ev, workspace, to_check)
+    if ok is None:
+        return ignored, set(to_check)
+    if ok:
+        return ignored | batch_ignored, set()
+
+    undetermined: set[str] = set()
+    for path in to_check:
+        answer = _git_check_ignore_one(ev, workspace, path)
+        if answer is None:
+            undetermined.add(path)
+        elif answer:
+            ignored.add(path)
+    return ignored, undetermined
+
+
+def _iso_utc(timestamp: float) -> str:
+    from datetime import datetime, timezone
+
+    stamp = datetime.fromtimestamp(timestamp, tz=timezone.utc)
+    return stamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+class _Skip(Exception):
+    """Internal control flow: the Candidate becomes a Skipped_File with ``code``."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _read_file_bytes(absolute: str, per_file_cap: int, room: int) -> tuple[bytes, Any]:
+    """Open without following links, check type and size, and read the bytes.
+
+    Returns ``(data, stat_result)`` where ``stat_result`` is from the open file.
+    Raises ``_Skip`` with ``symlink``, ``not_regular_file``, ``unreadable``,
+    ``too_large`` or ``event_size_cap``. ``room`` is what is left of the
+    per-event cap. The size is checked before any byte is read, and again on the
+    bytes actually read, since the file can change between the two.
+    """
+    import errno
+    import stat
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(absolute, flags)
+    except OSError as exc:
+        raise _Skip("symlink" if exc.errno == errno.ELOOP else "unreadable") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise _Skip("not_regular_file")
+        if info.st_size > per_file_cap:
+            raise _Skip("too_large")
+        if info.st_size > room:
+            raise _Skip("event_size_cap")
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            while True:
+                chunk = os.read(fd, _READ_CHUNK)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > per_file_cap:
+                    raise _Skip("too_large")
+                if total > room:
+                    raise _Skip("event_size_cap")
+                chunks.append(chunk)
+        except OSError:
+            raise _Skip("unreadable") from None
+        return b"".join(chunks), info
+    finally:
+        os.close(fd)
+
+
+def _step_capture(ev: _Event) -> None:
+    """Classify every Candidate and copy the ones that pass (Requirements 3.1, 8, 9, 11).
+
+    Every Candidate ends as exactly one Captured_File or one Skipped_File, so
+    ``len(captured) + len(skipped)`` equals the Candidate count and the Status
+    (computed in ``_finish``) is honest.
+
+    Checks, in order, stopping at the first that fires:
+
+    1. ``unresolvable_target``: the scope could not be worked out.
+    2. ``git_internal``, ``outside_workspace``, ``symlink``,
+       ``not_regular_file`` (``_classify_static``, metadata only).
+    3. ``ignored`` unless an Allowlist pattern matches (``_find_ignored``).
+    4. ``time_budget``: when the budget is gone, every Candidate that has not
+       been copied yet is skipped with this code, before any file is opened.
+    5. ``unreadable``, ``too_large`` (per-file cap), ``event_size_cap`` (once
+       the next file would push the event total over the cap, it and every later
+       file that passes the earlier checks), read from one open file so the type
+       and size checks and the copy see the same file.
+    6. ``write_failed`` when the Store refuses the Blob. Capture continues.
+
+    The digest comes from ``store.write_blob``, which hashes the exact bytes it
+    writes, so it is the digest of the bytes copied (Requirement 11.5). The
+    Manifest holds the digest, size, mode and mtime and never the bytes.
+    """
+    items = ev.candidate_items
+    if not items:
+        return
+    from . import manifest, store
+
+    config = ev.config if ev.config is not None else store.Config()
+    workspace = ev.workspace or ev.effective_cwd or _process_cwd()
+    workspace_real = os.path.realpath(workspace)
+
+    survivors: list[_Candidate] = []
+    for item in items:
+        if item.unresolvable:
+            _skip(ev, manifest, item.path, "unresolvable_target")
+            continue
+        code = _classify_static(workspace, workspace_real, item.path)
+        if code is not None:
+            _skip(ev, manifest, item.path, code)
+        else:
+            survivors.append(item)
+    if not survivors:
+        return
+
+    ignored, undetermined = _find_ignored(ev, workspace, survivors)
+    if undetermined:
+        ev.warnings.append("git could not say whether some files are ignored, they were not captured")
+
+    remaining_items: list[_Candidate] = []
+    for item in survivors:
+        if item.path in undetermined:
+            _skip(ev, manifest, item.path, "time_budget")
+        elif item.path in ignored and not _allowlisted(item.path, config.allowlist):
+            _skip(ev, manifest, item.path, "ignored")
+        else:
+            remaining_items.append(item)
+
+    total = 0
+    cap_hit = False
+    write_errors: list[str] = []
+    for item in remaining_items:
+        if ev.remaining() <= 0:
+            _skip(ev, manifest, item.path, "time_budget")
+            continue
+        room = max(0, config.per_event_cap_bytes - total)
+        try:
+            data, info = _read_file_bytes(
+                os.path.join(workspace, item.path),
+                config.per_file_cap_bytes,
+                -1 if cap_hit else room,  # -1: every later file is over the event cap
+            )
+        except _Skip as skip:
+            if skip.code == "event_size_cap":
+                cap_hit = True
+            _skip(ev, manifest, item.path, skip.code)
+            continue
+        try:
+            digest = store.write_blob(data)
+        except Exception as exc:
+            name = _safe_name(exc)
+            if name not in write_errors:
+                write_errors.append(name)
+            _skip(ev, manifest, item.path, "write_failed")
+            continue
+        total += len(data)
+        ev.captured.append(
+            manifest.CapturedFile(
+                path=item.path,
+                digest=digest,
+                size=len(data),
+                mode=info.st_mode & 0o7777,
+                mtime=_iso_utc(info.st_mtime),
+            )
+        )
+    for name in write_errors:
+        ev.warnings.append(f"blob write failed: {name}")
 
 
 def _use_process_workspace(ev: _Event) -> None:

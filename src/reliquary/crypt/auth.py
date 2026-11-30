@@ -55,7 +55,12 @@ def tokens_match(supplied: str | None, real: str | None) -> bool:
     """
     if not isinstance(supplied, str) or not isinstance(real, str):
         return False
-    return hmac.compare_digest(supplied.encode("utf-8"), real.encode("utf-8"))
+    # surrogatepass keeps the encoding injective and stops lone surrogates
+    # (possible in str values built from undecodable bytes) from raising.
+    return hmac.compare_digest(
+        supplied.encode("utf-8", "surrogatepass"),
+        real.encode("utf-8", "surrogatepass"),
+    )
 
 
 def redact_for_log(line: str, token: str) -> str:

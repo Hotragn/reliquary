@@ -38,17 +38,17 @@ Key decisions carried from the design:
     - Standard library imports only, no I/O
     - _Requirements: 2.1, 12.1, 12.5, 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12_
 
-  - [-]* 2.2 Write property test for session token strength and host/origin checks
+  - [x]* 2.2 Write property test for session token strength and host/origin checks
     - **Property 23: Session tokens are strong and distinct**
     - Also add example tests for `host_is_allowed` and `origin_is_allowed` with near-miss ports and hosts
     - Put in `tests/test_auth.py`
     - **Validates: Requirements 12.1**
 
-  - [ ]* 2.3 Write property test for token comparison
+  - [x]* 2.3 Write property test for token comparison
     - **Property 25: Token comparison is exact**
     - **Validates: Requirements 12.5**
 
-  - [ ]* 2.4 Write property test for POST gating order
+  - [-]* 2.4 Write property test for POST gating order
     - **Property 26: Both authenticated POST routes enforce identical gating, in order**
     - Generate header and body combinations and assert the first failing check decides the status
     - **Validates: Requirements 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12**
@@ -62,12 +62,12 @@ Key decisions carried from the design:
     - Never mutate the input
     - _Requirements: 19.1, 19.2, 19.3, 19.4, 19.5, 19.8, 19.9_
 
-  - [-]* 3.2 Write property test for redaction scope and boundaries
+  - [x]* 3.2 Write property test for redaction scope and boundaries
     - **Property 48: Redaction substitutes every occurrence in scope, and nowhere else, at a boundary**
     - Put in `tests/test_redact.py`, include sibling-prefix collision cases
     - **Validates: Requirements 19.2, 19.5, 19.9**
 
-  - [ ]* 3.3 Write property test for the untouched command field
+  - [x]* 3.3 Write property test for the untouched command field
     - **Property 49: The `command` field is always left exactly as recorded**
     - **Validates: Requirements 19.3**
 
@@ -75,7 +75,7 @@ Key decisions carried from the design:
     - **Property 52: Distinct manifests' prefixes never cross-contaminate**
     - **Validates: Requirements 19.8**
 
-- [ ] 4. Implement `view.py` (pure view models shared by Live_Mode and Export_Mode)
+- [x] 4. Implement `view.py` (pure view models shared by Live_Mode and Export_Mode)
   - [x] 4.1 Implement the label and badge primitives in `src/reliquary/crypt/view.py`
     - Constants: `HONEST_STATEMENT = "Tested on kiro-cli 3.8.0 (V3) on Linux only"`, "SHA-256 verifies file bytes only", "Existing files will not be overwritten", the NOT_PROTECTED notice, the ignored-files statement, the export Raise-disabled note, the export "target location was not checked" statement, and the metaphor pairings ("Grave" with "destructive command", "Raise" with "restore files", "Crypt" with "recorded commands")
     - `status_view(status)` per the design table (label "NOT PROTECTED" for `NOT_PROTECTED`, distinct icon, candle state and CSS class per Status, plus a text statement of the candle mapping)
@@ -85,20 +85,20 @@ Key decisions carried from the design:
     - Favorable wording ("protected", "safety net") appears only for `PROTECTED`
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 6.3, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 15.2, 15.3, 16.1, 16.2_
 
-  - [-] 4.2 Implement summary, list and detail view models in `view.py`
+  - [x] 4.2 Implement summary, list and detail view models in `view.py`
     - `to_grave_summary`, `to_grave_list(manifests, status, limit)` with newest-first ordering, limit clamped to `[1, 500]` default 50, `total` equal to the true matching count, and one `{path, reason}` error entry per unreadable Manifest
     - `to_grave_detail(manifest, preview=None, blob_present=None)` including command, pattern ids, event id, times, workspace, git root, effective cwd, status view and reasons, warnings, captured files (path, size, digest), skipped files with plain labels, restore records newest first with badges, recoverability entries from `preview`, `can_be_raised_count`, and the honest statement
     - When `blob_present` is given (export), add per-file labels "Stored copy present at export time" or "Stored copy missing at export time", the "target location was not checked" statement, and the Raise-disabled note
     - Copy only paths, sizes, digests, counts and closed-set strings, never file bytes
     - _Requirements: 4.1, 4.2, 4.3, 4.6, 4.7, 4.8, 4.9, 5.5, 5.6, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 7.1, 7.8, 8.1, 8.2, 16.2, 17.5, 18.2, 18.4, 18.5_
 
-  - [ ] 4.3 Implement raise preview and raise response view models in `view.py`
+  - [x] 4.3 Implement raise preview and raise response view models in `view.py`
     - `to_raise_preview(result)`: entries (path, outcome, outcome_reason) unchanged, the "Existing files will not be overwritten" text, restorable and refused counts, `default_selected` (exactly the `restored_verified` entries), `confirm_enabled` and the "nothing would be restored" text when no selected entry is restorable, and a disabled Raise state with text when the Grave has zero Captured_Files
     - `to_raise_response(result)`: reproduce `outcome`, `outcome_reason`, `verified`, `summary`, `all_selected_verified`, `recorded` unchanged; add badges, the "may not be recorded" warning when `recorded` is false, the hash-mismatch warning when any entry is `restored_hash_mismatch`, the "no files were at risk, nothing to restore" text for the `nothing_to_restore` note, and the ARIA announcement text derived from the summary
     - Offer no overwrite field anywhere in these structures
     - _Requirements: 9.2, 9.3, 9.4, 9.5, 9.7, 9.8, 9.9, 10.5, 11.1, 11.7, 11.8, 11.9, 11.10_
 
-  - [ ]* 4.4 Write property test for status rendering
+  - [-]* 4.4 Write property test for status rendering
     - **Property 29: Status rendering is exact, distinct, and reserves favorable language**
     - Put in `tests/test_view.py`
     - **Validates: Requirements 5.1, 5.2, 5.3, 5.4, 5.5, 5.7, 5.8, 15.3**
@@ -167,7 +167,7 @@ Key decisions carried from the design:
     - **Validates: Requirements 8.1, 8.2, 8.3**
 
 - [ ] 5. Implement `server.py` (Live_Mode HTTP server)
-  - [-] 5.1 Implement the server skeleton in `src/reliquary/crypt/server.py`
+  - [x] 5.1 Implement the server skeleton in `src/reliquary/crypt/server.py`
     - `serve(port, workspace)`: bind 127.0.0.1 only (default port 8765, `0` selects an unused port), generate the Session_Token, print `http://127.0.0.1:<port>/`, close the socket and exit 0 on interrupt, print an error naming the port and error class to stderr and exit non-zero when bind fails
     - `CryptRequestHandler`: Host check first (403, no Store read), method check (405 for anything but GET and POST), hardening headers on every response (`X-Content-Type-Options: nosniff`, same-origin no-framing `Content-Security-Policy`, no `Access-Control-Allow-Origin`, `Cache-Control: no-store` on `/api/`)
     - Static serving under `/static/` with `Path.resolve()` and `is_relative_to` containment (404 for escapes and `..`), Content-Type by extension for `.html .css .js .json .svg .png`
@@ -176,13 +176,13 @@ Key decisions carried from the design:
     - Access log to stderr without request bodies or the token; no outbound network requests; standard library imports only
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.1, 3.5, 3.6, 3.7, 8.3, 12.2, 12.3, 13.1, 13.5, 13.6_
 
-  - [ ] 5.2 Implement the read routes in `server.py`
+  - [x] 5.2 Implement the read routes in `server.py`
     - `GET /api/graves` (query `status`, `limit`): read through `manifest.read_all` honoring the optional `--workspace`, pass through `view.to_grave_list`; a missing Store returns an empty list and the server never creates the Store directory
     - `GET /api/graves/{event_id}`: read through `manifest.read`, call `restore.preview` with `overwrite=False` always, return `view.to_grave_detail`; malformed or unknown Event_Id yields 404 with a JSON error naming the Event_Id
     - No route returns Blob or workspace file bytes; no route deletes or modifies the Store
     - _Requirements: 4.1, 4.4, 4.5, 4.6, 6.7, 6.8, 7.1, 8.1, 10.6, 13.2, 13.3_
 
-  - [ ] 5.3 Implement the POST routes in `server.py`
+  - [-] 5.3 Implement the POST routes in `server.py`
     - `POST /api/graves/{event_id}/preview` and `POST /api/graves/{event_id}/raise`: run `auth.validate_post` before anything else; reject non-string path entries with 400; reject any `overwrite` value other than JSON `false` with 400; call `restore.preview` or `restore.restore` with `overwrite=False` regardless of the body; return `view.to_raise_preview` or `view.to_raise_response`
     - Unknown Event_Id yields 404 naming it, with no Restore_Engine call
     - POST is accepted only on these two routes
@@ -262,7 +262,7 @@ Key decisions carried from the design:
     - Total static assets under 1 MiB, no em or en dashes
     - _Requirements: 3.2, 3.3, 3.4, 5.2, 14.1, 14.3, 14.5, 14.6, 14.7, 14.8, 14.9, 15.1, 15.4, 15.5, 15.6, 16.1, 16.5_
 
-  - [ ] 6.2 Create the JavaScript modules in `static/js/`
+  - [-] 6.2 Create the JavaScript modules in `static/js/`
     - `data.js`: Export_Mode loaders for `data/graves.json` and `data/graves/<id>.json`; a missing or unparsable file produces one error naming that file while the remaining Graves still render; sends no POST
     - `api.js`: Live_Mode fetch wrappers for the Crypt_API; Raise and preview calls send the `X-Reliquary-Session-Token` header and JSON body without any overwrite field
     - `render.js`: DOM building shared by both modes, rendering `view.py` output verbatim (labels, badges, notes, counts); no restore logic and no overwrite option
@@ -305,8 +305,8 @@ Key decisions carried from the design:
     - Static check on `data.js` and `render.js` that each load failure is caught per file and reported by file name; combine with a fixture export containing a corrupt JSON file
     - **Validates: Requirements 18.8**
 
-- [ ] 7. Implement `export.py` (static export builder)
-  - [ ] 7.1 Implement `src/reliquary/crypt/export.py`
+- [x] 7. Implement `export.py` (static export builder)
+  - [x] 7.1 Implement `src/reliquary/crypt/export.py`
     - `EXPORT_MARKER_NAME = ".reliquary-export"`, `ExportSummary`, and `build(dest, workspace, manifests_dir, redact_enabled)`
     - Refuse before any write: a non-empty `dest` without the marker, or a `dest` that resolves inside the Store root (error naming the directory to stderr, non-zero result)
     - Read Manifests via `manifest.py` from the Store or from `--manifests-dir`; filter by `--workspace`; skip unparsable files, reporting path and reason to stderr and continuing
@@ -316,7 +316,7 @@ Key decisions carried from the design:
     - Copy no Blob and no workspace file; modify nothing in the Store; the exported data holds no Session_Token
     - _Requirements: 8.4, 17.1, 17.2, 17.3, 17.4, 17.5, 17.6, 17.7, 17.8, 17.9, 17.10, 17.11, 17.12, 17.13, 17.14, 18.6, 19.1, 19.2, 19.3, 19.4, 19.5, 19.6, 19.7, 19.8_
 
-  - [ ]* 7.2 Write property test for export site structure
+  - [-]* 7.2 Write property test for export site structure
     - **Property 37: Export site structure is complete for any manifest set**
     - Put in `tests/test_export.py`
     - **Validates: Requirements 17.2, 17.6**

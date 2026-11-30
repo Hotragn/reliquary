@@ -1616,3 +1616,444 @@ def test_separator_inside_quotes_does_not_split(case):
     assert split_segments(segment) == [segment]
     assert tuple(m.pattern_id for m in match_segment(segment)) == expected
     assert match_command(segment).pattern_ids == expected
+
+
+# ---------------------------------------------------------------------------
+# Property 4: Shell wrapper is transparent to matching (task 2.8)
+#
+# Running a command through sh, bash or zsh with -c, however the script string
+# is quoted, whichever shell path or option cluster is used, and however many
+# wrappers are nested, matches the same Pattern_Ids as the command run
+# directly. Command text is synthetic. No filesystem.
+# ---------------------------------------------------------------------------
+
+import shlex  # noqa: E402
+
+P4_SETTINGS = settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
+)
+
+
+def _p4_single_quote(script: str) -> str:
+    return shlex.quote(script)
+
+
+def _p4_double_quote(script: str) -> str:
+    escaped = "".join("\\" + c if c in '"\\$`' else c for c in script)
+    return f'"{escaped}"'
+
+
+_p4_shell_names = st.sampled_from(["sh", "bash", "zsh", "/bin/sh", "/bin/bash", "/usr/bin/zsh"])
+_p4_c_options = st.sampled_from(
+    ["-c", "-lc", "-ec", "-xc", "-l -c", "-e -c", "-o pipefail -c", "--noprofile -c", "-euc"]
+)
+_p4_env = st.sampled_from(["", "", "FOO=bar ", "A=1 B=2 "])
+_p4_trailing_args = st.sampled_from(["", "", " _", " _ one two"])
+_p4_quoters = st.sampled_from([_p4_single_quote, _p4_double_quote])
+
+
+@st.composite
+def p4_wrap_once(draw, script: str) -> str:
+    """Wrap one script string in a single sh, bash or zsh -c invocation."""
+    quote = draw(_p4_quoters)
+    return (
+        f"{draw(_p4_env)}{draw(_p4_shell_names)} {draw(_p4_c_options)} "
+        f"{quote(script)}{draw(_p4_trailing_args)}"
+    )
+
+
+@st.composite
+def p4_wrapped(draw, command: str) -> str:
+    """Wrap command in one to three nested -c wrappers."""
+    text = command
+    for _ in range(draw(st.integers(min_value=1, max_value=3))):
+        text = draw(p4_wrap_once(text))
+    return text
+
+
+_p4_benign = st.one_of(
+    st.just("echo hello"),
+    st.just("pwd"),
+    st.just("git status"),
+    _p3_words.map(lambda w: f"cat {w}"),
+    _p3_words.map(lambda w: f"echo hi >> {w}"),
+)
+
+_p4_family = st.one_of(*P2_POSITIVE_BY_FAMILY.values()).map(lambda case: case[0])
+
+
+@st.composite
+def p4_commands(draw):
+    """A single or compound command, matching or not, with its text."""
+    segments = draw(
+        st.lists(
+            st.one_of(_p4_family, _p4_benign, P2_NEAR_MISSES, p3_quoted_separator_segment().map(lambda c: c[0])),
+            min_size=1,
+            max_size=4,
+        )
+    )
+    seps = draw(
+        st.lists(st.sampled_from(P3_SEPARATORS), min_size=len(segments) - 1, max_size=len(segments) - 1)
+    )
+    return _p3_join(segments, seps)
+
+
+def _p4_ids_and_matches(command: str):
+    result = match_command(command)
+    return result.pattern_ids, result.matches, result.tokenize_failed, result.parse_failure
+
+
+# Feature: reliquary-core, Property 4: Shell wrapper is transparent to matching
+@P4_SETTINGS
+@given(st.data())
+def test_wrapped_command_matches_the_same_pattern_ids_as_the_direct_command(data):
+    command = data.draw(p4_commands())
+    wrapped = data.draw(p4_wrapped(command))
+    assert ids(wrapped) == ids(command), wrapped
+
+
+# Feature: reliquary-core, Property 4: Shell wrapper is transparent to matching
+@P4_SETTINGS
+@given(st.data())
+def test_wrapped_command_gives_the_same_matches_and_no_parse_failure(data):
+    command = data.draw(p4_commands())
+    wrapped = data.draw(p4_wrapped(command))
+    assert _p4_ids_and_matches(wrapped) == _p4_ids_and_matches(command), wrapped
+    assert split_segments(wrapped) == split_segments(command), wrapped
+
+
+# Feature: reliquary-core, Property 4: Shell wrapper is transparent to matching
+@P4_SETTINGS
+@given(st.data())
+def test_wrapper_inside_a_compound_command_is_transparent(data):
+    command = data.draw(p4_commands())
+    wrapped = data.draw(p4_wrapped(command))
+    before = data.draw(st.lists(_p4_benign, max_size=2))
+    after = data.draw(st.lists(_p4_benign, max_size=2))
+    seps = data.draw(
+        st.lists(
+            st.sampled_from(P3_SEPARATORS),
+            min_size=len(before) + len(after),
+            max_size=len(before) + len(after),
+        )
+    )
+
+    def compose(middle: str) -> str:
+        return _p3_join([*before, middle, *after], seps)
+
+    assert ids(compose(wrapped)) == ids(compose(command)), compose(wrapped)
+
+
+# Feature: reliquary-core, Property 4: Shell wrapper is transparent to matching
+@P4_SETTINGS
+@given(st.data())
+def test_wrapper_around_a_non_matching_command_matches_nothing(data):
+    command = data.draw(st.one_of(_p4_benign, P2_NEAR_MISSES))
+    wrapped = data.draw(p4_wrapped(command))
+    assert ids(wrapped) == ()
+    assert not match_command(wrapped).parse_failure
+
+
+# ---------------------------------------------------------------------------
+# Property 5: -C and non-leading cd redirect path resolution (task 2.9)
+#
+# A git segment with "-C <dir>" options resolves its path operands against
+# those directories (each relative one against the one before it, an absolute
+# one replacing the base), exactly as if the segment had run with that
+# directory as its working directory. A non-leading "cd <dir>" redirects every
+# later segment in the same way, and does not touch earlier segments or, when
+# it sits inside a sh, bash or zsh -c script, the segments after the script.
+# An unresolvable directory makes relative targets unresolvable and leaves
+# absolute targets alone. The checks compare detect.py with a small
+# independent string model. Command text is synthetic, no filesystem.
+# ---------------------------------------------------------------------------
+
+P5_SETTINGS = settings(
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
+)
+
+_p5_bases = st.sampled_from(["/ws", "/home/u/proj", "/", "/ws/", "/a/b/c"])
+_p5_bases_or_none = st.one_of(_p5_bases, _p5_bases, _p5_bases, st.none())
+
+# Directory operands for cd and git -C: relative, dotted, parent and absolute.
+_p5_dirs = st.one_of(
+    shell_safe_paths,
+    shell_safe_paths.map(lambda p: "./" + p),
+    shell_safe_paths.map(lambda p: "../" + p),
+    shell_safe_paths.map(lambda p: "/abs/" + p),
+    st.sampled_from([".", ".."]),
+)
+_p5_dir_lists = st.lists(_p5_dirs, min_size=1, max_size=3)
+
+# Target operands: mostly relative, sometimes absolute.
+_p5_targets = st.lists(
+    st.one_of(shell_safe_paths, shell_safe_paths, shell_safe_paths.map(lambda p: "/abs/" + p)),
+    min_size=1,
+    max_size=3,
+)
+
+_p5_seps = st.sampled_from([" ; ", " && ", " || ", "\n"])
+_p5_git_shapes = st.sampled_from(["clean", "checkout", "restore", "stash"])
+
+# Directory tokens that cannot be resolved (Requirement 5.8). "-" and the empty
+# operand are only unresolvable for cd, not for git -C.
+_p5_bad_cd = st.sampled_from(["$X", "$(pwd)", "`pwd`", "*.d", "${D}", "-", ""])
+_p5_bad_git_dir = st.sampled_from(["$X", "$(pwd)", "`pwd`", "*.d", "${D}"])
+
+
+def _p5_ref_join(cur: str, path: str) -> str:
+    if path.startswith("/"):
+        return path
+    return cur.rstrip("/") + "/" + path
+
+
+def _p5_ref_dir(base, dirs):
+    """Independent model of applying directory tokens in order."""
+    cur = base
+    for d in dirs:
+        if d.startswith("/"):
+            cur = d
+        elif cur is None:
+            return None
+        else:
+            cur = _p5_ref_join(cur, d)
+    return cur
+
+
+def _p5_ref_targets(directory, raws):
+    out = []
+    for raw in raws:
+        if raw.startswith("/"):
+            path = raw
+        elif directory is None:
+            path = None
+        else:
+            path = _p5_ref_join(directory, raw)
+        out.append(ResolvedTarget(raw, path, False))
+    return tuple(out)
+
+
+def _p5_git_text(shape: str, git_dirs, paths) -> str:
+    prefix = "git" + "".join(f" -C {d}" for d in git_dirs)
+    joined = " ".join(paths)
+    tails = {
+        "clean": f"clean -fd {joined}",
+        "checkout": f"checkout -- {joined}",
+        "restore": f"restore {joined}",
+        "stash": f"stash push -u -- {joined}",
+    }
+    return f"{prefix} {tails[shape]}"
+
+
+def _p5_rm_text(paths) -> str:
+    return "rm -f " + " ".join(paths)
+
+
+def _p5_cd_text(directory: str) -> str:
+    return f"cd {directory}" if directory else "cd"
+
+
+# Feature: reliquary-core, Property 5: -C and non-leading cd redirect path resolution
+@P5_SETTINGS
+@given(
+    _p5_git_shapes,
+    _p5_bases_or_none,
+    _p5_dir_lists,
+    _p5_targets,
+)
+def test_git_dash_c_dirs_redirect_target_resolution(shape, base, git_dirs, paths):
+    with_c = only(_p5_git_text(shape, git_dirs, paths))
+    without_c = only(_p5_git_text(shape, [], paths))
+    assert with_c.git_dirs == tuple(git_dirs)
+    assert without_c.git_dirs == ()
+    assert with_c.raw_targets == without_c.raw_targets == tuple(paths)
+
+    resolved = resolve_match_targets(with_c, base)
+    assert resolved == _p5_ref_targets(_p5_ref_dir(base, git_dirs), paths)
+    # Same as running the bare segment with the -C directory as its cwd.
+    assert resolved == resolve_match_targets(without_c, resolve_dirs(base, git_dirs))
+
+
+@st.composite
+def _p5_cd_command(draw):
+    """A command whose target segment follows leading and non-leading cds.
+
+    Returns (text, leading_dirs, non_leading_dirs, target_match, target_paths,
+    extra_git_dirs).
+    """
+    leading = draw(st.one_of(st.just([]), _p5_dir_lists))
+    non_leading = draw(st.one_of(st.just([]), _p5_dir_lists))
+    head = bool(leading) or draw(st.booleans())
+    git_dirs = draw(st.one_of(st.just([]), _p5_dir_lists))
+    paths = draw(_p5_targets)
+    if draw(st.booleans()):
+        target = _p5_rm_text(paths)
+        git_dirs = []
+    else:
+        target = _p5_git_text(draw(_p5_git_shapes), git_dirs, paths)
+
+    text = "".join(f"cd {d} && " for d in leading)
+    chunks = [_p5_cd_text(d) for d in non_leading] + [target]
+    force_semicolon = False
+    if head:
+        text += "echo start"
+    for i, chunk in enumerate(chunks):
+        if i == 0 and not head:
+            text += chunk
+            force_semicolon = True  # a cd joined by && to the next segment would be leading
+        else:
+            sep = " ; " if force_semicolon else draw(_p5_seps)
+            force_semicolon = False
+            text += sep + chunk
+    return text, leading, non_leading, only(target), paths, git_dirs, head
+
+
+# Feature: reliquary-core, Property 5: -C and non-leading cd redirect path resolution
+@P5_SETTINGS
+@given(_p5_bases_or_none, _p5_cd_command())
+def test_non_leading_cds_and_dash_c_redirect_the_target_segment(base, case):
+    text, leading, non_leading, match, paths, git_dirs, head = case
+    res = resolve_cd_chain(text)
+    assert not res.parse_failure
+    assert [t.token for t in res.leading] == leading
+    assert [t.token for t in res.non_leading] == non_leading
+    assert all(t.resolvable for t in res.leading + res.non_leading)
+    assert len(res.segments) == len(leading) + int(head) + len(non_leading) + 1
+
+    # Three stages, as hook.py applies them: the Leading_Cd chain gives the
+    # Effective_Cwd, the non-leading cds give the segment directory, then any
+    # git -C options apply on top. Each stage starts from the previous result,
+    # so an unknown directory (None) can be replaced by an absolute one.
+    effective = resolve_dirs(base, [t.token for t in res.leading])
+    assert effective == _p5_ref_dir(base, leading)
+
+    last = res.segments[-1]
+    assert [t.token for t in last.cds] == non_leading
+    seg_base = resolve_segment_base(effective, last)
+    assert seg_base == _p5_ref_dir(effective, non_leading)
+
+    expected = _p5_ref_targets(_p5_ref_dir(seg_base, git_dirs), paths)
+    assert resolve_match_targets(match, seg_base) == expected
+    # Same as running the bare segment with the final directory as its cwd.
+    final_dir = resolve_dirs(seg_base, git_dirs)
+    assert final_dir == _p5_ref_dir(seg_base, git_dirs)
+    assert resolve_match_targets(match, seg_base) == resolve_targets(
+        final_dir, match.raw_targets
+    )
+
+
+# Feature: reliquary-core, Property 5: -C and non-leading cd redirect path resolution
+@P5_SETTINGS
+@given(
+    _p5_bases_or_none,
+    st.lists(_p5_targets.map(_p5_rm_text), max_size=2),
+    _p5_dir_lists,
+    st.lists(_p5_targets.map(_p5_rm_text), max_size=2),
+    st.data(),
+)
+def test_a_non_leading_cd_affects_only_the_later_segments(base, pre, cds, post, data):
+    segments = ["echo start", *pre, *[_p5_cd_text(d) for d in cds], *post]
+    text = segments[0]
+    for segment in segments[1:]:
+        text += data.draw(_p5_seps) + segment
+    res = resolve_cd_chain(text)
+    assert res.leading == ()
+    assert len(res.segments) == len(segments)
+
+    first_cd = 1 + len(pre)
+    for index, (segment, seg_cd) in enumerate(zip(segments, res.segments)):
+        cds_before = min(max(index - first_cd, 0), len(cds))
+        expected_dir = _p5_ref_dir(base, cds[:cds_before])
+        assert [t.token for t in seg_cd.cds] == cds[:cds_before], segment
+        assert resolve_segment_base(base, seg_cd) == expected_dir, segment
+        if segment.startswith("rm "):
+            match = only(segment)
+            assert resolve_match_targets(
+                match, resolve_segment_base(base, seg_cd)
+            ) == _p5_ref_targets(expected_dir, match.raw_targets), segment
+
+
+# Feature: reliquary-core, Property 5: -C and non-leading cd redirect path resolution
+@P5_SETTINGS
+@given(_p5_bases_or_none, _p5_dirs, _p5_targets, _p5_targets, st.sampled_from(["sh", "bash", "zsh"]))
+def test_a_cd_applies_inside_a_wrapper_but_does_not_leak_out_of_it(base, d, inner, outer, shell):
+    # An outer cd reaches into the script.
+    script = "echo hi ; " + _p5_rm_text(inner)
+    text = f"echo start ; cd {d} ; {shell} -c {shlex.quote(script)}"
+    res = resolve_cd_chain(text)
+    assert len(res.segments) == 4
+    inner_cd = res.segments[3]
+    assert [t.token for t in inner_cd.cds] == [d]
+    assert resolve_match_targets(
+        only(_p5_rm_text(inner)), resolve_segment_base(base, inner_cd)
+    ) == _p5_ref_targets(_p5_ref_dir(base, [d]), inner)
+
+    # A cd inside the script affects the rest of the script only.
+    script = f"cd {d} && {_p5_rm_text(inner)}"
+    text = f"{shell} -c {shlex.quote(script)} ; {_p5_rm_text(outer)}"
+    res = resolve_cd_chain(text)
+    assert [seg.cds for seg in res.segments][0] == ()
+    inside, after = res.segments[1], res.segments[2]
+    assert [t.token for t in inside.cds] == [d]
+    assert resolve_segment_base(base, inside) == _p5_ref_dir(base, [d])
+    assert after.cds == ()
+    assert resolve_segment_base(base, after) == base
+    assert resolve_match_targets(
+        only(_p5_rm_text(outer)), resolve_segment_base(base, after)
+    ) == _p5_ref_targets(base, outer)
+
+
+# Feature: reliquary-core, Property 5: -C and non-leading cd redirect path resolution
+@P5_SETTINGS
+@given(
+    _p5_bases_or_none,
+    st.lists(_p5_dirs, max_size=2),
+    _p5_bad_cd,
+    st.lists(_p5_dirs, max_size=2),
+    _p5_targets,
+)
+def test_an_unresolvable_non_leading_cd_unresolves_relative_targets_only(
+    base, before, bad, after, paths
+):
+    cds = [*before, bad, *after]
+    text = " ; ".join(["echo start", *map(_p5_cd_text, cds), _p5_rm_text(paths)])
+    res = resolve_cd_chain(text)
+    bad_tokens = [t for t in res.non_leading if not t.resolvable]
+    assert [t.token for t in bad_tokens] == [bad]
+
+    # Segments before the bad cd stay resolvable, later ones do not.
+    bad_index = 1 + len(before)
+    for index, seg_cd in enumerate(res.segments):
+        assert seg_cd.unresolvable is (index > bad_index)
+
+    last = res.segments[-1]
+    assert last.unresolvable is True
+    assert resolve_segment_base(base, last) is None
+    resolved = resolve_match_targets(only(_p5_rm_text(paths)), None)
+    assert resolved == tuple(
+        ResolvedTarget(p, p if p.startswith("/") else None, False) for p in paths
+    )
+
+
+# Feature: reliquary-core, Property 5: -C and non-leading cd redirect path resolution
+@P5_SETTINGS
+@given(
+    _p5_git_shapes,
+    _p5_bases_or_none,
+    st.lists(_p5_dirs, max_size=2),
+    _p5_bad_git_dir,
+    st.lists(_p5_dirs, max_size=2),
+    _p5_targets,
+)
+def test_an_unresolvable_dash_c_dir_unresolves_relative_targets_only(
+    shape, base, before, bad, after, paths
+):
+    match = only(_p5_git_text(shape, [*before, bad, *after], paths))
+    assert match.git_dirs == (*before, bad, *after)
+    assert resolve_match_targets(match, base) == tuple(
+        ResolvedTarget(p, p if p.startswith("/") else None, False) for p in paths
+    )

@@ -15,9 +15,12 @@ Sections:
 3. Verified badges (``verified_badge``).
 4. Skipped file labels (one plain label per Reason_Code).
 5. Recoverability labels (``recoverability_label`` and friends).
+6. Grave summary, list and detail view models (``to_grave_summary``,
+   ``to_grave_list``, ``to_grave_detail``).
 
-Later tasks add the summary, list, detail, raise preview and raise response
-builders below the primitives, in this same file.
+7. Raise preview and raise response view models (``to_raise_preview``,
+   ``to_raise_response``). They accept a ``restore.RestoreResult`` or its
+   ``to_dict()`` form and offer no overwrite field.
 
 CSS classes and icon ids match ``static/index.html`` and ``static/css/theme.css``.
 The closed sets come from ``reliquary.manifest``. The tables here are keyed by
@@ -27,10 +30,22 @@ label is caught there.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 
-from ..manifest import Outcome, OutcomeReason, ReasonCode, Status
+from ..manifest import NOTE_NOTHING_TO_RESTORE
+from ..manifest import NOTHING_TO_RESTORE_TEXT as _MANIFEST_NOTHING_TO_RESTORE_TEXT
+from ..manifest import (
+    CapturedFile,
+    Manifest,
+    Outcome,
+    OutcomeReason,
+    ReasonCode,
+    RestoreRecord,
+    Status,
+)
 
 __all__ = [
     "HONEST_STATEMENT",
@@ -58,6 +73,28 @@ __all__ = [
     "recoverability_label",
     "recoverability_css_class",
     "recoverability_view",
+    "DEFAULT_LIMIT",
+    "MAX_LIMIT",
+    "EMPTY_LIST_TEXT",
+    "EMPTY_FILTER_TEXT",
+    "NO_RESTORE_TEXT",
+    "NO_CAPTURED_FILES_TEXT",
+    "NOT_CHECKED_TEXT",
+    "LABEL_STORED_COPY_PRESENT",
+    "LABEL_STORED_COPY_MISSING",
+    "GraveSummary",
+    "to_grave_summary",
+    "to_grave_list",
+    "to_grave_detail",
+    "NOTHING_WOULD_BE_RESTORED_TEXT",
+    "RAISE_DISABLED_TEXT",
+    "NOT_RECORDED_WARNING",
+    "HASH_MISMATCH_WARNING",
+    "NOTHING_TO_RESTORE_TEXT",
+    "raise_confirm_state",
+    "to_raise_preview",
+    "announcement_text",
+    "to_raise_response",
 ]
 
 
@@ -414,4 +451,621 @@ def recoverability_view(
         "outcome_reason": _value(outcome_reason),
         "reason_code": code,
         "reason_label": reason_code_label(code) if code is not None else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 6. Grave summary, list and detail
+# ---------------------------------------------------------------------------
+
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 500
+
+# Fixed texts of the list and detail views. The words Grave, Raise and Crypt are
+# not used here, so no text of this section needs a metaphor pairing.
+EMPTY_LIST_TEXT = "No destructive commands have been recorded."
+EMPTY_FILTER_TEXT = "No recorded destructive commands match this status."
+NO_RESTORE_TEXT = "No restore has been recorded for this destructive command."
+NO_CAPTURED_FILES_TEXT = "No captured files exist for this destructive command."
+NOT_CHECKED_TEXT = "Whether files can be raised was not checked."
+
+#: Export_Mode labels of a Captured_File (Requirement 18.4).
+LABEL_STORED_COPY_PRESENT = "Stored copy present at export time"
+LABEL_STORED_COPY_MISSING = "Stored copy missing at export time"
+
+
+def _time_key(created_at: object) -> tuple[float, str]:
+    """Sort key for an ISO 8601 time. Unparsable values sort as the oldest.
+
+    Parsing, rather than comparing the text, keeps a time with a fraction of a
+    second in the right place next to one without.
+    """
+    text = created_at if isinstance(created_at, str) else ""
+    try:
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return (parsed.timestamp(), text)
+    except (ValueError, OverflowError, OSError):
+        return (float("-inf"), text)
+
+
+def _clamp_limit(limit: object) -> int:
+    """Return ``limit`` clamped to ``[1, MAX_LIMIT]``. Anything but an int gives the default."""
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        return DEFAULT_LIMIT
+    return max(1, min(MAX_LIMIT, limit))
+
+
+def _status_filter(status: object) -> str | None:
+    """Return the Status value to filter on, or None for no filter.
+
+    None and the empty string mean no filter. A value outside the closed set is
+    kept as is and matches nothing, so a bad filter is never read as "all".
+    """
+    if status is None or status == "":
+        return None
+    value = _value(status)
+    return value if isinstance(value, str) else "<invalid>"
+
+
+def _counts(m: Manifest) -> tuple[int, int, int]:
+    """Return ``(candidates, captured, skipped)`` for a Manifest.
+
+    The Candidate count shown is the sum of the other two, so the three numbers
+    on screen always add up (Requirement 6.4). The hook only writes a Manifest
+    whose Candidates equal the captured plus skipped files.
+    """
+    captured = len(m.captured_files)
+    skipped = len(m.skipped_files)
+    return captured + skipped, captured, skipped
+
+
+@dataclass(frozen=True)
+class GraveSummary:
+    """One row of the Grave list."""
+
+    event_id: str
+    created_at: str
+    command: str
+    pattern_ids: list[str]
+    status: str  # the Status value as recorded
+    status_view: dict  # label, icon, css_class and candle text of that Status
+    candidate_count: int
+    captured_count: int
+    skipped_count: int
+
+    def to_dict(self) -> dict:
+        return {
+            "event_id": self.event_id,
+            "created_at": self.created_at,
+            "command": self.command,
+            "pattern_ids": list(self.pattern_ids),
+            "status": self.status,
+            "status_view": dict(self.status_view),
+            "candidate_count": self.candidate_count,
+            "captured_count": self.captured_count,
+            "skipped_count": self.skipped_count,
+        }
+
+
+def to_grave_summary(m: Manifest) -> GraveSummary:
+    """Return the list row of a Manifest.
+
+    Raises ``ValueError`` for a Status outside the closed set, so an unknown
+    Status is never shown with a favorable look.
+    """
+    candidates, captured, skipped = _counts(m)
+    view = status_view(m.status)
+    return GraveSummary(
+        event_id=m.event_id,
+        created_at=m.created_at,
+        command=m.command,
+        pattern_ids=list(m.pattern_ids),
+        status=view["value"],
+        status_view=view,
+        candidate_count=candidates,
+        captured_count=captured,
+        skipped_count=skipped,
+    )
+
+
+def _error_entry(item: object) -> dict:
+    """Return ``{path, reason}`` for an unreadable Manifest.
+
+    ``item`` is normally a ``manifest.ManifestParseError``. Both fields are read
+    from its ``path`` and ``reason`` attributes, which never hold more than a
+    path and a short reason. Any other object is reported by its class name.
+    """
+    path = getattr(item, "path", None)
+    reason = getattr(item, "reason", None)
+    return {
+        "path": str(path) if path is not None else "unknown",
+        "reason": str(reason) if reason else type(item).__name__,
+    }
+
+
+def to_grave_list(
+    manifests: Iterable[Manifest | Exception],
+    status: Status | str | None = None,
+    limit: int = DEFAULT_LIMIT,
+) -> dict:
+    """Return the Grave list view for Manifests, newest first.
+
+    ``manifests`` is what ``manifest.read_all`` yields, in any order: Manifest
+    objects mixed with the ``ManifestParseError`` objects of unreadable files.
+    Sorting happens here by ``created_at``, newest first, ties broken by Event_Id.
+
+    ``status`` keeps only Graves with that Status (None or "" keeps all, a
+    value outside the closed set keeps none). ``limit`` is clamped to
+    ``[1, 500]`` and is 50 when it is not an int. ``total`` is the true number
+    of Graves matching ``status``, whatever the limit. Each unreadable Manifest
+    gives one ``{path, reason}`` entry in ``errors``, whatever the filter and the
+    limit.
+
+    Keys: ``graves``, ``total``, ``shown``, ``limit``, ``status_filter``,
+    ``errors``, ``count_text`` (non-empty only when fewer are shown than
+    match), ``empty``, ``empty_text`` and ``honest_statement``.
+    """
+    wanted = _status_filter(status)
+    cap = _clamp_limit(limit)
+
+    readable: list[Manifest] = []
+    errors: list[dict] = []
+    for item in manifests:
+        if isinstance(item, Manifest):
+            readable.append(item)
+        else:
+            errors.append(_error_entry(item))
+
+    matching = [m for m in readable if wanted is None or _value(m.status) == wanted]
+    matching.sort(key=lambda m: (_time_key(m.created_at), m.event_id), reverse=True)
+    shown = matching[:cap]
+    total = len(matching)
+
+    empty = total == 0
+    if not empty:
+        empty_text = None
+    elif wanted is not None and readable:
+        empty_text = EMPTY_FILTER_TEXT
+    else:
+        empty_text = EMPTY_LIST_TEXT
+
+    return {
+        "graves": [to_grave_summary(m).to_dict() for m in shown],
+        "total": total,
+        "shown": len(shown),
+        "limit": cap,
+        "status_filter": wanted,
+        "errors": errors,
+        "count_text": f"Showing {len(shown)} of {total} recorded destructive commands." if len(shown) < total else "",
+        "empty": empty,
+        "empty_text": empty_text,
+        "honest_statement": HONEST_STATEMENT,
+    }
+
+
+def _status_reason_view(reason: object) -> dict:
+    """A Status_Reason exactly as recorded."""
+    return {
+        "code": getattr(reason, "code", None),
+        "message": getattr(reason, "message", None),
+        "detail": getattr(reason, "detail", None),
+    }
+
+
+def _stored_copy(present: Mapping[str, bool], captured: CapturedFile) -> bool:
+    """Whether the Blob of a Captured_File was present, by digest, then by path.
+
+    A file that the mapping does not mention counts as missing, so a gap is
+    never shown as a stored copy.
+    """
+    if captured.digest in present:
+        return present[captured.digest] is True
+    return present.get(captured.path) is True
+
+
+def _captured_view(captured: CapturedFile, present: Mapping[str, bool] | None) -> dict:
+    view = {"path": captured.path, "size": captured.size, "digest": captured.digest}
+    if present is not None:
+        stored = _stored_copy(present, captured)
+        view["blob_present"] = stored
+        view["stored_copy_label"] = LABEL_STORED_COPY_PRESENT if stored else LABEL_STORED_COPY_MISSING
+    return view
+
+
+def _skipped_view(skipped: object) -> dict:
+    code = _value(getattr(skipped, "reason_code", None))
+    return {
+        "path": getattr(skipped, "path", None),
+        "reason_code": code,
+        "plain_label": reason_code_label(code),  # type: ignore[arg-type]
+    }
+
+
+def _restore_entry_view(entry: object) -> dict:
+    """One Restore_Entry as recorded, with its badge. No file bytes exist on it."""
+    verified = getattr(entry, "verified", None)
+    return {
+        "path": entry.path,  # type: ignore[attr-defined]
+        "outcome": _value(entry.outcome),  # type: ignore[attr-defined]
+        "outcome_reason": _value(getattr(entry, "outcome_reason", None)),
+        "verified": verified if isinstance(verified, bool) else None,
+        "badge": verified_badge(verified).to_dict(),
+        "error_class": getattr(entry, "error_class", None),
+        "skip_reason_code": _value(getattr(entry, "skip_reason_code", None)),
+        "displaced_blob": getattr(entry, "displaced_blob", None),
+        "leftover_temp_path": getattr(entry, "leftover_temp_path", None),
+    }
+
+
+def _restore_record_view(record: RestoreRecord) -> dict:
+    return {
+        "restore_id": record.restore_id,
+        "created_at": record.created_at,
+        "overwrite": record.overwrite,
+        "requested_paths": None if record.requested_paths is None else list(record.requested_paths),
+        "summary": dict(record.summary),
+        "entries": [_restore_entry_view(e) for e in record.entries],
+        "badge_note": VERIFICATION_SCOPE_NOTE,
+    }
+
+
+def _restore_records_newest_first(records: list[RestoreRecord]) -> list[RestoreRecord]:
+    """Newest record first. Records with the same time keep the later one first."""
+    indexed = list(enumerate(records))
+    indexed.sort(key=lambda pair: (_time_key(pair[1].created_at), pair[0]), reverse=True)
+    return [record for _, record in indexed]
+
+
+def _preview_entries(preview: object) -> list:
+    """Return the entries of a ``restore.RestoreResult`` (or its ``to_dict()``)."""
+    if preview is None:
+        return []
+    if isinstance(preview, Mapping):
+        return list(preview.get("entries") or [])
+    return list(getattr(preview, "entries", None) or [])
+
+
+def _field(entry: object, name: str) -> object:
+    if isinstance(entry, Mapping):
+        return entry.get(name)
+    return getattr(entry, name, None)
+
+
+def _recoverability_entry(entry: object) -> dict:
+    """The recoverability view of one preview entry, with its path."""
+    view = recoverability_view(
+        _field(entry, "outcome"),  # type: ignore[arg-type]
+        _field(entry, "outcome_reason"),  # type: ignore[arg-type]
+        _field(entry, "skip_reason_code"),  # type: ignore[arg-type]
+    )
+    return {"path": _field(entry, "path"), **view}
+
+
+def _plural_files(count: int) -> str:
+    return "1 file can be raised" if count == 1 else f"{count} files can be raised"
+
+
+def to_grave_detail(
+    m: Manifest,
+    preview: object | None = None,
+    blob_present: Mapping[str, bool] | None = None,
+) -> dict:
+    """Return the detail view of one Manifest as a JSON-ready dict.
+
+    ``preview`` is the ``restore.RestoreResult`` of ``restore.preview(event_id,
+    None, False)`` in Live_Mode. It gives the ``recoverability`` entries and the
+    ``can_be_raised_count``. Without it, ``recoverability`` is empty,
+    ``recoverability_checked`` is False and the text says so, instead of
+    showing a count of 0 as if it had been checked.
+
+    ``blob_present`` is given in Export_Mode only. It maps a Blob digest (or a
+    path) to whether the Blob was in the Store at export time. It adds
+    ``blob_present`` and ``stored_copy_label`` to each captured file, the
+    statement that the target location was not checked, and the note that Raise
+    is disabled. Nothing is checked here: the caller supplies the answers.
+
+    The dict holds paths, sizes, digests, counts and closed-set strings only,
+    never file bytes. Field names follow the Manifest JSON, so ``redact.apply``
+    works on it.
+
+    Raises ``ValueError`` for a Status outside the closed set.
+    """
+    candidates, captured, skipped = _counts(m)
+    exporting = blob_present is not None
+    entries = [_recoverability_entry(e) for e in _preview_entries(preview)]
+    checked = preview is not None
+    can_raise = sum(1 for e in entries if e["label"] == LABEL_CAN_BE_RAISED)
+
+    notes = []
+    if exporting:
+        notes.append(EXPORT_RAISE_DISABLED_NOTE)
+    if captured == 0:
+        notes.append(NO_CAPTURED_FILES_TEXT)
+    raise_disabled = exporting or captured == 0
+
+    raw_tool = m.raw_tool_input_cwd
+    raw_top = m.raw_top_level_cwd
+
+    return {
+        "event_id": m.event_id,
+        "created_at": m.created_at,
+        "command": m.command,
+        "pattern_ids": list(m.pattern_ids),
+        "workspace": m.workspace,
+        "git_root": m.git_root,
+        "base_cwd": m.base_cwd,
+        "effective_cwd": m.effective_cwd,
+        "raw_tool_input_cwd": raw_tool if isinstance(raw_tool, str) else None,
+        "raw_top_level_cwd": raw_top if isinstance(raw_top, str) else None,
+        "status": status_view(m.status),
+        "status_reasons": [_status_reason_view(r) for r in m.status_reasons],
+        "warnings": list(m.warnings),
+        "candidate_count": candidates,
+        "captured_count": captured,
+        "skipped_count": skipped,
+        "captured_files": [_captured_view(c, blob_present) for c in m.captured_files],
+        "skipped_files": [_skipped_view(s) for s in m.skipped_files],
+        "restore_records": [_restore_record_view(r) for r in _restore_records_newest_first(m.restore_records)],
+        "restore_empty_text": None if m.restore_records else NO_RESTORE_TEXT,
+        "recoverability": entries,
+        "recoverability_checked": checked,
+        "can_be_raised_count": can_raise,
+        "can_be_raised_text": _plural_files(can_raise) if checked else NOT_CHECKED_TEXT,
+        "raise_control": {"disabled": raise_disabled, "note": " ".join(notes) if notes else None},
+        "export": exporting,
+        "export_target_note": EXPORT_TARGET_NOT_CHECKED if exporting else None,
+        "ignored_files_statement": IGNORED_FILES_STATEMENT,
+        "verification_scope_note": VERIFICATION_SCOPE_NOTE,
+        "honest_statement": HONEST_STATEMENT,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 7. Raise preview and raise response
+# ---------------------------------------------------------------------------
+
+#: Shown in the Raise preview when no selected file would be restored (Requirement 9.8).
+NOTHING_WOULD_BE_RESTORED_TEXT = "Nothing would be restored for this selection."
+
+#: Shown when the Grave has zero Captured_Files (Requirement 9.7).
+RAISE_DISABLED_TEXT = NO_CAPTURED_FILES_TEXT
+
+#: Shown when a restore could not be appended to the Manifest (Requirement 11.7).
+NOT_RECORDED_WARNING = (
+    "Warning: the restore may not be recorded in the manifest. "
+    "Files that were restored stay restored."
+)
+
+#: Shown when any restored file failed the digest check (Requirement 11.8).
+HASH_MISMATCH_WARNING = "Warning: the restored bytes did not match the captured digest."
+
+#: Shown for the ``nothing_to_restore`` note (Requirement 11.10).
+NOTHING_TO_RESTORE_TEXT = _MANIFEST_NOTHING_TO_RESTORE_TEXT
+
+# Outcome_Reasons of entries that are not Captured_Files of the Grave. They are
+# listed in a preview but cannot be selected for a Raise.
+_NOT_SELECTABLE_REASONS = frozenset(
+    {OutcomeReason.NOT_CAPTURED.value, OutcomeReason.NOT_IN_GRAVE.value}
+)
+
+# Announcement phrases, in the order they are spoken. Keyed by Outcome value.
+_ANNOUNCE_PHRASES: tuple[tuple[str, str], ...] = (
+    (Outcome.RESTORED_VERIFIED.value, "restored and SHA-256 verified"),
+    (Outcome.RESTORED_HASH_MISMATCH.value, "restored but NOT verified"),
+    (Outcome.REFUSED_EXISTS.value, "refused because a file already exists"),
+    (Outcome.FAILED.value, "failed"),
+    (Outcome.NOT_REQUESTED.value, "not selected"),
+)
+
+
+def _is_restorable(entry: object) -> bool:
+    """True when the entry's predicted Outcome is ``restored_verified``."""
+    return _value(_field(entry, "outcome")) == Outcome.RESTORED_VERIFIED.value
+
+
+def _is_selectable(entry: object) -> bool:
+    """True for a Captured_File of the Grave, false for a skipped file or unknown path."""
+    return _value(_field(entry, "outcome_reason")) not in _NOT_SELECTABLE_REASONS
+
+
+def _count(summary: object, key: str) -> int:
+    """Return ``summary[key]`` when it is a non-negative int, else 0."""
+    if not isinstance(summary, Mapping):
+        return 0
+    value = summary.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def raise_confirm_state(result: object, selected: Iterable[str] | None = None) -> dict:
+    """Return whether confirm is enabled for a selection of preview entries.
+
+    ``result`` is a ``restore.RestoreResult`` or its ``to_dict()``. ``selected``
+    is the set of paths the user ticked. None means the default selection, the
+    entries whose predicted Outcome is ``restored_verified``. Confirm is enabled
+    if and only if at least one selected entry has that predicted Outcome.
+
+    Keys: ``confirm_enabled`` and ``nothing_text`` (the "nothing would be
+    restored" text when confirm is disabled, else None).
+    """
+    chosen = None if selected is None else {p for p in selected if isinstance(p, str)}
+    enabled = any(
+        _is_restorable(e) and (chosen is None or _field(e, "path") in chosen)
+        for e in _preview_entries(result)
+    )
+    return {
+        "confirm_enabled": enabled,
+        "nothing_text": None if enabled else NOTHING_WOULD_BE_RESTORED_TEXT,
+    }
+
+
+def _raise_preview_entry(entry: object) -> dict:
+    """One preview entry: path, outcome and reason unchanged, plus its label.
+
+    There is no overwrite field. ``selectable`` is false for a skipped file or
+    a requested path that is not part of the Grave.
+    """
+    view = recoverability_view(
+        _field(entry, "outcome"),  # type: ignore[arg-type]
+        _field(entry, "outcome_reason"),  # type: ignore[arg-type]
+        _field(entry, "skip_reason_code"),  # type: ignore[arg-type]
+    )
+    return {
+        "path": _field(entry, "path"),
+        "outcome": view["outcome"],
+        "outcome_reason": view["outcome_reason"],
+        "label": view["label"],
+        "css_class": view["css_class"],
+        "reason_code": view["reason_code"],
+        "reason_label": view["reason_label"],
+        "selectable": _is_selectable(entry),
+        "selected_by_default": _is_restorable(entry),
+    }
+
+
+def to_raise_preview(result: object, captured_count: int | None = None) -> dict:
+    """Return the Raise preview view model of a ``restore.preview`` result.
+
+    ``result`` is a ``restore.RestoreResult`` or its ``to_dict()``. It was made
+    with the Overwrite_Flag false. The overwrite value, if present, is never
+    read or copied, and no field of the returned dict offers an overwrite.
+
+    ``captured_count`` is the number of Captured_Files of the Grave. When None
+    it is derived from the entries that are not skipped files or unknown paths.
+    Zero disables the Raise control and confirm, with text.
+
+    Keys: ``event_id``, ``entries`` (path, outcome, outcome_reason, label,
+    css_class, reason_code, reason_label, selectable, selected_by_default, in
+    the order of the result), ``existing_files_note``, ``restorable_count``
+    (entries whose predicted Outcome is ``restored_verified``),
+    ``refused_count`` (every other entry except ``not_requested``, which would
+    not be restored), ``counts_text``, ``default_selected`` (the paths of
+    exactly the ``restored_verified`` entries), ``confirm_enabled``,
+    ``nothing_text``, ``raise_disabled``, ``raise_disabled_text``,
+    ``verification_scope_note`` and ``honest_statement``.
+    """
+    entries = [_raise_preview_entry(e) for e in _preview_entries(result)]
+    restorable = sum(1 for e in entries if e["selected_by_default"])
+    refused = sum(
+        1
+        for e in entries
+        if not e["selected_by_default"] and e["outcome"] != Outcome.NOT_REQUESTED.value
+    )
+    default_selected = [e["path"] for e in entries if e["selected_by_default"]]
+
+    if captured_count is None:
+        captured_count = sum(1 for e in entries if e["selectable"])
+    disabled = captured_count <= 0
+    enabled = raise_confirm_state(result)["confirm_enabled"] and not disabled
+
+    event_id = _field(result, "event_id")
+    return {
+        "event_id": event_id if isinstance(event_id, str) else None,
+        "entries": entries,
+        "existing_files_note": NO_OVERWRITE_NOTE,
+        "restorable_count": restorable,
+        "refused_count": refused,
+        "counts_text": f"{restorable} would be restored, {refused} would not be restored.",
+        "default_selected": default_selected,
+        "confirm_enabled": enabled,
+        "nothing_text": None if enabled else NOTHING_WOULD_BE_RESTORED_TEXT,
+        "raise_disabled": disabled,
+        "raise_disabled_text": RAISE_DISABLED_TEXT if disabled else None,
+        "verification_scope_note": VERIFICATION_SCOPE_NOTE,
+        "honest_statement": HONEST_STATEMENT,
+    }
+
+
+def _raise_response_entry(entry: object) -> dict:
+    """One restored entry, values unchanged, with its badge. No file bytes exist on it."""
+    verified = _field(entry, "verified")
+    return {
+        "path": _field(entry, "path"),
+        "outcome": _value(_field(entry, "outcome")),
+        "outcome_reason": _value(_field(entry, "outcome_reason")),
+        "verified": verified,
+        "badge": verified_badge(verified).to_dict(),  # type: ignore[arg-type]
+        "error_class": _field(entry, "error_class"),
+    }
+
+
+def announcement_text(summary: object, note: object = None) -> str:
+    """Return the ARIA live region text derived from a result ``summary``.
+
+    Lists the non-zero counts of the summary in a fixed order. With no counts
+    it says that no files were restored, or, for the ``nothing_to_restore``
+    note, that no files were at risk. Never empty.
+    """
+    parts = [
+        f"{count} {phrase}"
+        for key, phrase in _ANNOUNCE_PHRASES
+        if (count := _count(summary, key)) > 0
+    ]
+    if parts:
+        body = ", ".join(parts)
+    elif note == NOTE_NOTHING_TO_RESTORE:
+        body = NOTHING_TO_RESTORE_TEXT
+    else:
+        body = "no files were restored"
+    return f"Restore finished: {body}."
+
+
+def to_raise_response(result: object) -> dict:
+    """Return the Raise response view model of a ``restore.restore`` result.
+
+    ``result`` is a ``restore.RestoreResult`` or its ``to_dict()``. These are
+    reproduced unchanged: ``outcome``, ``outcome_reason`` and ``verified`` of
+    every entry, ``summary``, ``all_selected_verified`` and ``recorded``. The
+    overwrite value of the result is never read or copied.
+
+    Added: a badge per entry, ``warnings`` (a list of ``{code, text}``),
+    ``not_recorded_warning`` and ``hash_mismatch_warning`` (the text, or None),
+    ``nothing_to_restore_text`` (set when the note is ``nothing_to_restore``),
+    ``announcement`` (the ARIA live region text, derived from ``summary``),
+    ``reload`` (always True: the client reloads the Grave once after a Raise),
+    ``verification_scope_note`` and ``honest_statement``.
+    """
+    entries = [_raise_response_entry(e) for e in _preview_entries(result)]
+    summary = _field(result, "summary")
+    note = _field(result, "note")
+    recorded = _field(result, "recorded")
+
+    not_recorded = NOT_RECORDED_WARNING if recorded is not True else None
+    mismatch = (
+        HASH_MISMATCH_WARNING
+        if any(e["outcome"] == Outcome.RESTORED_HASH_MISMATCH.value for e in entries)
+        else None
+    )
+    nothing = NOTHING_TO_RESTORE_TEXT if note == NOTE_NOTHING_TO_RESTORE else None
+    warnings = []
+    if not_recorded is not None:
+        warnings.append({"code": "not_recorded", "text": not_recorded})
+    if mismatch is not None:
+        warnings.append({"code": "hash_mismatch", "text": mismatch})
+
+    announcement = announcement_text(summary, note)
+    if not_recorded is not None:
+        announcement += " The restore may not be recorded."
+    if mismatch is not None:
+        announcement += " Some restored bytes did not match the captured digest."
+
+    event_id = _field(result, "event_id")
+    return {
+        "event_id": event_id if isinstance(event_id, str) else None,
+        "entries": entries,
+        "summary": dict(summary) if isinstance(summary, Mapping) else {},
+        "all_selected_verified": _field(result, "all_selected_verified"),
+        "recorded": recorded,
+        "note": note,
+        "warnings": warnings,
+        "not_recorded_warning": not_recorded,
+        "hash_mismatch_warning": mismatch,
+        "nothing_to_restore_text": nothing,
+        "announcement": announcement,
+        "reload": True,
+        "verification_scope_note": VERIFICATION_SCOPE_NOTE,
+        "honest_statement": HONEST_STATEMENT,
     }

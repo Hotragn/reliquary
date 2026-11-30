@@ -43,6 +43,22 @@
     "2.7 Write property test for segment splitting": {
       "status": "passed",
       "lastRunTimestamp": 1796077774963
+    },
+    "7.6 Write property test for corrupted blobs": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078059368
+    },
+    "4.9 Write property test for closed-set violations": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078079511
+    },
+    "2.8 Write property test for shell wrapper transparency": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078090225
+    },
+    "7.7 Write property test for existing targets and overwrite": {
+      "status": "passed",
+      "lastRunTimestamp": 1796078386871
     }
   },
   "executionHistory": {
@@ -209,6 +225,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796077986693
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078272986
       }
     ],
     "2.9 Write property test for `-C` and non-leading `cd` resolution": [
@@ -216,6 +237,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209088
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078279510
       }
     ],
     "2.10 Write property test for reporting all matched patterns": [
@@ -487,6 +513,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796077986702
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078272341
       }
     ],
     "4.10 Write unit tests for Manifest IO": [
@@ -494,6 +525,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209176
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078279521
       }
     ],
     "5.1 Implement `store.prune(older_than_days, confirm)`": [
@@ -608,6 +644,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796077987592
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078271689
       }
     ],
     "6.6 Write the `git_clean` pattern test": [
@@ -615,6 +656,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209216
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078279869
       }
     ],
     "6.7 Write the `git_reset_hard` pattern test": [
@@ -908,6 +954,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796077987881
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078273341
       }
     ],
     "7.7 Write property test for existing targets and overwrite": [
@@ -915,6 +966,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209409
+      },
+      {
+        "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796078280156
       }
     ],
     "7.8 Write property test for idempotent restore": [

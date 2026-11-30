@@ -893,3 +893,592 @@ def test_unsupported_schema_version_file_is_isolated_example(tmp_path, monkeypat
     assert items[0].path == str(path)
     assert "99" in str(items[0])
     assert items[1] == good
+
+
+# ---------------------------------------------------------------------------
+# Property 34: Closed-set violations are rejected by name
+# ---------------------------------------------------------------------------
+
+from strategies import closed_set_violations  # noqa: E402
+
+# The error reason each violation family must produce.
+_EXPECTED_REASONS = {
+    "schema_version": {"unsupported schema_version"},
+    "status": {"unknown status"},
+    "outcome": {"unknown outcome"},
+    "outcome_reason": {"unknown outcome_reason"},
+    "reason_code": {"unknown reason_code", "unknown skip_reason_code"},
+}
+
+
+def _assert_rejected_by_name(err: manifest.ManifestParseError, bad, path: str) -> None:
+    """The error names the file and the offending value, with the right reason."""
+    assert err.path == path
+    assert path in str(err)
+    assert err.reason in _EXPECTED_REASONS[bad.kind], (bad.kind, err.reason)
+    if bad.named_value is not None:
+        # The offending value, as repr shows it, is in the message.
+        assert bad.named_value in str(err)
+        assert repr(err.value) == bad.named_value
+    else:
+        # Null or absent: there is no value to print, but the field is still named.
+        assert err.value is None
+
+
+# Feature: reliquary-core, Property 34: Closed-set violations are rejected by name
+# **Validates: Requirements 12.8**
+@settings(max_examples=300, deadline=None)
+@given(bad=closed_set_violations, name=st.sampled_from(["m1.json", "dir/m2.json", "/x/y/z.json"]))
+def test_from_json_rejects_closed_set_violations_naming_path_and_value(bad, name):
+    with pytest.raises(manifest.ManifestParseError) as caught:
+        manifest.from_json(bad.text, name)
+    _assert_rejected_by_name(caught.value, bad, name)
+
+
+# Feature: reliquary-core, Property 34: Closed-set violations are rejected by name
+# **Validates: Requirements 12.8**
+@settings(max_examples=100, deadline=None)
+@given(bad=closed_set_violations)
+def test_closed_set_violation_on_disk_is_named_by_read_and_read_all(bad):
+    mp = pytest.MonkeyPatch()
+    with tempfile.TemporaryDirectory() as home:
+        mp.setenv("RELIQUARY_HOME", home)
+        try:
+            event_id = json.loads(bad.text)["event_id"]
+            directory = store.ensure_manifests_dir()
+            path = directory / (event_id + ".json")
+            path.write_bytes(bad.text.encode("utf-8"))
+            os.chmod(path, 0o600)
+
+            with pytest.raises(manifest.ManifestParseError) as caught:
+                manifest.read(event_id)
+            _assert_rejected_by_name(caught.value, bad, str(path))
+
+            items = list(manifest.read_all())
+            assert len(items) == 1
+            assert isinstance(items[0], manifest.ManifestParseError)
+            _assert_rejected_by_name(items[0], bad, str(path))
+            # The bad file is reported, never deleted or changed.
+            assert path.read_bytes() == bad.text.encode("utf-8")
+        finally:
+            mp.undo()
+
+
+def _valid_document() -> dict:
+    """A small valid Manifest document that holds one of each closed-set field."""
+    m = _manifest_with(Status.PARTIAL, [StatusReason(code="too_large", message="synthetic")])
+    m.event_id = "20260101T000000000000000Z-0badc0de"
+    m.captured_files = [
+        CapturedFile(path="a.txt", digest="0" * 64, size=1, mode=0o644, mtime="2026-01-01T00:00:00Z")
+    ]
+    m.skipped_files = [manifest.SkippedFile(path="b.txt", reason_code=manifest.ReasonCode.TOO_LARGE)]
+    m.candidates = ["a.txt", "b.txt"]
+    m.restore_records = [
+        RestoreRecord(
+            restore_id="r1",
+            created_at="2026-01-01T00:00:00Z",
+            overwrite=False,
+            requested_paths=None,
+            summary={o.value: 0 for o in Outcome} | {"failed": 1},
+            entries=[
+                RestoreEntry(
+                    path="b.txt",
+                    outcome=Outcome.FAILED,
+                    outcome_reason=manifest.OutcomeReason.NOT_CAPTURED,
+                    verified=False,
+                    skip_reason_code=manifest.ReasonCode.TOO_LARGE,
+                )
+            ],
+        )
+    ]
+    return json.loads(to_json(m))
+
+
+def _set_path(doc: dict, where: tuple, value: object) -> dict:
+    node = doc
+    for step in where[:-1]:
+        node = node[step]
+    node[where[-1]] = value
+    return doc
+
+
+_FIELD_LOCATIONS = {
+    "status": (("status",), manifest.Status),
+    "skipped reason_code": (("skipped_files", 0, "reason_code"), manifest.ReasonCode),
+    "outcome": (("restore_records", 0, "entries", 0, "outcome"), manifest.Outcome),
+    "outcome_reason": (("restore_records", 0, "entries", 0, "outcome_reason"), manifest.OutcomeReason),
+    "skip_reason_code": (("restore_records", 0, "entries", 0, "skip_reason_code"), manifest.ReasonCode),
+}
+
+
+@pytest.mark.parametrize("field", sorted(_FIELD_LOCATIONS))
+def test_every_member_of_each_closed_set_parses_and_a_stranger_does_not(field):
+    where, enum_cls = _FIELD_LOCATIONS[field]
+    for member in enum_cls:
+        doc = _set_path(_valid_document(), where, member.value)
+        assert manifest.from_json(json.dumps(doc), "ok.json") is not None
+
+    doc = _set_path(_valid_document(), where, "not_a_member")
+    with pytest.raises(manifest.ManifestParseError) as caught:
+        manifest.from_json(json.dumps(doc), "bad.json")
+    assert caught.value.path == "bad.json"
+    assert "bad.json" in str(caught.value)
+    assert "'not_a_member'" in str(caught.value)
+
+
+@pytest.mark.parametrize("version", [0, 2, 99, "1", 1.5, True, None])
+def test_unsupported_schema_version_is_named_example(version):
+    doc = _valid_document()
+    doc["schema_version"] = version
+    with pytest.raises(manifest.ManifestParseError) as caught:
+        manifest.from_json(json.dumps(doc), "v.json")
+    assert caught.value.path == "v.json"
+    assert caught.value.reason == "unsupported schema_version"
+    if version is not None:
+        assert repr(version) in str(caught.value)
+
+
+# ---------------------------------------------------------------------------
+# Manifest IO unit tests (task 4.10)
+#
+# Covers atomic writes (12.4), append_restore_record failure handling (19.11),
+# list_graves ordering, limit and status filter (22.1), and the lookups the
+# hook, CLI and MCP server share. Every test uses the function scoped
+# reliquary_home fixture, so nothing touches the real ~/.reliquary.
+# ---------------------------------------------------------------------------
+
+import stat  # noqa: E402
+import subprocess  # noqa: E402
+
+_IO_REASONS = {
+    Status.PROTECTED: [],
+    Status.PARTIAL: [manifest.StatusReason("too_large", "one file exceeded the cap", "big.bin")],
+    Status.NOT_PROTECTED: [manifest.StatusReason("parse_failure", "command could not be parsed")],
+    Status.NOTHING_AT_RISK: [manifest.no_candidates_reason()],
+}
+
+
+def _io_manifest(
+    event_id: str,
+    created_at: str = "2026-01-01T00:00:00Z",
+    status: Status = Status.PROTECTED,
+    workspace: str = "/reliquary-synthetic/ws",
+) -> Manifest:
+    captured = []
+    if status in (Status.PROTECTED, Status.PARTIAL):
+        captured = [
+            manifest.CapturedFile(
+                path="notes/a.txt",
+                digest=hashlib.sha256(b"synthetic").hexdigest(),
+                size=9,
+                mode=0o644,
+                mtime=created_at,
+            )
+        ]
+    return Manifest(
+        event_id=event_id,
+        created_at=created_at,
+        command="rm -rf synthetic",
+        workspace=workspace,
+        status=status,
+        pattern_ids=["rm"],
+        status_reasons=list(_IO_REASONS[status]),
+        candidates=[c.path for c in captured],
+        captured_files=captured,
+    )
+
+
+def _io_record(restore_id: str = "r1") -> manifest.RestoreRecord:
+    entry = manifest.RestoreEntry(
+        path="notes/a.txt",
+        outcome=manifest.Outcome.RESTORED_VERIFIED,
+        outcome_reason=None,
+        verified=True,
+    )
+    summary = {o.value: 0 for o in manifest.Outcome}
+    summary["restored_verified"] = 1
+    return manifest.RestoreRecord(
+        restore_id=restore_id,
+        created_at="2026-01-02T00:00:00Z",
+        overwrite=False,
+        requested_paths=None,
+        summary=summary,
+        entries=[entry],
+    )
+
+
+def _listing(directory: Path) -> list[str]:
+    return sorted(os.listdir(directory)) if directory.exists() else []
+
+
+def _boom(*_args, **_kwargs):
+    raise OSError("synthetic rename failure")
+
+
+# -- atomic write (12.4) -----------------------------------------------------
+
+
+def test_write_then_read_round_trips_through_the_store(reliquary_home):
+    m = _io_manifest("20260101T000000000000001Z-aaaaaaaa")
+    path = manifest.write(m)
+    assert path == store.manifests_dir() / f"{m.event_id}.json"
+    assert manifest.read(m.event_id) == m
+
+
+def test_interrupted_write_leaves_no_partial_manifest(reliquary_home, monkeypatch):
+    m = _io_manifest("20260101T000000000000002Z-bbbbbbbb")
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "replace", _boom)
+        with pytest.raises(OSError):
+            manifest.write(m)
+
+    directory = store.manifests_dir()
+    assert _listing(directory) == []  # no final file and no leftover temp file
+    with pytest.raises(manifest.ManifestNotFoundError):
+        manifest.read(m.event_id)
+    assert list(manifest.read_all()) == []
+
+
+def test_interrupted_write_leaves_the_old_manifest_intact(reliquary_home, monkeypatch):
+    old = _io_manifest("20260101T000000000000003Z-cccccccc")
+    path = manifest.write(old)
+    before = path.read_bytes()
+
+    newer = _io_manifest(old.event_id, status=Status.NOT_PROTECTED)
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "replace", _boom)
+        with pytest.raises(OSError):
+            manifest.write(newer)
+
+    assert path.read_bytes() == before
+    assert _listing(path.parent) == [path.name]
+    assert manifest.read(old.event_id) == old
+
+
+def test_write_refuses_a_status_without_its_reasons_and_writes_nothing(reliquary_home):
+    m = _io_manifest("20260101T000000000000004Z-dddddddd", status=Status.PARTIAL)
+    m.status_reasons = []
+    with pytest.raises(ValueError):
+        manifest.write(m)
+    assert _listing(store.manifests_dir()) == []
+
+
+def test_manifest_file_is_mode_0600_and_directory_0700(reliquary_home):
+    path = manifest.write(_io_manifest("20260101T000000000000005Z-eeeeeeee"))
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(store.store_root().stat().st_mode) == 0o700
+
+
+def test_rewrite_keeps_mode_0600(reliquary_home):
+    m = _io_manifest("20260101T000000000000006Z-ffffffff")
+    manifest.write(m)
+    path = manifest.write(m)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+# -- append_restore_record (19.11) -------------------------------------------
+
+
+def test_append_restore_record_adds_one_record_and_keeps_the_rest(reliquary_home):
+    m = _io_manifest("20260101T000000000000010Z-aaaaaaaa")
+    manifest.write(m)
+    assert manifest.append_restore_record(m.event_id, _io_record("r1")) is True
+    assert manifest.append_restore_record(m.event_id, _io_record("r2")) is True
+
+    after = manifest.read(m.event_id)
+    assert [r.restore_id for r in after.restore_records] == ["r1", "r2"]
+    after.restore_records = []
+    assert after == m  # captured files, skipped files and everything else unchanged
+
+
+def test_append_restore_record_returns_false_when_the_write_fails(reliquary_home, monkeypatch):
+    m = _io_manifest("20260101T000000000000011Z-bbbbbbbb")
+    path = manifest.write(m)
+    before = path.read_bytes()
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "replace", _boom)
+        assert manifest.append_restore_record(m.event_id, _io_record()) is False
+
+    assert path.read_bytes() == before
+    assert _listing(path.parent) == [path.name]
+    assert manifest.read(m.event_id).restore_records == []
+
+
+def test_append_restore_record_returns_false_for_unknown_and_invalid_ids(reliquary_home):
+    assert manifest.append_restore_record("20260101T000000000000012Z-cccccccc", _io_record()) is False
+    assert manifest.append_restore_record("../escape", _io_record()) is False
+    assert _listing(store.manifests_dir()) == []
+
+
+def test_append_restore_record_returns_false_for_an_unparsable_manifest(reliquary_home):
+    store.ensure_manifests_dir()
+    bad = store.manifests_dir() / "20260101T000000000000013Z-dddddddd.json"
+    bad.write_text("{not json", encoding="utf-8")
+    assert manifest.append_restore_record("20260101T000000000000013Z-dddddddd", _io_record()) is False
+    assert bad.read_text(encoding="utf-8") == "{not json"
+
+
+# -- list_graves (22.1) ------------------------------------------------------
+
+
+def test_list_graves_orders_by_creation_time_newest_first(reliquary_home):
+    # Event ids sort in the opposite order to created_at, so only created_at can explain the result.
+    manifest.write(_io_manifest("20260101T000000000000030Z-aaaaaaaa", created_at="2026-03-01T00:00:00Z"))
+    manifest.write(_io_manifest("20260101T000000000000031Z-bbbbbbbb", created_at="2026-01-01T00:00:00Z"))
+    manifest.write(_io_manifest("20260101T000000000000032Z-cccccccc", created_at="2026-02-01T00:00:00Z"))
+    got = [g.created_at for g in manifest.list_graves()]
+    assert got == ["2026-03-01T00:00:00Z", "2026-02-01T00:00:00Z", "2026-01-01T00:00:00Z"]
+
+
+def test_list_graves_breaks_creation_time_ties_by_event_id_newest_first(reliquary_home):
+    ids = [f"20260101T0000000000000{n}Z-aaaaaaaa" for n in (40, 41, 42)]
+    for event_id in ids:
+        manifest.write(_io_manifest(event_id, created_at="2026-01-01T00:00:00Z"))
+    assert [g.event_id for g in manifest.list_graves()] == sorted(ids, reverse=True)
+
+
+def test_list_graves_limit_keeps_the_newest(reliquary_home):
+    for day in range(1, 6):
+        manifest.write(
+            _io_manifest(f"2026010{day}T000000000000000Z-aaaaaaaa", created_at=f"2026-01-0{day}T00:00:00Z")
+        )
+    newest_two = [g.created_at for g in manifest.list_graves(limit=2)]
+    assert newest_two == ["2026-01-05T00:00:00Z", "2026-01-04T00:00:00Z"]
+    assert manifest.list_graves(limit=0) == []
+    assert len(manifest.list_graves(limit=None)) == 5
+    assert len(manifest.list_graves(limit=99)) == 5
+
+
+def test_list_graves_default_limit_is_50(reliquary_home):
+    assert manifest.DEFAULT_LIST_LIMIT == 50
+    for n in range(55):
+        manifest.write(_io_manifest(f"20260101T0000000000{n:05d}Z-aaaaaaaa", created_at=f"2026-01-01T00:{n // 60:02d}:{n % 60:02d}Z"))
+    assert len(manifest.list_graves()) == 50
+    assert len(manifest.list_graves(limit=None)) == 55
+
+
+@pytest.mark.parametrize("bad_limit", [-1, True, False, "3", 1.5])
+def test_list_graves_rejects_a_bad_limit(reliquary_home, bad_limit):
+    with pytest.raises(ValueError):
+        manifest.list_graves(limit=bad_limit)
+
+
+def test_list_graves_status_filter_returns_exactly_that_status(reliquary_home):
+    for n, status in enumerate(Status):
+        manifest.write(_io_manifest(f"20260101T00000000000005{n}Z-aaaaaaaa", status=status))
+        manifest.write(_io_manifest(f"20260101T00000000000006{n}Z-bbbbbbbb", status=status))
+    for status in Status:
+        by_enum = manifest.list_graves(status=status)
+        by_text = manifest.list_graves(status=status.value)
+        assert len(by_enum) == 2
+        assert {g.status for g in by_enum} == {status}
+        assert [g.event_id for g in by_enum] == [g.event_id for g in by_text]
+    assert len(manifest.list_graves()) == 8
+
+
+def test_list_graves_status_filter_applies_before_the_limit(reliquary_home):
+    manifest.write(_io_manifest("20260101T000000000000070Z-aaaaaaaa", created_at="2026-01-01T00:00:00Z", status=Status.PARTIAL))
+    for n in range(3):
+        manifest.write(
+            _io_manifest(f"20260101T00000000000008{n}Z-bbbbbbbb", created_at=f"2026-02-0{n + 1}T00:00:00Z")
+        )
+    got = manifest.list_graves(status=Status.PARTIAL, limit=1)
+    assert [g.status for g in got] == [Status.PARTIAL]
+
+
+@pytest.mark.parametrize("bad_status", ["protected", "BOGUS", "", 3])
+def test_list_graves_unknown_status_raises_value_error_naming_accepted_values(reliquary_home, bad_status):
+    with pytest.raises(ValueError) as caught:
+        manifest.list_graves(status=bad_status)
+    for status in Status:
+        assert status.value in str(caught.value)
+
+
+def test_list_graves_filters_by_workspace_and_none_means_all(reliquary_home, tmp_path):
+    ws_a = tmp_path / "ws_a"
+    ws_b = tmp_path / "ws_b"
+    ws_a.mkdir()
+    ws_b.mkdir()
+    link = tmp_path / "ws_a_link"
+    link.symlink_to(ws_a, target_is_directory=True)
+    manifest.write(_io_manifest("20260101T000000000000090Z-aaaaaaaa", workspace=str(ws_a)))
+    manifest.write(_io_manifest("20260101T000000000000091Z-bbbbbbbb", workspace=str(ws_b)))
+
+    assert [g.workspace for g in manifest.list_graves(str(ws_a))] == [str(ws_a)]
+    assert [g.workspace for g in manifest.list_graves(str(link))] == [str(ws_a)]  # symlinks resolve
+    assert len(manifest.list_graves(None)) == 2
+
+
+def test_list_graves_on_an_empty_store_is_empty_and_creates_nothing(reliquary_home):
+    assert manifest.list_graves() == []
+    assert manifest.list_graves_and_errors() == ([], [])
+    assert not reliquary_home.exists()
+
+
+def test_list_graves_and_errors_reports_bad_files_without_counting_them_in_the_limit(reliquary_home):
+    manifest.write(_io_manifest("20260101T000000000000100Z-aaaaaaaa"))
+    bad = store.manifests_dir() / "20260101T000000000000101Z-bbbbbbbb.json"
+    bad.write_text("{not json", encoding="utf-8")
+    (store.manifests_dir() / ".hidden.tmp-1-1").write_text("partial", encoding="utf-8")
+
+    graves, errors = manifest.list_graves_and_errors(limit=1, status=Status.PROTECTED)
+    assert len(graves) == 1
+    assert [e.path for e in errors] == [str(bad)]  # reported whatever the filters; temp file ignored
+    assert manifest.list_graves(limit=1) == graves
+
+
+# -- event ids and lookups ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    ["", ".", "..", "../escape", "a/b", "a\\b", ".hidden", "-lead", "_lead", "a b", "a\x00b", "x" * 201, "caf\u00e9"],
+)
+def test_invalid_event_ids_are_rejected_before_a_path_is_built(reliquary_home, bad_id):
+    assert manifest.is_valid_event_id(bad_id) is False
+    with pytest.raises(manifest.ManifestNotFoundError):
+        manifest.manifest_path(bad_id)
+    with pytest.raises(manifest.ManifestNotFoundError):
+        manifest.read(bad_id)
+    assert not reliquary_home.exists()
+
+
+@pytest.mark.parametrize("not_a_string", [None, 7, b"abc", ["a"]])
+def test_non_string_event_ids_are_invalid(reliquary_home, not_a_string):
+    assert manifest.is_valid_event_id(not_a_string) is False
+    with pytest.raises(manifest.ManifestNotFoundError):
+        manifest.read(not_a_string)
+
+
+def test_write_rejects_an_unusable_event_id_and_creates_nothing(reliquary_home):
+    m = _io_manifest("20260101T000000000000110Z-aaaaaaaa")
+    m.event_id = "../escape"
+    with pytest.raises(ValueError):
+        manifest.write(m)
+    assert not reliquary_home.exists()
+
+
+def test_read_never_reads_outside_the_manifests_directory(reliquary_home):
+    manifest.write(_io_manifest("20260101T000000000000111Z-aaaaaaaa"))
+    outside = store.store_root() / "secret.json"
+    outside.write_text(to_json(_io_manifest("secret")), encoding="utf-8")
+    with pytest.raises(manifest.ManifestNotFoundError):
+        manifest.read("../secret")
+
+
+def test_read_of_a_missing_id_raises_not_found_naming_the_id(reliquary_home):
+    manifest.write(_io_manifest("20260101T000000000000112Z-aaaaaaaa"))
+    missing = "20260101T000000000000113Z-zzzzzzzz"
+    with pytest.raises(manifest.ManifestNotFoundError) as caught:
+        manifest.read(missing)
+    assert caught.value.event_id == missing
+    assert missing in str(caught.value)
+    assert isinstance(caught.value, LookupError)
+
+
+def test_read_with_a_file_name_that_holds_another_event_id_is_rejected(reliquary_home):
+    store.ensure_manifests_dir()
+    file_id = "20260101T000000000000114Z-aaaaaaaa"
+    inner_id = "20260101T000000000000115Z-bbbbbbbb"
+    path = store.manifests_dir() / f"{file_id}.json"
+    path.write_text(to_json(_io_manifest(inner_id)), encoding="utf-8")
+
+    with pytest.raises(manifest.ManifestParseError) as caught:
+        manifest.read(file_id)
+    assert caught.value.path == str(path)
+    assert "event_id" in caught.value.reason
+    assert str(path) in str(caught.value)
+
+    items = list(manifest.read_all())
+    assert len(items) == 1
+    assert isinstance(items[0], manifest.ManifestParseError)
+    assert items[0].path == str(path)
+    assert manifest.list_graves() == []
+
+
+def test_read_of_a_corrupt_manifest_names_the_file_path(reliquary_home):
+    store.ensure_manifests_dir()
+    event_id = "20260101T000000000000116Z-aaaaaaaa"
+    path = store.manifests_dir() / f"{event_id}.json"
+    path.write_bytes(b"\xff\xfe not utf-8")
+    with pytest.raises(manifest.ManifestParseError) as caught:
+        manifest.read(event_id)
+    assert caught.value.path == str(path)
+
+
+def test_new_event_ids_are_valid_names(reliquary_home):
+    assert all(manifest.is_valid_event_id(manifest.new_event_id()) for _ in range(20))
+
+
+# -- workspace_for and git_root_for ------------------------------------------
+
+
+def test_workspace_for_a_git_repo_is_the_git_root_from_any_subdirectory(git_repo):
+    git_repo.commit_files({"src/pkg/mod.txt": "synthetic"})
+    root = os.path.realpath(git_repo.path)
+    nested = git_repo.path / "src" / "pkg"
+    assert os.path.realpath(manifest.workspace_for(str(git_repo.path))) == root
+    assert os.path.realpath(manifest.workspace_for(str(nested))) == root
+    assert os.path.realpath(manifest.git_root_for(str(nested))) == root
+
+
+def test_workspace_for_a_plain_directory_is_the_directory_itself(
+    tmp_path, reliquary_home, monkeypatch
+):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert manifest.git_root_for(str(plain)) is None
+    assert manifest.workspace_for(str(plain)) == str(plain)
+
+
+def test_git_root_for_a_missing_or_non_string_directory_is_none(tmp_path, reliquary_home):
+    assert manifest.git_root_for(str(tmp_path / "does_not_exist")) is None
+    assert manifest.git_root_for(None) is None  # type: ignore[arg-type]
+
+
+def test_git_root_for_a_timeout_raises_git_probe_error(tmp_path, monkeypatch):
+    def slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs.get("timeout", 0))
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    with pytest.raises(manifest.GitProbeError):
+        manifest.git_root_for(str(tmp_path))
+
+
+@pytest.mark.parametrize("timeout", [0, 0.0, -1])
+def test_git_root_for_a_spent_budget_raises_before_running_git(tmp_path, monkeypatch, timeout):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("git must not run when the time budget is spent")
+
+    monkeypatch.setattr(subprocess, "run", forbidden)
+    with pytest.raises(manifest.GitProbeError):
+        manifest.git_root_for(str(tmp_path), timeout)
+
+
+def test_git_root_for_passes_its_timeout_to_the_subprocess(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(*args, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(args[0], 128, stdout=b"")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    assert manifest.git_root_for(str(tmp_path), 0.25) is None
+    assert seen["timeout"] == 0.25
+
+
+def test_git_root_for_with_git_missing_raises_git_probe_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path / "no_such_bin"))
+    with pytest.raises(manifest.GitProbeError):
+        manifest.git_root_for(str(tmp_path))
+
+
+def test_workspace_for_falls_back_to_the_directory_when_git_cannot_answer(tmp_path, monkeypatch):
+    def slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=1)
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    assert manifest.workspace_for(str(tmp_path)) == str(tmp_path)
