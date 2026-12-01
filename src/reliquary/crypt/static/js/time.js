@@ -22,12 +22,30 @@
   // Date, time with optional seconds and fraction, optional zone (Z or offset).
   var STAMP = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:[.,](\d+))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 
+  /* Date does not reject a day such as February 30, it rolls over to March. A
+     rolled over value would show a time that was never recorded, so the parts
+     are checked first and such a value is shown raw instead. */
+  function realCalendarTime(day, clock, seconds) {
+    var d = day.split("-");
+    var year = Number(d[0]);
+    var month = Number(d[1]);
+    var dayOfMonth = Number(d[2]);
+    var hour = Number(clock.slice(0, 2));
+    var minute = Number(clock.slice(3, 5));
+    if (month < 1 || month > 12 || dayOfMonth < 1) return false;
+    if (hour > 23 || minute > 59 || Number(seconds) > 59) return false;
+    var probe = new Date(0);
+    probe.setUTCFullYear(year, month, 0); // day 0 of next month is the last day of this one
+    return dayOfMonth <= probe.getUTCDate();
+  }
+
   /* Turn a recorded value into a Date, or null. A value without a zone is
      read as UTC, the way the recorder writes it. */
   function parse(raw) {
     if (typeof raw !== "string") return null;
     var m = STAMP.exec(raw.trim());
     if (m === null) return null;
+    if (!realCalendarTime(m[1], m[2], m[3] === undefined ? "00" : m[3])) return null;
     var seconds = m[3] === undefined ? "00" : m[3];
     var millis = m[4] === undefined ? "" : "." + (m[4] + "00").slice(0, 3);
     var zone = m[5] === undefined ? "Z" : m[5].toUpperCase();

@@ -18,8 +18,8 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
@@ -1293,3 +1293,1006 @@ def test_node_runs_the_real_loaders_against_a_corrupt_export(tmp_path, monkeypat
     gone_file = f"data/graves/{c.event_id}.json"
     assert gone_file in result["graves"][c.event_id]["error"]
     assert "HTTP 404" in result["graves"][c.event_id]["error"]
+
+
+# ===========================================================================
+# Task 12.2: local time, restore fields, export banner and haunted polish
+# (Properties 69 and up)
+# ===========================================================================
+
+HAVE_NODE = shutil.which("node") is not None
+needs_node = pytest.mark.skipif(not HAVE_NODE, reason="node is not installed (optional runtime check)")
+
+#: Hypothesis settings for tests that start one node process per example.
+PBT_NODE = settings(
+    max_examples=25,
+    deadline=None,
+    suppress_health_check=[
+        HealthCheck.too_slow,
+        HealthCheck.data_too_large,
+        HealthCheck.filter_too_much,
+        HealthCheck.function_scoped_fixture,
+    ],
+)
+
+#: A tiny DOM, just enough for time.js and render.js. It records what the real
+#: scripts build, so the tests read the result instead of guessing. No browser.
+_NODE_HARNESS = r"""
+const fs = require("fs"), vm = require("vm"), path = require("path");
+const JS = process.env.RQ_JS;
+const payload = JSON.parse(process.env.RQ_PAYLOAD || "null");
+class TextNode {
+  constructor(t) { this.nodeType = 3; this.data = String(t); this.parentNode = null; }
+  get textContent() { return this.data; }
+}
+class El {
+  constructor(tag) {
+    this.nodeType = 1; this.tagName = tag; this.attrs = {}; this.childNodes = [];
+    this.className = ""; this.hidden = false; this.parentNode = null; this.listeners = {};
+    this.disabled = false; this.checked = false; this.type = ""; this.id = "";
+  }
+  get firstChild() { return this.childNodes[0] || null; }
+  get namespaceURI() { return "ns"; }
+  get textContent() { return this.childNodes.map((c) => c.textContent).join(""); }
+  set textContent(v) {
+    this.childNodes.forEach((c) => { c.parentNode = null; });
+    this.childNodes = [];
+    if (String(v) !== "") this.appendChild(new TextNode(v));
+  }
+  appendChild(c) { c.parentNode = this; this.childNodes.push(c); return c; }
+  insertBefore(c, ref) {
+    c.parentNode = this;
+    const i = this.childNodes.indexOf(ref);
+    if (i < 0) this.childNodes.push(c); else this.childNodes.splice(i, 0, c);
+    return c;
+  }
+  removeChild(c) {
+    const i = this.childNodes.indexOf(c);
+    if (i >= 0) { this.childNodes.splice(i, 1); c.parentNode = null; }
+    return c;
+  }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === "class") this.className = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
+  fire(t) { (this.listeners[t] || []).forEach((f) => f({ type: t })); }
+  querySelector() { return null; }
+}
+const root = new El("div");
+const registry = {};
+const document = {
+  createElement: (t) => new El(t),
+  createElementNS: (ns, t) => new El(t),
+  createTextNode: (t) => new TextNode(t),
+  getElementById: (id) => {
+    if (!registry[id]) { const n = new El("div"); n.id = id; n.attrs.id = id; root.appendChild(n); registry[id] = n; }
+    return registry[id];
+  },
+  querySelector: () => null,
+};
+const timers = [];
+const sandbox = { document, setTimeout: (f) => { timers.push(f); return timers.length; } };
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+for (const name of ["time.js", "render.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(JS, name), "utf8"), sandbox, { filename: name });
+}
+const R = sandbox.Reliquary;
+function ser(n) {
+  if (n.nodeType === 3) return n.data;
+  return { tag: n.tagName, cls: n.className, attrs: n.attrs, hidden: n.hidden, kids: n.childNodes.map(ser) };
+}
+function find(n, pred, out) {
+  out = out || [];
+  if (n.nodeType === 1) { if (pred(n)) out.push(n); n.childNodes.forEach((c) => find(c, pred, out)); }
+  return out;
+}
+const hasClass = (n, c) => n.className.split(/\s+/).includes(c);
+let result = null;
+"""
+
+
+def run_node(scenario: str, payload: Any = None, tz: str = "UTC") -> Any:
+    """Run a scenario against the real time.js and render.js in a mini DOM.
+
+    The scenario sets `result`, which is printed as JSON and returned. TZ is set
+    in the child environment so the viewer's zone is under test control.
+    """
+    script = _NODE_HARNESS + "\n" + scenario + "\nconsole.log(JSON.stringify(result));\n"
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "TZ": tz,
+        "RQ_JS": str(STATIC_ROOT / "js"),
+        "RQ_PAYLOAD": json.dumps(payload),
+    }
+    done = subprocess.run(
+        [shutil.which("node") or "node", "-e", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr[-500:]
+    return json.loads(done.stdout)
+
+
+def walk(node: Any) -> Iterator[dict]:
+    """Every element of a serialized tree (strings are text nodes)."""
+    if isinstance(node, dict):
+        yield node
+        for kid in node["kids"]:
+            yield from walk(kid)
+
+
+def text_of(node: Any) -> str:
+    if isinstance(node, str):
+        return node
+    return "".join(text_of(k) for k in node["kids"])
+
+
+def with_class(node: Any, cls: str) -> list[dict]:
+    return [n for n in walk(node) if cls in n["cls"].split()]
+
+
+def css_text() -> str:
+    return _strip_css_comments(THEME_CSS.read_text(encoding="utf-8"))
+
+
+def css_bodies(selector: str, base_only: bool = False) -> list[str]:
+    """Declaration bodies of every rule that has `selector` in its selector list.
+
+    With `base_only` only the rules before the reduced-motion guard are read.
+    """
+    css = css_text()
+    if base_only:
+        css = css[: css.index(MOTION_GUARD)]
+    found = []
+    for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        names = [squash(part) for part in sel.split(",")]
+        if selector in names:
+            found.append(squash(body))
+    return found
+
+
+def html_without_comments() -> str:
+    return re.sub(r"<!--.*?-->", "", INDEX_HTML.read_text(encoding="utf-8"), flags=re.DOTALL)
+
+
+# ---------------------------------------------------------------------------
+# Property 69: Timestamps are shown in the viewer's local zone, raw value kept
+# ---------------------------------------------------------------------------
+
+_ZONES = ("America/New_York", "UTC", "Asia/Kolkata")
+_ZONE_TAIL = re.compile(r"^(?:[A-Z]{2,5}|GMT[+-]\d{1,2}(?::\d{2})?|[+-]\d{1,2}(?::\d{2})?)$")
+_SCENARIO_TIME = r"""
+result = payload.values.map((raw) => {
+  const shown = R.time.format(raw);
+  const node = R.time.element(raw);
+  return { raw: raw, shown: shown, node: ser(node) };
+});
+"""
+
+
+def _zoneinfo(name: str) -> Any:
+    zoneinfo = pytest.importorskip("zoneinfo")
+    try:
+        return zoneinfo.ZoneInfo(name)
+    except Exception:  # missing tz database
+        pytest.skip(f"no time zone data for {name}")
+
+
+@st.composite
+def utc_stamps(draw: Any) -> tuple[str, datetime]:
+    """A recorded UTC value in one of the formats the recorder or a reader may use."""
+    moment = draw(
+        st.datetimes(min_value=datetime(2000, 1, 1), max_value=datetime(2099, 12, 31), timezones=st.just(timezone.utc))
+    )
+    style = draw(st.sampled_from(["z", "z-fraction", "offset"]))
+    if style == "z":
+        raw = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    elif style == "z-fraction":
+        raw = moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond:06d}Z"
+    else:
+        raw = moment.isoformat()
+    return raw, moment.replace(microsecond=0)
+
+
+# Feature: crypt-dashboard, Property 69: Timestamps are shown in the viewer's local zone, raw value kept
+# Validates: Requirements 21.1, 21.2, 21.3, 21.6
+@needs_node
+@pytest.mark.parametrize("zone", _ZONES)
+@PBT_NODE
+@given(stamps=st.lists(utc_stamps(), min_size=1, max_size=6))
+def test_node_local_time_text_zone_and_raw_value(zone: str, stamps: list[tuple[str, datetime]]) -> None:
+    """Runs the real time.js with TZ set. The text is the local wall time (checked
+    against zoneinfo) followed by a zone abbreviation or GMT offset, and the raw
+    value sits in datetime, title and a visually hidden sentence."""
+    info = _zoneinfo(zone)
+    out = run_node(_SCENARIO_TIME, {"values": [raw for raw, _ in stamps]}, tz=zone)
+    assert len(out) == len(stamps)
+    for item, (raw, moment) in zip(out, stamps):
+        expected = moment.astimezone(info).strftime("%Y-%m-%d %H:%M:%S")
+        shown = item["shown"]
+        assert shown is not None and shown.startswith(expected + " "), (raw, shown, expected)
+        assert _ZONE_TAIL.match(shown[len(expected) + 1 :]), shown
+        node = item["node"]
+        assert node["tag"] == "time"
+        assert node["attrs"]["datetime"] == raw
+        assert node["attrs"]["title"] == raw
+        assert text_of(node["kids"][0]) == shown
+        hidden = node["kids"][1]
+        assert "visually-hidden" in hidden["cls"] and raw in text_of(hidden)
+
+
+@needs_node
+@pytest.mark.parametrize(
+    "zone, fragment",
+    [("America/New_York", "EST"), ("UTC", "UTC"), ("Asia/Kolkata", "GMT+5:30")],
+)
+def test_node_local_time_example_in_three_zones(zone: str, fragment: str) -> None:
+    """Example from the requirement: 19:05:09 UTC on 2026-03-02 is 14:05:09 EST in New York."""
+    out = run_node(_SCENARIO_TIME, {"values": ["2026-03-02T19:05:09Z"]}, tz=zone)
+    assert out[0]["shown"].endswith(" " + fragment)
+    expected_clock = {"America/New_York": "2026-03-02 14:05:09", "UTC": "2026-03-02 19:05:09", "Asia/Kolkata": "2026-03-03 00:35:09"}
+    assert out[0]["shown"].startswith(expected_clock[zone])
+
+
+# Feature: crypt-dashboard, Property 70: A timestamp that cannot be parsed is shown as recorded
+# Validates: Requirements 21.5
+_UNPARSABLE = st.one_of(
+    st.text(max_size=30).filter(lambda s: s != "" and not re.search(r"\d{4}-\d{2}-\d{2}", s)),
+    st.sampled_from(
+        ["2026-13-45T25:61:61Z", "2026-02-30T10:00:00Z", "yesterday", "0000-00-00T00:00:00Z", "2026-03-02", "12:00:00"]
+    ),
+)
+
+
+@needs_node
+@PBT_NODE
+@given(values=st.lists(_UNPARSABLE, min_size=1, max_size=6))
+def test_node_unparsable_timestamp_is_shown_raw_without_zone(values: list[str]) -> None:
+    """No throw, no zone abbreviation, no datetime attribute, text equal to the raw value."""
+    out = run_node(_SCENARIO_TIME, {"values": values}, tz="America/New_York")
+    for item in out:
+        assert item["shown"] is None
+        node = item["node"]
+        assert node["tag"] == "time"
+        assert text_of(node) == item["raw"]
+        assert "datetime" not in node["attrs"]
+
+
+@needs_node
+def test_node_missing_timestamp_is_not_a_time_element() -> None:
+    out = run_node(
+        "result = [ser(R.time.element(undefined, 'unknown')), ser(R.time.element(null)), ser(R.time.element(''))];"
+    )
+    assert out == ["unknown", "not recorded", "not recorded"]
+
+
+# Feature: crypt-dashboard, Property 71: Every timestamp goes through the one local time function
+# Validates: Requirements 21.1, 21.2, 21.4, 21.6, 21.7
+def test_timestamps_are_wired_through_time_js_in_both_modes() -> None:
+    """Structural check: render.js shows created_at and export_time only through
+    time.js, nothing sorts or filters on converted text, and time.js uses only
+    Date and Intl, with no request and no library."""
+    render = strip_js_comments(read_asset("js/render.js"))
+    app = strip_js_comments(read_asset("js/app.js"))
+    timejs = strip_js_comments(read_asset("js/time.js"))
+
+    assert "R.time.element(" in render
+    assert not re.search(r"plainValue\(\s*(?:summary|d|r|e)\.created_at", render)
+    assert not re.search(r"\.created_at\s*\)\s*\+\s*[\"']", render)
+    assert "(UTC)" not in render, "a timestamp is still labelled as UTC text"
+    for needle in ("summary.created_at", "d.created_at", "r.created_at", "m.export_time"):
+        assert re.search(rf"(?:timeValue|R\.time\.element)\(\s*{re.escape(needle)}", render), needle
+    # Raw values stay in the data for sorting and filtering: app.js never converts.
+    assert "R.time" not in app and "time.format" not in app
+
+    for needle in ("Intl.DateTimeFormat", 'timeZoneName: "short"', "formatToParts", "new Date("):
+        assert needle in timejs, needle
+    for banned in ("fetch(", "XMLHttpRequest", "import(", "require(", "toLocale", "moment", "luxon"):
+        assert banned not in timejs, banned
+    assert 'setAttribute("datetime", raw)' in timejs and 'setAttribute("title", raw)' in timejs
+    assert "visually-hidden" in timejs
+
+
+def test_time_js_is_loaded_before_render_js_and_after_nothing_it_needs() -> None:
+    html = html_without_comments()
+    order = re.findall(r'<script src="static/js/([a-z]+\.js)" defer></script>', html)
+    assert order == ["api.js", "data.js", "time.js", "render.js", "app.js"]
+
+
+# ---------------------------------------------------------------------------
+# Property 72: The export banner is persistent, export-only and verbatim
+# ---------------------------------------------------------------------------
+
+_BANNER_SCENARIO = r"""
+result = payload.metas.map((meta) => {
+  const banner = document.getElementById("export-banner");
+  const line = document.getElementById("export-banner-text");
+  banner.hidden = true;
+  R.render.renderExportBanner(banner, line, meta);
+  return { hidden: banner.hidden, first: line.textContent, meta: ser(document.getElementById("export-banner-meta")) };
+});
+"""
+
+
+# Feature: crypt-dashboard, Property 72: The export banner is persistent, export-only and verbatim
+# Validates: Requirements 18.3, 21.1, 23.1, 23.2, 23.3
+@needs_node
+@PBT_NODE
+@given(
+    banner=st.text(st.characters(blacklist_categories=("Cs",), blacklist_characters=DASHES), min_size=1, max_size=120),
+    redacted=st.sampled_from([True, False, None]),
+    export_time=st.one_of(st.just("2026-03-02T19:05:09Z"), st.just("not a time"), st.none()),
+)
+def test_node_banner_first_line_is_banner_text_verbatim_then_time_and_redaction(
+    banner: str, redacted: Any, export_time: Any
+) -> None:
+    meta = {"banner_text": banner, "redacted": redacted, "export_time": export_time}
+    out = run_node(_BANNER_SCENARIO, {"metas": [meta]}, tz="Asia/Kolkata")[0]
+    assert out["hidden"] is False
+    assert out["first"] == banner
+    line = text_of(out["meta"])
+    assert line.startswith("Exported at: ")
+    word = {True: "applied", False: "not applied", None: "unknown"}[redacted]
+    assert line.endswith(f"Redaction of workspace paths: {word}.")
+    times = [n for n in walk(out["meta"]) if n["tag"] == "time"]
+    if export_time == "2026-03-02T19:05:09Z":
+        assert times and times[0]["attrs"]["datetime"] == export_time
+        assert "2026-03-03 00:35:09" in line
+    elif export_time == "not a time":
+        assert export_time in line and "datetime" not in times[0]["attrs"]
+    else:
+        assert not times and "Exported at: unknown." in line
+
+
+@needs_node
+def test_node_banner_falls_back_for_an_older_export_without_banner_text() -> None:
+    metas = [None, {}, {"redacted": True}, {"banner_text": "", "export_time": "2026-03-02T19:05:09Z"}, {"banner_text": 5}]
+    for out in run_node(_BANNER_SCENARIO, {"metas": metas}):
+        assert out["hidden"] is False
+        assert isinstance(out["first"], str) and out["first"] != ""
+        assert out["first"] != view.EXPORT_BANNER_TEXT
+        assert find_dashes(out["first"]) == []
+
+
+def test_banner_is_the_first_element_of_the_page_above_header_and_heading() -> None:
+    """Structural check of index.html: the banner is hidden by default, has no
+    control (so no dismiss), and comes before the moon header and the h1."""
+    html = html_without_comments()
+    shell = html.index('<div class="shell">')
+    banner = html.index('id="export-banner"')
+    assert shell < banner < html.index('class="crypt-banner"') < html.index("<h1") < html.index("<main")
+    block = html[banner : html.index("</div>", banner)]
+    assert re.search(r"\bhidden\b", html[html.rfind("<div", 0, banner) : html.index(">", banner)])
+    assert 'id="export-banner-text"' in block and 'id="export-banner-meta"' in block
+    assert block.index("export-banner-text") < block.index("export-banner-meta")
+    assert not re.search(r"<(?:button|input|a)\b", block, re.IGNORECASE)
+    assert "dismiss" not in block.lower() and "close" not in block.lower()
+    assert "x-reliquary" not in html.lower()
+
+
+def test_banner_is_shown_only_in_export_mode_and_reads_banner_text_from_data() -> None:
+    app = squash(strip_js_comments(read_asset("js/app.js")))
+    render = squash(strip_js_comments(read_asset("js/render.js")))
+    funcs = {n: squash(b) for n, b in js_functions(read_asset("js/app.js")).items()}
+    callers = [n for n, b in funcs.items() if "renderExportBanner(" in b]
+    assert sorted(callers) == ["loadListExport", "start"]
+    assert "banner_text: loaded.data.banner_text" in app
+    start = funcs["start"]
+    live_part, export_part = start.split("} else {", 1)
+    assert "renderExportBanner" not in live_part and "renderExportBanner" in export_part
+    assert "m.banner_text" in render and "textNode.textContent =" in render
+    assert "banner.hidden = false;" in render
+    # Nothing ever hides the banner again, and live mode has no code that shows it.
+    assert 'byId("export-banner").hidden = true' not in app
+    assert "export-banner" not in funcs["loadListLive"] and "export-banner" not in funcs["loadList"]
+
+
+def test_exported_data_carries_the_banner_text_the_front_end_reads(tmp_path, monkeypatch) -> None:
+    """Round trip with the real exporter: graves.json holds banner_text, and the
+    constant is the verbatim text of Requirement 23.1."""
+    synth = helpers.make_store(tmp_path, monkeypatch)
+    synth.add_grave({"a.txt": b"alpha"})
+    dest = _build_export(synth)
+    listing = _read_json(dest / "data" / "graves.json")
+    assert listing["banner_text"] == view.EXPORT_BANNER_TEXT
+    assert listing["banner_text"] == (
+        "Static snapshot of real Reliquary trial manifests. Raise is disabled here. "
+        "Run reliquary crypt locally to restore files."
+    )
+    assert (dest / "static" / "js" / "time.js").is_file()
+
+
+# ---------------------------------------------------------------------------
+# Property 73: The epitaph is shown as given, in both modes
+# ---------------------------------------------------------------------------
+
+_SUMMARY_BASE = {
+    "event_id": "ev1",
+    "created_at": "2026-03-02T19:05:09Z",
+    "command": "rm -rf build",
+    "pattern_ids": ["rm"],
+    "status": "PROTECTED",
+    "status_view": {
+        "value": "PROTECTED",
+        "label": "PROTECTED",
+        "icon": "icon-protected",
+        "css_class": "status-protected",
+        "candle_text": "Candle lit and steady: every file at risk was captured.",
+    },
+    "candidate_count": 1,
+    "captured_count": 1,
+    "skipped_count": 0,
+}
+_CARD_SCENARIO = r"""
+result = payload.epitaphs.map((e) => {
+  const summary = Object.assign({}, payload.base);
+  if (e !== null) summary.epitaph = e;
+  return ser(R.render.graveCard(summary));
+});
+"""
+
+
+# Feature: crypt-dashboard, Property 73: The epitaph is shown as given, in both modes
+# Validates: Requirements 24.6
+@needs_node
+@PBT_NODE
+@given(texts=st.lists(st.text(st.characters(blacklist_categories=("Cs",), blacklist_characters=DASHES), max_size=60), min_size=1, max_size=5))
+def test_node_grave_card_shows_each_epitaph_as_text_only(texts: list[str]) -> None:
+    out = run_node(_CARD_SCENARIO, {"base": _SUMMARY_BASE, "epitaphs": texts + [None]})
+    for card, wanted in zip(out, texts + [None]):
+        lines = with_class(card, "epitaph")
+        if wanted:
+            assert len(lines) == 1 and lines[0]["tag"] == "p"
+            assert lines[0]["kids"] == [wanted]  # a text node, never parsed as markup
+        else:
+            assert lines == []
+        # The candle text is still stated as words next to the decorative candle.
+        assert text_of(with_class(card, "candle-text")[0]) == _SUMMARY_BASE["status_view"]["candle_text"]
+
+
+# Feature: crypt-dashboard, Property 73: The epitaph is shown as given, in both modes
+# Validates: Requirements 24.6, 21.1, 21.2
+@needs_node
+@PBT_NODE
+@given(m=core.manifests(), present=st.booleans())
+def test_node_real_view_data_renders_epitaph_and_local_times(m: manifest_mod.Manifest, present: bool) -> None:
+    """Feeds the real view.py output (live and export shape) to the real render.js.
+    The epitaph on the card and on the detail view equals view.epitaph, the created
+    time and every restore record time are time elements with the raw value, and
+    the export note shows only in export shape."""
+    blob_present = {c.digest: present for c in m.captured_files}
+    live = view.to_grave_detail(m)
+    exported = view.to_grave_detail(m, blob_present=blob_present)
+    scenario = r"""
+    result = payload.details.map((d) => {
+      R.render.renderDetail(d);
+      const g = (id) => document.getElementById(id);
+      return {
+        epitaph: { text: g("detail-epitaph").textContent, hidden: g("detail-epitaph").hidden },
+        note: { text: g("head-note-export").textContent, hidden: g("head-note-export").hidden },
+        meta: ser(g("detail-meta")),
+        records: ser(g("restore-records")),
+      };
+    });
+    result.push(ser(R.render.graveCard(payload.summary)));
+    """
+    out = run_node(scenario, {"details": [live, exported], "summary": view.to_grave_summary(m).to_dict()})
+    card = out.pop()
+    expected = view.epitaph(m)
+    assert [text_of(n) for n in with_class(card, "epitaph")] == [expected]
+    for detail_out, data in zip(out, (live, exported)):
+        assert detail_out["epitaph"] == {"text": expected, "hidden": False}
+        shown_note = data["head_note_export"]
+        assert detail_out["note"]["hidden"] is (shown_note is None)
+        assert detail_out["note"]["text"] == (shown_note or "")
+        created = [n for n in walk(detail_out["meta"]) if n["tag"] == "time"]
+        assert len(created) == 1 and created[0]["attrs"]["datetime"] == m.created_at
+        assert created[0]["attrs"]["title"] == m.created_at
+        stamps = [n["attrs"]["datetime"] for n in walk(detail_out["records"]) if n["tag"] == "time"]
+        assert sorted(stamps) == sorted(r["created_at"] for r in data["restore_records"])
+    assert out[0]["note"]["hidden"] is True and out[1]["note"]["hidden"] is False
+
+
+# ---------------------------------------------------------------------------
+# Property 74: New restore fields and the comparison explanation are rendered from the data
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 74: New restore fields and the comparison explanation are rendered from the data
+# Validates: Requirements 22.1, 22.2, 22.4, 22.5, 22.10
+@needs_node
+@PBT_NODE
+@given(m=core.manifests(), flags=st.lists(st.sampled_from([True, False, None]), min_size=1, max_size=8))
+def test_node_restore_entries_show_replaced_label_reason_label_and_comparison(
+    m: manifest_mod.Manifest, flags: list[Any]
+) -> None:
+    detail = view.to_grave_detail(m)
+    entries = [e for r in detail["restore_records"] for e in r["entries"]]
+    for entry, flag in zip(entries, flags * len(entries)):
+        entry["replace_committed_used"] = flag
+        entry["replace_committed_label"] = view.LABEL_REPLACED_COMMITTED if flag is True else None
+        entry["current_file_matches_head"] = flag
+        entry["head_label"] = view.head_label(flag)
+    out = run_node(
+        "R.render.renderDetail(payload); result = ser(document.getElementById('restore-records'));", detail
+    )
+    boxes = with_class(out, "restore-entry")
+    assert len(boxes) == len(entries)
+    for box, entry in zip(boxes, entries):
+        replaced = with_class(box, "replaced-label")
+        if entry["replace_committed_used"] is True:
+            assert [text_of(n) for n in replaced] == [view.LABEL_REPLACED_COMMITTED]
+        else:
+            assert replaced == []
+        heads = [text_of(n) for n in with_class(box, "head-label")]
+        if isinstance(entry["current_file_matches_head"], bool):
+            assert heads == [entry["head_label"]]
+        else:
+            assert heads == []
+        reasons = [text_of(n) for n in with_class(box, "outcome-reason")]
+        code = entry["outcome_reason"]
+        if code:
+            assert reasons == [f"Outcome reason: {entry['outcome_reason_label']} ({code})"]
+        else:
+            assert reasons == []
+        assert len(with_class(box, "badge")) == 1
+
+
+_PREVIEW_SCENARIO = r"""
+const list = document.getElementById("raise-entries");
+R.render.renderHeadExplanation(payload.preview);
+R.render.renderRaiseEntries(list, payload.preview, () => {});
+R.render.renderRaiseResults(document.getElementById("raise-results"), payload.response);
+const block = document.getElementById("raise-head-block");
+result = {
+  block: { hidden: block.hidden, text: document.getElementById("raise-head-explanation").textContent },
+  entries: ser(list),
+  results: ser(document.getElementById("raise-results")),
+};
+"""
+
+
+def _preview_and_response(flags: list[Any]) -> tuple[dict, dict]:
+    raw_entries = [
+        {
+            "path": f"f{i}.txt",
+            "outcome": "refused_exists" if flag is not None else "restored_verified",
+            "outcome_reason": "target_exists" if flag is not None else None,
+            "current_file_matches_head": flag,
+        }
+        for i, flag in enumerate(flags)
+    ]
+    preview = view.to_raise_preview({"event_id": "ev1", "entries": raw_entries, "is_preview": True})
+    done = [
+        {
+            "path": f"f{i}.txt",
+            "outcome": "restored_verified",
+            "outcome_reason": None,
+            "verified": True,
+            "replace_committed_used": flag is True,
+        }
+        for i, flag in enumerate(flags)
+    ]
+    response = view.to_raise_response(
+        {
+            "event_id": "ev1",
+            "entries": done,
+            "summary": {"restored_verified": len(done)},
+            "all_selected_verified": True,
+            "recorded": True,
+            "note": None,
+        }
+    )
+    return preview, response
+
+
+# Feature: crypt-dashboard, Property 74: New restore fields and the comparison explanation are rendered from the data
+# Validates: Requirements 22.1, 22.4, 22.5
+@needs_node
+@PBT_NODE
+@given(flags=st.lists(st.sampled_from([True, False, None]), min_size=1, max_size=6))
+def test_node_raise_preview_shows_head_labels_and_explanation_only_when_given(flags: list[Any]) -> None:
+    preview, response = _preview_and_response(flags)
+    out = run_node(_PREVIEW_SCENARIO, {"preview": preview, "response": response})
+    rows = with_class(out["entries"], "raise-entry")
+    assert len(rows) == len(flags)
+    for row, entry in zip(rows, preview["entries"]):
+        assert [text_of(n) for n in with_class(row, "head-label")] == [entry["head_label"]]
+        assert entry["outcome_reason_label"] is None or entry["outcome_reason_label"] in text_of(row)
+    if any(flag is True for flag in flags):
+        assert out["block"] == {"hidden": False, "text": view.HEAD_EXPLANATION}
+    else:
+        assert out["block"] == {"hidden": True, "text": ""}
+    results = with_class(out["results"], "raise-result")
+    for res, flag in zip(results, flags):
+        assert bool(with_class(res, "replaced-label")) is (flag is True)
+
+
+def test_no_overwrite_or_replace_committed_control_in_the_page_or_scripts() -> None:
+    """Structural check: the explanation is text only. Nothing in the page, in
+    api.js or in app.js names an overwrite or replace_committed control, and the
+    request body helper still sends only the path list."""
+    html = html_without_comments()
+    for control in re.findall(r"<(?:input|button|select|textarea)\b[^>]*>", html, re.IGNORECASE):
+        assert not re.search(r"overwrit|replace", control, re.IGNORECASE), control
+    for name in ("api.js", "app.js"):
+        code = strip_js_comments(read_asset(f"js/{name}"))
+        # The one allowed mention is the id of the static "will not be overwritten" note.
+        assert "overwrite" not in code.lower().replace("raise-overwrite-note", "")
+        assert "replace_committed" not in code
+    api = squash(strip_js_comments(read_asset("js/api.js")))
+    assert "init.body = JSON.stringify({ paths: onlyStrings(paths) });" in api
+    render = strip_js_comments(read_asset("js/render.js"))
+    assert 'createElement("input")' in render
+    assert render.count('createElement("input")') == 1 and 'input.type = "checkbox"' in render
+    explain = squash(js_functions(read_asset("js/render.js"))["renderHeadExplanation"])
+    assert "preview.head_explanation" in explain and "node.textContent" in explain
+
+
+# ---------------------------------------------------------------------------
+# Property 75: The ghost rises only for a verified Raise and is hidden from assistive technology
+# ---------------------------------------------------------------------------
+
+_GHOST_SCENARIO = r"""
+const slot = document.getElementById("ghost-slot");
+slot.hidden = true;
+const before = { hidden: slot.hidden, kids: slot.childNodes.length };
+R.render.showGhost(slot);
+const g = slot.childNodes[0];
+const shown = { hidden: slot.hidden, kids: slot.childNodes.length, cls: g.className, aria: g.attrs["aria-hidden"], text: g.textContent, nodes: g.childNodes.length };
+g.fire("animationend");
+const afterAnimation = { hidden: slot.hidden, kids: slot.childNodes.length };
+R.render.showGhost(slot);
+timers.forEach((f) => f());
+const afterTimer = { hidden: slot.hidden, kids: slot.childNodes.length };
+result = { before: before, shown: shown, afterAnimation: afterAnimation, afterTimer: afterTimer };
+"""
+
+
+# Feature: crypt-dashboard, Property 75: The ghost rises only for a verified Raise and is hidden from assistive technology
+# Validates: Requirements 24.7, 24.10
+@needs_node
+def test_node_ghost_is_decorative_text_free_and_removed_after_the_animation_or_a_timeout() -> None:
+    out = run_node(_GHOST_SCENARIO)
+    assert out["before"] == {"hidden": True, "kids": 0}
+    assert out["shown"] == {"hidden": False, "kids": 1, "cls": "ghost", "aria": "true", "text": "", "nodes": 0}
+    assert out["afterAnimation"] == {"hidden": True, "kids": 0}
+    assert out["afterTimer"] == {"hidden": True, "kids": 0}  # no animation (reduced motion): the timer removes it
+
+
+def test_ghost_is_triggered_only_by_the_ghost_flag_of_a_completed_raise() -> None:
+    """Structural check of app.js wiring: one trigger, behind the flag, after the
+    dialog closes, never in export mode, and never from a preview."""
+    app = strip_js_comments(read_asset("js/app.js"))
+    funcs = {n: squash(b) for n, b in js_functions(read_asset("js/app.js")).items()}
+    assert app.count("showGhost(") == 1
+    assert [n for n, b in funcs.items() if "showGhost(" in b] == ["onDialogClosed"]
+    assert "r.ghost = response.ghost === true;" in funcs["onConfirmClick"]
+    assert re.search(r"if \(ghostDue && state\.view === \"detail\"\) render\.showGhost\(byId\(\"ghost-slot\"\)\);", funcs["onDialogClosed"])
+    assert "var ghostDue = state.raise.ghost === true;" in funcs["onDialogClosed"]
+    assert "ghost: false," in funcs["showPreview"] or "ghost: false," in squash(read_asset("js/app.js"))
+    assert "ghost" not in funcs.get("onRaiseClick", "") and "ghost" not in funcs["fetchGraveExport"]
+    # The flag is read as a strict boolean, so a truthy string never raises a ghost.
+    assert not re.search(r"response\.ghost\s*(?:\)|\?|&&|\|\|)", app)
+    page = html_without_comments()
+    slot = re.search(r'<div id="ghost-slot"[^>]*>', page)
+    assert slot and 'aria-hidden="true"' in slot.group(0) and re.search(r"\bhidden\b", slot.group(0))
+    assert "</div>" in page[slot.end() : slot.end() + 8], "the ghost slot holds no text"
+    render = squash(strip_js_comments(read_asset("js/render.js")))
+    assert 'var ghost = el("span", "ghost"); ghost.setAttribute("aria-hidden", "true");' in render
+    assert 'addEventListener("animationend", remove)' in render and "global.setTimeout(remove, GHOST_LIFETIME_MS)" in render
+
+
+def test_ghost_base_style_is_a_static_glyph_and_its_motion_is_guarded() -> None:
+    css = css_text()
+    assert css_bodies(".ghost", True)
+    assert not re.search(r"animation|transition", " ".join(css_bodies(".ghost", True)))
+    assert not re.search(r"animation|transition", " ".join(css_bodies(".ghost-slot")))
+    outside, bad, count = scan_css_motion(THEME_CSS.read_text(encoding="utf-8"))
+    assert outside == [] and bad == [] and count > 0
+    guard = css[css.index(MOTION_GUARD) :]
+    assert re.search(r"@keyframes ghost-rise\b", guard)
+    assert re.search(r"\.ghost\s*\{\s*animation:\s*ghost-rise\b", guard)
+
+
+# ---------------------------------------------------------------------------
+# Property 76: New colors meet the contrast thresholds on the surfaces they sit on
+# ---------------------------------------------------------------------------
+
+#: Surfaces that carry engraved text: the command recess, a Grave card, the
+#: detail epitaph slab, and the page background.
+ENGRAVED_SURFACES = ("--engraved-recess", "--stone-slab", "--stone-bg", "--stone-well")
+
+
+def _grain_alpha() -> float:
+    match = re.search(r"--grain-alpha:\s*([0-9.]+)\s*;", THEME_CSS.read_text(encoding="utf-8"))
+    assert match, "--grain-alpha is not defined"
+    return float(match.group(1))
+
+
+def _mix(base: tuple[int, int, int], alpha: float) -> tuple[int, int, int]:
+    """White at `alpha` over `base`, the worst case of a grain layer."""
+    return tuple(round(c * (1 - alpha) + 255 * alpha) for c in base)  # type: ignore[return-value]
+
+
+def test_new_tokens_exist_and_parse() -> None:
+    tokens = palette()
+    assert "--engraved-text" in tokens and "--engraved-recess" in tokens
+    assert 0 < _grain_alpha() <= 0.02
+
+
+# Feature: crypt-dashboard, Property 76: New colors meet the contrast thresholds on the surfaces they sit on
+# Validates: Requirements 14.1, 24.3, 24.8
+@pytest.mark.parametrize("surface", ENGRAVED_SURFACES)
+def test_engraved_text_meets_4_5_on_every_surface_it_sits_on(surface: str) -> None:
+    tokens = palette()
+    assert contrast(tokens["--engraved-text"], tokens[surface]) >= 4.5
+
+
+# Feature: crypt-dashboard, Property 76: New colors meet the contrast thresholds on the surfaces they sit on
+# Validates: Requirements 14.1, 24.8
+@PBT
+@given(
+    layers=st.integers(min_value=0, max_value=2),
+    surface=st.sampled_from(("--stone-slab", "--engraved-recess", "--stone-well")),
+    text=st.sampled_from(("--engraved-text", "--parchment-text", "--parchment-muted")),
+)
+def test_grain_never_drops_text_below_4_5(layers: int, surface: str, text: str) -> None:
+    """Up to two grain layers (the CSS stacks two) of white at --grain-alpha."""
+    tokens = palette()
+    grained = _mix(tokens[surface], _grain_alpha() * layers)
+    assert contrast(tokens[text], grained) >= 4.5
+
+
+# Feature: crypt-dashboard, Property 76: New colors meet the contrast thresholds on the surfaces they sit on
+# Validates: Requirements 14.1, 24.8
+@pytest.mark.parametrize("accent", ACCENTS)
+def test_accent_text_still_meets_4_5_on_a_grained_grave_card(accent: str) -> None:
+    tokens = palette()
+    grained = _mix(tokens["--stone-slab"], _grain_alpha() * 2)
+    assert contrast(tokens[accent], grained) >= 4.5
+
+
+def test_engraved_rules_use_the_checked_tokens() -> None:
+    """Structural check: the command, the epitaph and the detail epitaph use the
+    tokens measured above, and no new rule sets a literal hex text color."""
+    command = " ".join(css_bodies(".grave-command"))
+    assert "color: var(--engraved-text)" in command and "background: var(--engraved-recess)" in command
+    assert "text-shadow:" in command and "inset" in command
+    epitaph = " ".join(css_bodies(".epitaph"))
+    assert "color: var(--engraved-text)" in epitaph and "font-style: italic" in epitaph
+    assert "var(--font-display)" in epitaph
+    detail = " ".join(css_bodies(".epitaph-detail"))
+    assert "background: var(--stone-slab)" in detail
+    for selector in (".grave-command", ".epitaph", ".epitaph-detail", ".replaced-label", ".head-label", ".head-block", ".export-banner-text"):
+        for body in css_bodies(selector):
+            assert not re.search(r"(?<![-\w])color\s*:\s*#", body), selector
+    assert "var(--stone-raised)" in " ".join(css_bodies(".head-block"))
+    for selector in (".head-block", ".replaced-label"):
+        assert not re.search(r"(?<![-\w])color\s*:\s*var\(--candle", " ".join(css_bodies(selector))), selector
+
+
+def test_not_protected_stays_unmistakable_after_the_polish() -> None:
+    """Structural check: distinct icon, thick double border, uppercase filled
+    chip and notice are all still in place, and the extinguished candle is a dark
+    wick with smoke, not a calm unlit stick."""
+    css = css_text()
+    assert "--status-border-style: double; --status-border-width: 6px" in squash(css)
+    assert ".status-not-protected.status-chip" in css and "text-transform: uppercase" in css
+    assert ".not-protected-notice" in css and "border: 4px double var(--on-accent)" in css
+    assert "display: block" in " ".join(css_bodies(".status-not-protected .candle-smoke"))
+    assert "display: none" in " ".join(css_bodies(".status-not-protected .candle-flame"))
+    assert "#000" in " ".join(css_bodies(".status-not-protected .candle-wick"))
+    nothing = ".status-nothing-at-risk .candle-smoke"
+    assert any("display: none" in b for b in css_bodies(nothing))
+    html = html_without_comments()
+    assert 'id="icon-not-protected"' in html and 'id="icon-nothing-at-risk"' in html
+
+
+# ---------------------------------------------------------------------------
+# Property 77: Decorative layers carry no text and never sit behind text
+# ---------------------------------------------------------------------------
+
+
+def _element_inner_html(html: str, opening: str) -> str:
+    """Inner HTML of the first element whose opening tag starts with `opening` (no nested same-name tags needed beyond depth)."""
+    start = html.index(opening)
+    tag = re.match(r"<(\w+)", opening).group(1)  # type: ignore[union-attr]
+    open_end = html.index(">", start) + 1
+    depth, pos = 1, open_end
+    pattern = re.compile(rf"<(/?){tag}\b[^>]*>")
+    for match in pattern.finditer(html, open_end):
+        depth += -1 if match.group(1) else 1
+        if depth == 0:
+            return html[open_end : match.start()]
+        pos = match.end()
+    return html[open_end:pos]
+
+
+# Feature: crypt-dashboard, Property 77: Decorative layers carry no text and never sit behind text
+# Validates: Requirements 14.7, 14.9, 24.1, 24.4, 24.5, 24.8
+def test_decorative_layers_are_aria_hidden_and_hold_no_text() -> None:
+    """Structural check of index.html: fog, moonlit header and ghost slot are
+    marked decorative and contain no text, and the candle builder adds none."""
+    html = html_without_comments()
+    for opening in ('<div class="fog"', '<div class="crypt-banner"', '<div id="ghost-slot"'):
+        tag = html[html.index(opening) : html.index(">", html.index(opening)) + 1]
+        assert 'aria-hidden="true"' in tag, opening
+        inner = _element_inner_html(html, opening)
+        assert re.sub(r"<[^>]*>", "", inner).strip() == "", opening
+    for layer in ("fog-a", "fog-b", "fog-c"):
+        assert f'class="fog-layer {layer}"' in html
+    assert "banner-moon" in html
+    render = strip_js_comments(read_asset("js/render.js"))
+    candle_body = js_functions(read_asset("js/render.js"))["candle"]
+    assert re.findall(r"el\(([^)]*)\)", candle_body), "the candle builder creates no nodes"
+    for args in re.findall(r"el\(([^)]*)\)", candle_body):
+        assert args.count(",") <= 1, f"candle node carries text: {args}"
+    assert 'wrap.setAttribute("aria-hidden", "true")' in candle_body
+    assert "aria-hidden" in render
+
+
+def test_fog_is_fixed_behind_the_shell_and_every_text_block_has_a_solid_surface() -> None:
+    fog = " ".join(css_bodies(".fog"))
+    assert "position: fixed" in fog and "pointer-events: none" in fog and "z-index: 0" in fog
+    shell = " ".join(css_bodies(".shell"))
+    assert "z-index: 1" in shell and "background: transparent" in shell
+    for selector in (".site-header", ".main", ".site-footer", ".export-banner", ".grave", ".status-panel", ".detail-section", ".ghost-slot"):
+        joined = " ".join(css_bodies(selector))
+        assert re.search(r"background(?:-color)?:[^;]*var\(--stone-[a-z]+\)", joined) or ".site-footer" in selector or ".main" in selector, selector
+    for selector in (".site-footer", ".main"):
+        assert "background: var(--stone-bg)" in " ".join(css_bodies(selector)), selector
+    assert "background: var(--stone-bg)" in " ".join(css_bodies(".site-header"))
+    # Grain is gradients only, and it stays out of the page shell and the text blocks other than the card.
+    for selector in (".site-header", ".main", ".export-banner", ".detail-section", ".raise-dialog"):
+        assert "conic-gradient" not in " ".join(css_bodies(selector)), selector
+
+
+def test_headstone_card_has_an_arched_top_and_room_for_the_candle() -> None:
+    card = " ".join(css_bodies(".grave"))
+    assert re.search(r"border-radius: 50% 50% [0-9.]+rem [0-9.]+rem / [0-9.]+rem [0-9.]+rem", card)
+    padding = re.search(r"padding: ([0-9.]+)rem", card)
+    arch = re.search(r"/ ([0-9.]+)rem", card)
+    assert padding and arch and float(padding.group(1)) >= float(arch.group(1)), "text would sit under the arch"
+    candle = " ".join(css_bodies(".grave-candle"))
+    assert "position: absolute" in candle and "pointer-events: none" in candle
+    top = float(re.search(r"top: ([0-9.]+)rem", candle).group(1))  # type: ignore[union-attr]
+    height = float(re.search(r"height: ([0-9.]+)rem", candle).group(1))  # type: ignore[union-attr]
+    assert top + height <= float(padding.group(1)), "the candle would overlap the card text"
+
+
+# ---------------------------------------------------------------------------
+# Property 78: All new motion is inside the reduced-motion guard
+# ---------------------------------------------------------------------------
+
+NEW_KEYFRAMES = ("fog-drift-left", "fog-drift-right", "smoke-sway", "ghost-rise")
+
+
+# Feature: crypt-dashboard, Property 78: All new motion is inside the reduced-motion guard
+# Validates: Requirements 14.6, 14.7, 24.1, 24.2, 24.7, 24.10
+def test_new_keyframes_and_animated_rules_live_inside_the_guard() -> None:
+    raw = THEME_CSS.read_text(encoding="utf-8")
+    outside, bad_in_guard, count = scan_css_motion(raw)
+    assert outside == [] and bad_in_guard == [] and count > 0
+    css = _strip_css_comments(raw)
+    guard_at = css.index(MOTION_GUARD)
+    before, inside = css[:guard_at], css[guard_at:]
+    for name in NEW_KEYFRAMES:
+        assert f"@keyframes {name}" in inside, name
+        assert name not in before, f"{name} used outside the guard"
+    for selector in (".fog-a", ".fog-b", ".fog-c", ".status-protected .candle-flame", ".status-partial .candle-flame", ".status-not-protected .candle-smoke"):
+        assert re.search(re.escape(selector) + r"\s*\{\s*animation:", inside), selector
+        assert not any("animation" in b for b in re.findall(re.escape(selector) + r"\s*\{([^{}]*)\}", before)), selector
+
+
+def test_base_styles_are_complete_without_the_motion_guard() -> None:
+    """Structural check: every decorative element has its look in base styles, so
+    removing the guard removes motion only, never content or shape."""
+    css = css_text()
+    base = css[: css.index(MOTION_GUARD)]
+    for selector in (".fog-layer", ".banner-moon", ".grave-candle", ".candle-flame", ".candle-smoke", ".candle-wax", ".ghost", ".ghost-slot", ".epitaph", ".head-block", ".export-banner-meta"):
+        assert re.search(re.escape(selector) + r"[^{}]*\{", base), f"{selector} has no base style"
+    # The only things the guard may add are movement: no display, color or content declarations.
+    inside = css[css.index(MOTION_GUARD) :]
+    assert not re.search(r"(?<![-\w])(?:display|color|content|visibility|background-color)\s*:", inside)
+
+
+@PBT
+@given(name=st.sampled_from(NEW_KEYFRAMES), guarded=st.booleans())
+def test_motion_scanner_flags_a_new_keyframe_placed_outside_the_guard(name: str, guarded: bool) -> None:
+    """Not vacuous: the same scanner flags exactly the unguarded copy."""
+    frames = f"@keyframes {name} {{ from {{ opacity: 0; }} to {{ opacity: 1; }} }}"
+    css = f"{MOTION_GUARD} {{ {frames} }}" if guarded else frames
+    outside, bad, count = scan_css_motion(css)
+    assert count == 1 and bad == []
+    assert (outside == []) is guarded
+
+
+# ---------------------------------------------------------------------------
+# Property 79: Asset hygiene: no external URL, no data URI, no dash, small size
+# ---------------------------------------------------------------------------
+
+_EXTERNAL_URL = re.compile(r"https?://|(?<![\w:])//[A-Za-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
+_DATA_URI = re.compile(r"url\(\s*[\"']?data:|(?:src|href)\s*=\s*[\"']?data:|[\"']data:[a-z]+/[a-z0-9.+-]+[;,]", re.IGNORECASE)
+MAX_ASSET_BYTES = 1024 * 1024
+
+
+def find_external_urls(text: str) -> list[str]:
+    return [m.group(0) for m in _EXTERNAL_URL.finditer(text)]
+
+
+def find_data_uris(text: str) -> list[str]:
+    return [m.group(0) for m in _DATA_URI.finditer(text)]
+
+
+# Feature: crypt-dashboard, Property 79: Asset hygiene: no external URL, no data URI, no dash, small size
+# Validates: Requirements 3.3, 15.6, 24.5, 24.11
+@PBT
+@given(
+    host=st.from_regex(r"[a-z]{3,10}\.(?:com|org|net|io)", fullmatch=True),
+    scheme=st.sampled_from(["http://", "https://"]),
+    mime=st.sampled_from(["image/png", "image/svg+xml", "font/woff2"]),
+)
+def test_url_and_data_uri_scanners_flag_generated_violations(host: str, scheme: str, mime: str) -> None:
+    assert find_external_urls(f"background: url({scheme}{host}/a.png);")
+    assert find_external_urls(f'<script src="{scheme}{host}/x.js">')
+    assert find_data_uris(f"background: url(data:{mime};base64,AAAA);")
+    assert find_data_uris(f'<img src="data:{mime},x">')
+    assert not find_external_urls("background: url(img/grain.png); a { b: c }")
+    assert not find_data_uris("var o = { data: null, data: loaded };")
+
+
+# Feature: crypt-dashboard, Property 79: Asset hygiene: no external URL, no data URI, no dash, small size
+# Validates: Requirements 3.3, 15.4, 24.5, 24.11
+def test_no_external_url_data_uri_import_or_inline_handler_in_any_static_asset() -> None:
+    assets = text_assets()
+    assert any(p.name == "time.js" for p in assets)
+    for path in assets:
+        text = path.read_text(encoding="utf-8")
+        name = path.relative_to(STATIC_ROOT).as_posix()
+        assert find_external_urls(text) == [], name
+        assert find_data_uris(text) == [], name
+        if path.suffix == ".css":
+            assert "@import" not in text and "@font-face" not in text, name
+            for target in re.findall(r"url\(\s*[\"']?([^)\"']*)", text):
+                assert target.startswith("#") or (not target.startswith(("/", "http", "data:")) and ".." not in target), (name, target)
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert not re.search(r"\son[a-z]+\s*=", html, re.IGNORECASE), "inline event handler"
+    assert not re.search(r"\sstyle\s*=", html, re.IGNORECASE), "inline style"
+    assert not re.search(r"<link\b[^>]*(?:https?:|//)", html, re.IGNORECASE)
+    for name in JS_MODULES:
+        code = strip_js_comments(read_asset(f"js/{name}"))
+        assert "innerHTML" not in code and "outerHTML" not in code and "insertAdjacentHTML" not in code, name
+        assert "document.write" not in code and "eval(" not in code and "new Function" not in code, name
+        assert ".style." not in code and "setAttribute(\"style\"" not in code, name
+
+
+# Feature: crypt-dashboard, Property 79: Asset hygiene: no external URL, no data URI, no dash, small size
+# Validates: Requirements 15.6, 24.11
+def test_static_assets_total_well_under_one_mib() -> None:
+    total = sum(p.stat().st_size for p in static_assets())
+    assert total < MAX_ASSET_BYTES // 4, f"static assets are {total} bytes"
+    assert all(p.suffix in {".html", ".css", ".js"} for p in static_assets()), "unexpected asset type"
+
+
+# Feature: crypt-dashboard, Property 79: Asset hygiene: no external URL, no data URI, no dash, small size
+# Validates: Requirements 16.5, 16.6, 23.5
+def test_new_front_end_text_has_no_dash_or_out_of_scope_term() -> None:
+    for name in ("js/time.js", "js/render.js", "js/app.js", "css/theme.css", "index.html"):
+        text = read_asset(name)
+        assert find_dashes(text) == [], name
+        assert find_out_of_scope(text) == [], name
+    for text in (view.EXPORT_BANNER_TEXT, view.HEAD_EXPLANATION, view.HEAD_NOTE_EXPORT, view.LABEL_REPLACED_COMMITTED):
+        assert find_dashes(text) == [] and find_out_of_scope(text) == []
+
+
+def test_fonts_are_system_stacks_only() -> None:
+    css = css_text()
+    families = re.findall(r"font-family\s*:\s*([^;]+);", css)
+    assert families
+    for value in families:
+        assert "var(--font-" in value or value.strip() in {"inherit"} or "monospace" in value or "serif" in value, value
+    assert "@font-face" not in css

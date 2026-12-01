@@ -13,7 +13,7 @@
   - Measured contrast (WCAG) against --stone-bg: parchment text 14.8,
     muted text 9.5, protected 9.9, partial 9.4, out 5.3, unlit 5.2,
     focus ring 14.8, edge 5.2. Against --stone-slab the lowest is 4.8.
-    Engraved text (--engraved-text) on --stone-slab 11.7, on --stone-bg 12.8,
+    Engraved text (--engraved-text) on --stone-slab 11.7, on --stone-bg 12.7,
     on its recess (--engraved-recess) 13.8. Grain adds at most 0.02 of white
     to a Grave card, which keeps every accent at 4.5 or better there.
 */
