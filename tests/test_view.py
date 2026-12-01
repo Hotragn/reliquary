@@ -41,6 +41,7 @@ RECORDED_KEYS = frozenset(
         "event_id",
         "created_at",
         "command",
+        "short_command",  # a cut of the recorded command, so recorded data (task 13)
         "pattern_ids",
         "workspace",
         "git_root",
