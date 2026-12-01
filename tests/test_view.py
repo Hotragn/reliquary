@@ -3152,7 +3152,7 @@ import dataclasses  # noqa: E402
 from reliquary import manifest as manifest_mod  # noqa: E402
 
 
-def _tally(manifests: list[Manifest]) -> dict:
+def _hero_tally(manifests: list[Manifest]) -> dict:
     """An independent tally from plain dicts, not from view.py or the dataclass attributes."""
     docs = [dataclasses.asdict(m) for m in manifests]
     pairs = set()
@@ -3191,7 +3191,7 @@ def test_hero_figures_equal_an_independent_tally_and_ignore_limit_and_unreadable
     items: list[Manifest], wanted: Status | None, limit: int, broken: int
 ) -> None:
     matching = [m for m in items if wanted is None or m.status is wanted]
-    expected = _tally(matching)
+    expected = _hero_tally(matching)
     errors = [manifest_mod.ManifestParseError(f"/synthetic/bad{i}.json", "not valid JSON") for i in range(broken)]
     listing = view.to_grave_list([*errors, *items], status=wanted, limit=limit)
     hero = listing["hero"]

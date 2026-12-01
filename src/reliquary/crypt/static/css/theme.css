@@ -515,6 +515,7 @@ time.local-time[title] { text-decoration: underline dotted; text-underline-offse
 
 select {
   min-height: 2.75rem;
+  min-width: 0;
   max-width: 100%;
   padding: 0.4rem 0.6rem;
   font: inherit;
@@ -576,7 +577,7 @@ input[type="checkbox"] {
 
 .list-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; margin: 0 0 0.6rem; }
 .list-bar h2 { margin: 0; }
-.list-bar .filter { margin: 0; padding: 0.25rem 0.7rem; background: var(--stone-slab); border: 2px solid var(--stone-edge-dim); border-radius: 0.4rem; }
+.list-bar .filter { max-width: 100%; margin: 0; padding: 0.25rem 0.7rem; background: var(--stone-slab); border: 2px solid var(--stone-edge-dim); border-radius: 0.4rem; }
 
 .grave-list {
   isolation: isolate;

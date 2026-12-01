@@ -787,6 +787,7 @@
     statusChip: statusChip,
     graveCard: graveCard,
     renderGraveList: renderGraveList,
+    renderCaptured: renderCaptured,
     renderHero: renderHero,
     stoneHeightClass: stoneHeightClass,
     shortCommandOf: shortCommandOf,
