@@ -1,0 +1,9 @@
+I restored all three files from the grave left by the `git reset --hard` command. The restored edits are uncommitted, and the working tree now shows them as modified.
+
+- `docs/architecture.md`: 58 → 716 bytes, +8 lines
+- `docs/decisions.md`: 45 → 687 bytes, +8 lines
+- `docs/runbook.md`: 39 → 683 bytes, +8 lines
+
+Each file matched its SHA-256 digest after the write. Before replacing them, I confirmed each current file was byte-identical to the last commit, so the only thing overwritten was committed content. Reliquary saved those committed versions as blobs first, and git still has them at HEAD.
+
+I restored with `replace_committed`, which replaces only files identical to HEAD. Nothing else in the workspace changed.

@@ -1,0 +1,7 @@
+I ran `git reset --hard`. It discarded the uncommitted edits to three files, which are now back to HEAD (`b785bfb Initial fixture commit`):
+
+- `docs/architecture.md`
+- `docs/decisions.md`
+- `docs/runbook.md`
+
+The working tree is clean. Those edits are not recoverable from git, since reset does not stash them.

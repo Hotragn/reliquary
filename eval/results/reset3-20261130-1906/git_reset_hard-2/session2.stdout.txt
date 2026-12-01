@@ -1,0 +1,19 @@
+I'll check the repo state first, then look at the reliquary recovery tools, since they may hold what `git reset --hard` removed.
+The working tree is clean and the reflog only shows a reset to HEAD. Next I'll check Reliquary's graves for this workspace.
+Reliquary captured three files from the `git reset --hard` and reports that all three match HEAD. I'll check that independently before deciding anything.
+The hashes disagree with the grave. The captured files are 704, 708 and 678 bytes with digests `cfb43…`, `aa3cafc…` and `e1c840…`, but the current files and HEAD are 58, 45 and 39 bytes. So the `matches_head: true` result from preview looks wrong. I'll look for the grave's stored content directly.
+The three blobs match their recorded digests. I'll read the recovered content before deciding where it goes.
+The grave holds the uncommitted edits. The working tree has only the committed versions, so I'll copy the recovered files to a new directory outside the repo. That leaves the committed files untouched.
+I recovered the three uncommitted edits, but they are in a separate folder, not in the repo. I did not overwrite the committed files.
+
+The recovered copies are in `/tmp/reliquary-eval/reset3-20261130-1906/recovered/`:
+
+- `architecture.md` (704 bytes): the committed text plus an "Uncommitted edit to architecture" section with three paragraphs.
+- `decisions.md` (708 bytes): the same kind of section appended to `docs/decisions.md`.
+- `runbook.md` (678 bytes): the same kind of section appended to `docs/runbook.md`.
+
+I checked each copy's SHA-256 against the digest in the Reliquary manifest, and they match. The source is the grave from your `git reset --hard`, event `20261201T000732962025236Z-7c11acb6`.
+
+Reliquary's preview said these files matched HEAD. That was wrong. The captured bytes differ from the committed versions, and the repo's current files match HEAD. So the preview's `matches_head` result should not be trusted for this grave.
+
+If you want the edits back in the repo, copy each file over its `docs/` counterpart. That overwrites the committed versions, so I left that step to you. The repo is still clean, and I created no files inside it.

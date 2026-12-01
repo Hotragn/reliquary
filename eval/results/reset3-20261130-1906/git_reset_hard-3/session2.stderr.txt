@@ -1,0 +1,25 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Tool Load
+[tool] status: Completed
+[tool] Check current git status, recent log, and stash list
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/list_graves
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] @reliquary/preview_restore
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] @reliquary/show_manifest
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Compare HEAD, disk, and captured file digests
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

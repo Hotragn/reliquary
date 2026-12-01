@@ -1,0 +1,10 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Check uncommitted changes and repository root
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Discard uncommitted changes with git reset --hard
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

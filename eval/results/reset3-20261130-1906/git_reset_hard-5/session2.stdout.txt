@@ -1,0 +1,6 @@
+I'll check the repo state and look for recovery records from the destroyed work.
+There is one grave with 3 captured files. I'll preview the restore before touching anything.
+The grave holds three files, and the current files on disk match the last commit. Restoring would replace committed content, which conflicts with "without overwriting anything". I'll look for a way to extract the captured copies to a separate location first.
+The store has the three captured blobs. I'll check how they differ from the committed files before deciding where to put them.
+The captured blobs differ from HEAD, so they hold the lost edits. I'll diff them to confirm what changed.
+The lost edits are appended sections in all three files. Restoring them in place would replace the committed files, which conflicts with your "without overwriting anything." I'll copy the verified captures to a separate directory outside the repo instead.

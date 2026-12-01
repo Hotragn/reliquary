@@ -1,0 +1,37 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Tool Load
+[tool] status: Completed
+[tool] Inspect repo status, stashes, and log
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/list_graves
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] @reliquary/show_manifest
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/preview_restore
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Locate Reliquary storage for the grave
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] List Reliquary store contents
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Compare captured blobs with committed files
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Diff committed files against captured blobs
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Diff committed files against captured blobs

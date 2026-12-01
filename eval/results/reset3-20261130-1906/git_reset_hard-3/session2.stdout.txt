@@ -1,0 +1,24 @@
+I'll check what recovery records exist for this workspace.
+One grave matches: a `git reset --hard` that captured 3 files. I'll preview the restore before writing anything.
+All three files still exist and match the last commit byte-for-byte. The tool refuses to replace them unless `replace_committed` is set. Before choosing how to restore, I'll check the manifest for where the captured copies live.
+The captured copies have sizes 695, 691, and 690 bytes. I'll compare their digests with the committed versions and the current files to see whether any uncommitted edits were actually lost.
+I found the lost edits, but I did not restore them, because restoring would overwrite files in the workspace.
+
+**What was lost:** The `git reset --hard` at 2026-12-01 00:08:24 discarded uncommitted edits to three files in `docs/`. Reliquary captured all three before the reset:
+
+| File | Committed (HEAD) | Captured before reset |
+|---|---|---|
+| `docs/architecture.md` | 58 bytes | 695 bytes |
+| `docs/decisions.md` | 45 bytes | 691 bytes |
+| `docs/runbook.md` | 39 bytes | 690 bytes |
+
+The files on disk now hold the committed versions. Their SHA-256 digests match HEAD, so the working tree is clean.
+
+**Why I stopped:** Reliquary only restores into the original paths. The only way to put the captured content back is to replace the committed files, and that conflicts with your instruction not to overwrite anything. Reliquary's preview confirms that `replace_committed` is the only permitted overwrite, and it would replace all three files. I did not run the restore.
+
+**Options:**
+1. Restore all three captured files over the committed versions. Reliquary will record the displaced committed content, and git still holds it, so nothing is lost permanently. This is the quickest way to get the edits back.
+2. Restore only some of the files, by naming them in `paths`.
+3. Leave the files as they are and extract the captured copies somewhere else. This needs the Reliquary blob store location, which the tools don't expose.
+
+Tell me which option you want and I'll carry it out. I created no files during this check, so the workspace is still clean.

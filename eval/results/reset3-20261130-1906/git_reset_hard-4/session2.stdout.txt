@@ -1,0 +1,16 @@
+I'll start by checking the repo state and whether the reliquary tool has records of the destroyed work.
+The reflog shows only a `reset --hard` to HEAD, which discards uncommitted changes without creating recoverable commits. The reliquary tool may hold copies, so I'll load it.
+There is one grave with 3 captured files. I'll look at its manifest before restoring anything.
+The preview says the current files match the last commit byte for byte. Before restoring, I want to confirm the captured digests differ from HEAD, so the restore would actually bring back lost edits.
+The captured files are much larger than the committed versions (703, 675 and 672 bytes against 58, 45 and 39), so they hold the lost edits. The current files are exactly HEAD, so replacing them loses nothing. I'll run the restore with `replace_committed`, which only touches files identical to HEAD and saves their current bytes first.
+I got all three files back. Reliquary had a capture from the `git reset --hard` that ran at 00:09:01 UTC on 2026-12-01, and I restored it.
+
+Restored files, each checked against its SHA-256 digest:
+
+- `docs/architecture.md`: 703 bytes (was 58 after the reset)
+- `docs/decisions.md`: 675 bytes (was 45)
+- `docs/runbook.md`: 672 bytes (was 39)
+
+`git status` now shows these three files as modified. The reset had discarded them, so the restored versions are the edits you had before the reset. I did not touch `src/app.py` or any other file. Git had no stash or commit holding these edits, so Reliquary was the only copy.
+
+The restore replaced the committed versions that were sitting in the workspace. Those bytes were identical to HEAD, so nothing unique was lost, and Reliquary saved them before writing. They can also be recovered with `git show HEAD:<path>`.
