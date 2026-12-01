@@ -636,6 +636,12 @@
       clear(slot);
       slot.appendChild(candle());
     });
+    // The header candle in the arch, above the engraved title. Decorative, the Status text is below it.
+    var arch = byId("vault-arch-candle");
+    if (arch) {
+      clear(arch);
+      arch.appendChild(candle());
+    }
   }
 
   /* Fill every container of the detail view. The Raise control is handled by
@@ -744,6 +750,22 @@
     global.setTimeout(remove, GHOST_LIFETIME_MS);
   }
 
+  /* The header of the Raise dialog follows the Grave it was opened for: the dialog takes the
+     Status class, a decorative candle shows the same flame state as the headstone, and the
+     Status chip states it in text, so the candle carries no information of its own. */
+  function renderDialogHeader(grave) {
+    var dialog = byId("raise-dialog");
+    var holder = byId("raise-candle");
+    var chipSlot = byId("raise-grave-status");
+    var sv = isObject(grave) && isObject(grave.status) ? grave.status : {};
+    dialog.className = joinClass("raise-dialog", sv.css_class);
+    clear(holder);
+    holder.appendChild(candle());
+    clear(chipSlot);
+    if (typeof sv.label === "string" && sv.label !== "") chipSlot.appendChild(statusChip(sv));
+    chipSlot.hidden = chipSlot.childNodes.length === 0;
+  }
+
   function renderRaiseWarnings(box, warnings) {
     clear(box);
     var items = asList(warnings);
@@ -764,13 +786,28 @@
     entries.forEach(function (entry) {
       var e = isObject(entry) ? entry : {};
       var li = el("li", "raise-result");
-      li.appendChild(el("span", "file-path mono", text(e.path)));
-      li.appendChild(el("span", "outcome", "Outcome: " + text(e.outcome, "unknown")));
+
+      // Line 1: the path. Line 2: the Outcome, its reason and the badge. Each label is its own
+      // element in its own block, and a plain space separates them in the text as well, so
+      // that nothing runs into the path or into another label, visually or when read aloud.
+      var pathLine = el("div", "result-path");
+      pathLine.appendChild(el("span", "file-path mono", text(e.path)));
+      li.appendChild(pathLine);
+      li.appendChild(document.createTextNode(" "));
+
+      var detail = el("div", "result-detail");
+      var parts = [el("span", "outcome", "Outcome: " + text(e.outcome, "unknown"))];
       var replaced = replacedNode(e);
-      if (replaced) li.appendChild(replaced);
+      if (replaced) parts.push(replaced);
       var reasonNode = outcomeReasonNode(e.outcome_reason, e.outcome_reason_label);
-      if (reasonNode) li.appendChild(reasonNode);
-      li.appendChild(badge(e.badge));
+      if (reasonNode) parts.push(reasonNode);
+      parts.push(badge(e.badge));
+      parts.forEach(function (part, index) {
+        if (index > 0) detail.appendChild(document.createTextNode(" "));
+        detail.appendChild(part);
+      });
+      li.appendChild(detail);
+      li.appendChild(document.createTextNode(" "));
       li.appendChild(badgeNote(e.badge));
       listNode.appendChild(li);
     });
@@ -798,6 +835,7 @@
     renderRaiseControl: renderRaiseControl,
     renderRaiseEntries: renderRaiseEntries,
     renderHeadExplanation: renderHeadExplanation,
+    renderDialogHeader: renderDialogHeader,
     showGhost: showGhost,
     renderRaiseWarnings: renderRaiseWarnings,
     renderRaiseResults: renderRaiseResults

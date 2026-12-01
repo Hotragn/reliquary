@@ -100,13 +100,20 @@ class DogfoodTests(HookCase):
         self.assert_logged("reliquary-dogfood", "not_git_repo")
 
     def test_child_failure_still_exits_zero(self):
-        # A temp repo has no src/, so the child cannot import reliquary.
+        # The child runs `python3 -m reliquary.hook` from the repo root. Python
+        # puts the cwd first on sys.path, so this shadow package wins over any
+        # installed reliquary (for example one that uv installs). Its hook.py
+        # exits 3 on import, so the child fails the same way in every runner.
         repo = self.make_git_repo("plain")
+        shadow = repo / "reliquary"
+        shadow.mkdir()
+        (shadow / "__init__.py").write_text("", encoding="utf-8")
+        (shadow / "hook.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
         payload = {"cwd": str(repo), "tool_input": {"command": "echo hello"}}
         proc, _ = self.invoke(DOGFOOD, payload)
         self.assertEqual(proc.returncode, 0)
         last = self.assert_logged("reliquary-dogfood", "child_nonzero_exit")
-        self.assertNotEqual(last["exit_code"], 0)
+        self.assertEqual(last["exit_code"], 3)
 
     def test_malformed_stdin_exits_zero(self):
         proc, _ = self.invoke(DOGFOOD, raw=b"{not json \xff")

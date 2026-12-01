@@ -2388,14 +2388,33 @@ def build_secrets(contents: list[bytes]) -> list[tuple[int, str, set[str]]]:
 
 
 def _view_vocabulary() -> str:
-    """Every fixed string and string table of view.py, as one text."""
+    """Every fixed string of view.py, as one text.
+
+    Walks the module constants: strings, dict keys and values, lists, tuples,
+    sets, and the fields of module-level dataclass instances (such as the
+    fixed VerifiedBadge objects), at any depth. Classes, functions and modules
+    are not walked, and no runtime data is involved.
+    """
     parts: list[str] = []
-    for value in vars(view).values():
+
+    def walk(value: Any, depth: int = 0) -> None:
+        if depth > 6:
+            return
         if isinstance(value, str):
             parts.append(value)
         elif isinstance(value, dict):
-            parts.extend(str(v) for v in value.values() if isinstance(v, str))
-            parts.extend(str(k) for k in value if isinstance(k, str))
+            for k, v in value.items():
+                walk(k, depth + 1)
+                walk(v, depth + 1)
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            for item in value:
+                walk(item, depth + 1)
+        elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+            for f in dataclasses.fields(value):
+                walk(getattr(value, f.name), depth + 1)
+
+    for value in vars(view).values():
+        walk(value)
     return "\n".join(parts)
 
 

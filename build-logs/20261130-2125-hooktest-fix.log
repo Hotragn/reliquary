@@ -1,0 +1,39 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read dogfood hook script and check git status
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+The child runs `python3 -m reliquary.hook` with `cwd` at the repo root. Python puts the cwd first on `sys.path`, so a `reliquary` package placed in the temp repo shadows any installed copy. I will give that shadow package a `hook.py` that exits 3. That makes the failure come from the repo contents, not from whether reliquary is installed.
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Run the child failure test under both runners
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The single test passes under both runners. Next I'll run the whole file under both runners.
+[tool] Run full hooks test file under both runners
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Run full hooks test file under both runners
+The unittest run passed (27 tests). The pytest run hit the 120 second tool limit, so I'll rerun it with a longer timeout.
+[tool] Run full hooks test file under pytest with longer timeout
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Confirm only the test file changed under tools/hooks
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+`test_child_failure_still_exits_zero` now passes under both runners.
+
+The test used to rely on the temp repo having no `src/`, which uv's installed copy of reliquary defeated. It now creates a `reliquary/` package in the temp repo whose `hook.py` exits 3. Python puts the cwd first on `sys.path`, so this package shadows any installed copy. The child fails with exit 3 in both runners, and the test asserts `exit_code == 3`.
+
+- `python3 -m unittest discover -s tools/hooks -t tools/hooks`: 27 tests, OK.
+- `uv run --with pytest --with hypothesis python -m pytest tools/hooks/test_hooks.py`: 27 passed. This takes about 55 seconds, so it needs a longer tool timeout than the default.
+
+Only `tools/hooks/test_hooks.py` changed. `dogfood.py` is untouched.

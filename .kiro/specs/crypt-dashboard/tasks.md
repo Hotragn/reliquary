@@ -416,7 +416,7 @@ Key decisions carried from the design:
   - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
   - _Requirements: 25.1, 25.2, 25.3, 25.4, 25.5, 25.6, 25.7, 25.8, 25.9, 25.10, 25.11, 25.12, 25.13, 25.14, 25.15, 25.16_
 
-- [x] 14. Raise dialog and detail fixes from a live Raise
+- [-] 14. Raise dialog and detail fixes from a live Raise
   - In `static/js` and `static/css`: result entries as path line plus outcome and badge line with visible separation; after a completed Raise hide Confirm and Cancel, show one Close button and focus it; make the ghost render above the dialog and its backdrop (the dialog is in the top layer, so the ghost must live in the dialog or in the top layer) and stay static under reduced motion; give the Raise dialog and the detail view the crypt styling of the list (stone texture, candle in the header, engraved title) at AA contrast
   - In `view.py`: the comparison label is "Not a git reset case" when the target does not exist and otherwise keeps the HEAD comparison text; keep `current_file_matches_head` data unchanged
   - Update existing tests that encode the old label or the old button flow, and add tests (Properties 93 and up, at least 100 examples where input is generated, tag comment `# Feature: crypt-dashboard, Property N: <title>`): label rule, structural checks for the result layout, the single Close action and focus, the ghost placement and reduced-motion state, new colors at AA contrast, no dashes

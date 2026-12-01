@@ -1,0 +1,58 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Inspect README, images, hooks and build logs
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read hook configs, hook log and demo store
+[tool] status: Failed: Read hook configs, hook log and demo store
+[tool] Read the four development hook configs
+[tool] Show start of the hook run log
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Check demo store, hook mentions and dogfood script
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] Read File
+[tool] status: InProgress
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] status: Completed
+[tool] Replace in File
+[tool] Replace in File
+[tool] Replace in File
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Pending
+[tool] status: Pending
+[tool] status: Pending
+[tool] status: Completed
+[tool] status: Completed
+[tool] status: Completed
+[tool] status: Completed
+[tool] Count words, check dashes and placeholders in README
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I edited only `README.md`. It is now 1,663 words, with no em or en dashes.
+
+- **Images:** `03-live-graveyard.png` sits under the pitch. A new "The crypt" section shows `04-live-grave-detail.png` and `06-live-raised-ghost.png`, with a line linking `01-export-hero.png` as the static export of the 16 clean-run manifests. Each caption says the demo images come from `/tmp/crypt-demo`, made by running the hook by hand. The old `docs/assets/crypt.png` placeholder is gone.
+- **Hooks:** A "Development hooks" bullet in "How Kiro built it" describes the four hooks in `.kiro/hooks/` and their scripts in `tools/hooks/`. It says they were added on Nov 30 at 20:09, partway through the build, and that `build-logs/hooks.jsonl` records each run. It makes no claim about earlier runs.
+- **"No hooks" sentence:** I found none in the README, so nothing was removed.
+- **Test count:** I replaced the sentence "The log records 1112 passing tests on Nov 30 at 19:20." with the literal text `TESTCOUNT`, as you wrote it. That placeholder is now visible in the README. Tell me the number you want, or I can run pytest and insert the real count.
+
+The working tree already had uncommitted changes to the images, `demo-site/`, and `build-logs/hooks.jsonl` before this session. I left those alone.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+

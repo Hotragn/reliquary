@@ -54,3 +54,11 @@ How Reliquary was built, and which Kiro feature did what. Times are America/Detr
   - 01 and 02: the static export of the 16 clean-run trial manifests.
   - 03 to 07: live mode on a local demo store. These came from manual hook runs in `/tmp/crypt-demo`, not Kiro trials. One of each: PROTECTED, NOT_PROTECTED (`rm -rf $(cat stale-dirs.txt)`, unresolvable target) and NOTHING_AT_RISK.
   - A real Raise from the UI restored both notes, and the dialog showed SHA-256 verified. The captures turned up small layout issues, which went back to Kiro as a fix pass.
+- 21:00. **Crypt spec task 14, one sub-agent: live Raise dialog fixes.** Each result now has the path on its own line. After a restore, only a Close button is shown. The ghost renders above the dialog. The dialog and the detail page get the crypt styling. "Not a git reset case" replaces a label that read like an error. New properties 93 to 99. Hypothesis also caught a missing key from task 13.
+- 21:02. Raw video footage, kept outside the repo in `/workspace/kiroween/video/raw/`.
+  - A live asciinema recording on a /tmp fixture with claude-haiku-5.5. Session 1 ran `git reset --hard`. A fresh session 2 called list_graves, show_manifest, preview_restore and restore. `sha256sum -c` showed FAILED for all 3 files after the reset and OK for all 3 after the restore.
+  - A 20 s Playwright capture of a real Raise in the crypt.
+- 21:20. **Headless Kiro, claude-haiku-5.5:**
+  - README now uses the real screenshots and lists the dev hooks.
+  - The dogfood hook test is now runner-independent. Under `uv run`, the project is importable, so the old test's assumption broke.
+- 21:34. Full suite (`tests` and `tools/hooks`): 1551 passed, 1 failed. The failure is `test_no_view_output_contains_file_content` and it reproduces every time. Sent to the crypt session to find the cause.
