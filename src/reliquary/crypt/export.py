@@ -251,6 +251,8 @@ def _list_data(manifests: list, export_time: str, redacted: bool, skipped: int) 
 
     ``banner_text`` is the fixed snapshot banner defined in ``view.py``, so the
     front end renders it from data (Requirement 23.3). Raw UTC times are kept.
+    ``hero`` comes from ``view.to_grave_list`` and covers every Manifest, so the
+    exported figures equal the live ones (Requirement 25.4). It holds counts only.
     """
     listing = view.to_grave_list(manifests, None, view.MAX_LIMIT)
     if listing["total"] > len(listing["graves"]):

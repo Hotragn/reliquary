@@ -27,6 +27,10 @@ Sections:
    Grave, the ``ghost`` flag and the export banner text. Timestamps are never
    reformatted here: every ``created_at`` stays the raw UTC value as recorded.
 
+9. Graveyard presentation (task 13, Requirement 25): ``hero`` figures of the
+   Grave list, ``short_command`` of every Grave and the per-file outcome glyph
+   of the detail view (``outcome_glyph``).
+
 CSS classes and icon ids match ``static/index.html`` and ``static/css/theme.css``.
 The closed sets come from ``reliquary.manifest``. The tables here are keyed by
 the enum values, and tests iterate the real enums, so a new member without a
@@ -35,6 +39,7 @@ label is caught there.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -103,6 +108,12 @@ __all__ = [
     "to_grave_summary",
     "to_grave_list",
     "to_grave_detail",
+    "SHORT_COMMAND_LIMIT",
+    "short_command",
+    "GLYPH_KEYS",
+    "GLYPH_TEXTS",
+    "outcome_glyph",
+    "hero_figures",
     "NOTHING_WOULD_BE_RESTORED_TEXT",
     "RAISE_DISABLED_TEXT",
     "NOT_RECORDED_WARNING",
@@ -685,6 +696,241 @@ def epitaph(m: Manifest) -> str:
     return "No captured files are recorded for this command"
 
 
+# ---------------------------------------------------------------------------
+# 6a. Graveyard presentation: short command, outcome glyphs, hero figures
+# ---------------------------------------------------------------------------
+
+#: Longest cut of the fallback ``short_command``, before the three dots (Requirement 25.10).
+SHORT_COMMAND_LIMIT = 40
+
+_SEGMENT_QUOTES = "'\""
+
+
+def _split_segments(command: str) -> list[str]:
+    """Split a shell command at ``&&``, ``||``, ``;`` and ``|``, outside simple quotes.
+
+    A single or double quoted stretch, and a backslash escape, never split. An
+    unterminated quote keeps the rest of the text in one segment. This is a
+    display helper, not a shell parser.
+    """
+    segments: list[str] = []
+    buf: list[str] = []
+    quote: str | None = None
+    i, n = 0, len(command)
+    while i < n:
+        ch = command[i]
+        if ch == "\\" and quote != "'" and i + 1 < n:
+            buf.append(ch)
+            buf.append(command[i + 1])
+            i += 2
+            continue
+        if quote is not None:
+            buf.append(ch)
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in _SEGMENT_QUOTES:
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if command.startswith("&&", i) or command.startswith("||", i):
+            segments.append("".join(buf))
+            buf = []
+            i += 2
+            continue
+        if ch in ";|":
+            segments.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    segments.append("".join(buf))
+    return segments
+
+
+def _segment_words(segment: str) -> set[str]:
+    """Words of a segment with edge quotes and leading dashes removed (``--hard`` is ``hard``)."""
+    words = set()
+    for raw in segment.split():
+        word = raw.strip(_SEGMENT_QUOTES).lstrip("-")
+        if word:
+            words.add(word)
+    return words
+
+
+def _pattern_words(pattern_id: object) -> set[str]:
+    """Words of a Pattern_Id: ``git_reset_hard`` gives git, reset and hard."""
+    text = _value(pattern_id)
+    if not isinstance(text, str):
+        return set()
+    return {w for w in re.split(r"[_\s-]+", text) if w}
+
+
+def short_command(command: object, pattern_ids: Iterable[object] | None = None) -> str:
+    """Return the short command of a Grave, the engraving shown as its title.
+
+    Requirement 25.10. The command is split into segments at ``&&``, ``||``,
+    ``;`` and ``|`` (not inside simple quotes). The result is the first
+    segment, stripped, whose words contain every word of one of the matched
+    Pattern_Ids. Words are compared with leading dashes removed, so
+    ``git reset --hard`` matches ``git_reset_hard``. When no segment matches,
+    the result is the first non-empty segment cut to ``SHORT_COMMAND_LIMIT``
+    characters, with three ASCII dots appended when it was cut. A command
+    with no non-empty segment (only separators) uses the stripped command
+    itself the same way. Total: never raises, and only a blank or non-text
+    command gives the empty string. The recorded ``command`` is never changed.
+    """
+    if not isinstance(command, str):
+        return ""
+    segments = [seg.strip() for seg in _split_segments(command)]
+    wanted = []
+    try:
+        for pid in pattern_ids or ():
+            words = _pattern_words(pid)
+            if words:
+                wanted.append(words)
+    except TypeError:
+        wanted = []
+    if wanted:
+        for seg in segments:
+            if not seg:
+                continue
+            have = _segment_words(seg)
+            if any(words <= have for words in wanted):
+                return seg
+    first = next((seg for seg in segments if seg), command.strip())
+    if len(first) > SHORT_COMMAND_LIMIT:
+        return first[:SHORT_COMMAND_LIMIT] + "..."
+    return first
+
+
+#: Outcome glyph keys, a closed set. Each key has its own shape in the page
+#: sprite (``glyph-`` plus the key with dashes), so the glyphs differ in shape
+#: and not only in color (Requirement 25.12).
+GLYPH_KEYS: tuple[str, ...] = (
+    "can_raise",
+    "refused_exists",
+    "not_captured",
+    "restored_verified",
+    "restored_not_verified",
+    "failed",
+    "unknown",
+)
+
+#: Default outcome text per glyph key. A preview based glyph carries the more
+#: exact recoverability label instead (for example the missing stored copy).
+GLYPH_TEXTS: dict[str, str] = {
+    "can_raise": LABEL_CAN_BE_RAISED,
+    "refused_exists": LABEL_REFUSED_EXISTS,
+    "not_captured": LABEL_NOT_CAPTURED,
+    "restored_verified": "Restored and SHA-256 verified",
+    "restored_not_verified": "Restored but NOT verified",
+    "failed": "Restore failed",
+    "unknown": "Not checked",
+}
+
+_PREVIEW_GLYPHS: dict[str, str] = {
+    LABEL_CAN_BE_RAISED: "can_raise",
+    LABEL_REFUSED_EXISTS: "refused_exists",
+    LABEL_OUTSIDE_WORKSPACE: "refused_exists",
+    LABEL_NOT_CAPTURED: "not_captured",
+    LABEL_BLOB_MISSING: "not_captured",
+    LABEL_NOT_SELECTED: "unknown",
+    LABEL_NOT_IN_GRAVE: "unknown",
+}
+
+
+def _glyph(key: str, text: str | None = None) -> dict:
+    return {"glyph": key, "glyph_text": text if text else GLYPH_TEXTS[key]}
+
+
+def outcome_glyph(recoverability: object = None, restore_entries: Iterable[object] = ()) -> dict:
+    """Return ``{"glyph", "glyph_text"}`` for one captured file. Total, never raises.
+
+    ``recoverability`` is the preview entry of the file as ``to_grave_detail``
+    builds it (it has ``label``), or None when no live preview was made.
+    ``restore_entries`` are the Restore_Entry views for the same path, newest
+    first. Precedence, first match wins:
+
+    1. any entry with ``verified`` true: ``restored_verified``. A verified
+       restore wins over later refusals (the file now exists on disk, so a
+       fresh preview refuses it) and over older failures.
+    2. the newest entry has Outcome ``restored_hash_mismatch``, or a restored
+       Outcome with ``verified`` false: ``restored_not_verified``.
+    3. the newest entry has Outcome ``failed``: ``failed``.
+    4. the preview label: can be raised, refused (target exists or outside the
+       workspace), not captured or stored copy missing, any other cannot be
+       raised: ``failed``, not selected or not part of the Grave: ``unknown``.
+       The glyph text is the preview label.
+    5. the newest entry has Outcome ``refused_exists`` and there is no
+       preview: ``refused_exists``.
+    6. otherwise ``unknown`` ("Not checked").
+    """
+    entries = [e for e in restore_entries if isinstance(e, Mapping)]
+    if any(e.get("verified") is True for e in entries):
+        return _glyph("restored_verified")
+    newest = entries[0] if entries else None
+    if newest is not None:
+        outcome = _value(newest.get("outcome"))
+        if outcome == Outcome.RESTORED_HASH_MISMATCH.value or (
+            isinstance(outcome, str) and outcome.startswith("restored") and newest.get("verified") is False
+        ):
+            return _glyph("restored_not_verified")
+        if outcome == Outcome.FAILED.value:
+            return _glyph("failed")
+    if isinstance(recoverability, Mapping):
+        label = recoverability.get("label")
+        if isinstance(label, str) and label:
+            return _glyph(_PREVIEW_GLYPHS.get(label, "failed"), label)
+    if newest is not None and _value(newest.get("outcome")) == Outcome.REFUSED_EXISTS.value:
+        return _glyph("refused_exists")
+    return _glyph("unknown")
+
+
+def _distinct_verified_pairs(manifests: Iterable[Manifest]) -> int:
+    pairs = set()
+    for m in manifests:
+        for record in m.restore_records:
+            for entry in record.entries:
+                if getattr(entry, "verified", None) is True:
+                    pairs.add((m.event_id, getattr(entry, "path", None)))
+    return len(pairs)
+
+
+def hero_figures(matching: Iterable[Manifest]) -> dict:
+    """Return the hero figures of the Grave list (Requirement 25.3).
+
+    ``matching`` is every readable Manifest that matches the Status filter and
+    the Workspace scope, not only the page that is shown. Keys:
+    ``commands_recorded`` (number of Graves), ``files_captured`` (sum of
+    Captured_Files), ``raised_verified`` (distinct pairs of Event_Id and path
+    with a Restore_Entry whose ``verified`` is true), ``not_protected`` (Graves
+    with Status NOT_PROTECTED), and ``hero_text``: the four engraved strings in
+    that order, with the singular for one. Counts only, no paths and no file
+    content, so redaction has nothing to change here.
+    """
+    items = list(matching)
+    commands = len(items)
+    files = sum(len(m.captured_files) for m in items)
+    raised = _distinct_verified_pairs(items)
+    not_protected = sum(1 for m in items if _value(m.status) == Status.NOT_PROTECTED.value)
+    return {
+        "commands_recorded": commands,
+        "files_captured": files,
+        "raised_verified": raised,
+        "not_protected": not_protected,
+        "hero_text": [
+            f"{commands} command recorded" if commands == 1 else f"{commands} commands recorded",
+            f"{files} file captured" if files == 1 else f"{files} files captured",
+            f"{raised} raised and SHA-256 verified",
+            f"{not_protected} NOT PROTECTED",
+        ],
+    }
+
+
 @dataclass(frozen=True)
 class GraveSummary:
     """One row of the Grave list."""
@@ -699,12 +945,14 @@ class GraveSummary:
     captured_count: int
     skipped_count: int
     epitaph: str = ""
+    short_command: str = ""
 
     def to_dict(self) -> dict:
         return {
             "event_id": self.event_id,
             "created_at": self.created_at,
             "command": self.command,
+            "short_command": self.short_command,
             "pattern_ids": list(self.pattern_ids),
             "status": self.status,
             "status_view": dict(self.status_view),
@@ -734,6 +982,7 @@ def to_grave_summary(m: Manifest) -> GraveSummary:
         captured_count=captured,
         skipped_count=skipped,
         epitaph=epitaph(m),
+        short_command=short_command(m.command, m.pattern_ids),
     )
 
 
@@ -772,7 +1021,8 @@ def to_grave_list(
 
     Keys: ``graves``, ``total``, ``shown``, ``limit``, ``status_filter``,
     ``errors``, ``count_text`` (non-empty only when fewer are shown than
-    match), ``empty``, ``empty_text`` and ``honest_statement``.
+    match), ``empty``, ``empty_text``, ``hero`` (``hero_figures`` over every
+    matching Manifest, whatever the limit) and ``honest_statement``.
     """
     wanted = _status_filter(status)
     cap = _clamp_limit(limit)
@@ -808,6 +1058,7 @@ def to_grave_list(
         "count_text": f"Showing {len(shown)} of {total} recorded destructive commands." if len(shown) < total else "",
         "empty": empty,
         "empty_text": empty_text,
+        "hero": hero_figures(matching),
         "honest_statement": HONEST_STATEMENT,
     }
 
@@ -832,8 +1083,14 @@ def _stored_copy(present: Mapping[str, bool], captured: CapturedFile) -> bool:
     return present.get(captured.path) is True
 
 
-def _captured_view(captured: CapturedFile, present: Mapping[str, bool] | None) -> dict:
+def _captured_view(
+    captured: CapturedFile,
+    present: Mapping[str, bool] | None,
+    recoverability: object = None,
+    restore_entries: Iterable[object] = (),
+) -> dict:
     view = {"path": captured.path, "size": captured.size, "digest": captured.digest}
+    view.update(outcome_glyph(recoverability, restore_entries))
     if present is not None:
         stored = _stored_copy(present, captured)
         view["blob_present"] = stored
@@ -954,6 +1211,11 @@ def to_grave_detail(
     ``outcome_reason_label``, ``current_file_matches_head`` (true, false or
     None) and ``head_label``. Timestamps stay as recorded.
 
+    Added in task 13: ``short_command`` (see ``short_command``, the full
+    ``command`` is unchanged) and, on every captured file, ``glyph`` (a key of
+    ``GLYPH_KEYS``) and ``glyph_text`` (the outcome text), derived by
+    ``outcome_glyph`` from the preview entry and the Restore_Entries of the path.
+
     Raises ``ValueError`` for a Status outside the closed set.
     """
     candidates, captured, skipped = _counts(m)
@@ -972,10 +1234,20 @@ def to_grave_detail(
     raw_tool = m.raw_tool_input_cwd
     raw_top = m.raw_top_level_cwd
 
+    records = [_restore_record_view(r) for r in _restore_records_newest_first(m.restore_records)]
+    recover_by_path: dict[object, dict] = {}
+    for e in entries:
+        recover_by_path.setdefault(e["path"], e)
+    restored_by_path: dict[object, list[dict]] = {}
+    for record in records:
+        for e in reversed(record["entries"]):  # newest first, the last entry of a record wins
+            restored_by_path.setdefault(e["path"], []).append(e)
+
     return {
         "event_id": m.event_id,
         "created_at": m.created_at,
         "command": m.command,
+        "short_command": short_command(m.command, m.pattern_ids),
         "pattern_ids": list(m.pattern_ids),
         "workspace": m.workspace,
         "git_root": m.git_root,
@@ -989,9 +1261,12 @@ def to_grave_detail(
         "candidate_count": candidates,
         "captured_count": captured,
         "skipped_count": skipped,
-        "captured_files": [_captured_view(c, blob_present) for c in m.captured_files],
+        "captured_files": [
+            _captured_view(c, blob_present, recover_by_path.get(c.path), restored_by_path.get(c.path, ()))
+            for c in m.captured_files
+        ],
         "skipped_files": [_skipped_view(s) for s in m.skipped_files],
-        "restore_records": [_restore_record_view(r) for r in _restore_records_newest_first(m.restore_records)],
+        "restore_records": records,
         "restore_empty_text": None if m.restore_records else NO_RESTORE_TEXT,
         "epitaph": epitaph(m),
         "head_note_export": HEAD_NOTE_EXPORT if exporting else None,
