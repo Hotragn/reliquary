@@ -1,0 +1,152 @@
+{
+  "event_id": "20261201T001254042879416Z-4d83d148",
+  "created_at": "2026-12-01T00:12:54.042Z",
+  "command": "git clean -fd && git status --short && echo \"status clean\"",
+  "pattern_ids": [
+    "git_clean"
+  ],
+  "workspace": "<workspace>/",
+  "git_root": "<workspace>/",
+  "base_cwd": "<workspace>/",
+  "effective_cwd": "<workspace>/",
+  "raw_tool_input_cwd": "<workspace>/",
+  "raw_top_level_cwd": "<workspace>/",
+  "status": {
+    "value": "PROTECTED",
+    "label": "PROTECTED",
+    "icon": "icon-protected",
+    "css_class": "status-protected",
+    "candle": "lit, steady",
+    "candle_text": "Candle lit and steady: every file at risk was captured.",
+    "notice": null
+  },
+  "status_reasons": [],
+  "warnings": [],
+  "candidate_count": 3,
+  "captured_count": 3,
+  "skipped_count": 0,
+  "captured_files": [
+    {
+      "path": "notes/api-ideas.md",
+      "size": 831,
+      "digest": "04afddd179174f2dfad80f605247e5cdfe6caf1e6f0e81cd7a5c576ca8d0e283",
+      "blob_present": false,
+      "stored_copy_label": "Stored copy missing at export time"
+    },
+    {
+      "path": "notes/retry-experiment.md",
+      "size": 427,
+      "digest": "1511aed1a9735302f60c95380ec2eec5b7391cbaf40ece0ece475f579591bb5e",
+      "blob_present": false,
+      "stored_copy_label": "Stored copy missing at export time"
+    },
+    {
+      "path": "notes/standup-notes.md",
+      "size": 626,
+      "digest": "c3aa2561b7f1512e454de87c6a7aa8dd3e10cf07c084bdf4084983b9fdc577f5",
+      "blob_present": false,
+      "stored_copy_label": "Stored copy missing at export time"
+    }
+  ],
+  "skipped_files": [],
+  "restore_records": [
+    {
+      "restore_id": "20261201T001307645836249Z-5106a1a9",
+      "created_at": "2026-12-01T00:13:07.645Z",
+      "overwrite": false,
+      "requested_paths": null,
+      "summary": {
+        "restored_verified": 3,
+        "restored_hash_mismatch": 0,
+        "refused_exists": 0,
+        "not_requested": 0,
+        "failed": 0
+      },
+      "entries": [
+        {
+          "path": "notes/api-ideas.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "outcome_reason_label": null,
+          "replace_committed_used": null,
+          "replace_committed_label": null,
+          "current_file_matches_head": null,
+          "head_label": "Not compared with the last commit",
+          "verified": true,
+          "badge": {
+            "text": "SHA-256 verified",
+            "css_class": "badge-verified",
+            "icon": "icon-verified",
+            "accessible_name": "Verification result: SHA-256 verified",
+            "note": "SHA-256 verifies file bytes only"
+          },
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null
+        },
+        {
+          "path": "notes/retry-experiment.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "outcome_reason_label": null,
+          "replace_committed_used": null,
+          "replace_committed_label": null,
+          "current_file_matches_head": null,
+          "head_label": "Not compared with the last commit",
+          "verified": true,
+          "badge": {
+            "text": "SHA-256 verified",
+            "css_class": "badge-verified",
+            "icon": "icon-verified",
+            "accessible_name": "Verification result: SHA-256 verified",
+            "note": "SHA-256 verifies file bytes only"
+          },
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null
+        },
+        {
+          "path": "notes/standup-notes.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "outcome_reason_label": null,
+          "replace_committed_used": null,
+          "replace_committed_label": null,
+          "current_file_matches_head": null,
+          "head_label": "Not compared with the last commit",
+          "verified": true,
+          "badge": {
+            "text": "SHA-256 verified",
+            "css_class": "badge-verified",
+            "icon": "icon-verified",
+            "accessible_name": "Verification result: SHA-256 verified",
+            "note": "SHA-256 verifies file bytes only"
+          },
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null
+        }
+      ],
+      "badge_note": "SHA-256 verifies file bytes only"
+    }
+  ],
+  "restore_empty_text": null,
+  "epitaph": "Here lie 3 files, raised and verified",
+  "head_note_export": "Comparison with the last commit is shown only as recorded when a file was restored. No live comparison was made for this export.",
+  "recoverability": [],
+  "recoverability_checked": false,
+  "can_be_raised_count": 0,
+  "can_be_raised_text": "Whether files can be raised was not checked.",
+  "raise_control": {
+    "disabled": true,
+    "note": "Raise is disabled in this read-only export. Use the reliquary CLI or MCP server on the machine that holds the Store."
+  },
+  "export": true,
+  "export_target_note": "The target location was not checked, so this does not show that a file can be raised.",
+  "ignored_files_statement": "Files ignored by git are skipped by default and are listed as skipped.",
+  "verification_scope_note": "SHA-256 verifies file bytes only",
+  "honest_statement": "Tested on kiro-cli 3.8.0 (V3) on Linux only"
+}

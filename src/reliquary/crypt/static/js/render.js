@@ -221,7 +221,7 @@
   }
 
   // Fallback only, for an export written before banner_text existed.
-  var EXPORT_BANNER_FALLBACK = "Static export, read only. Raise is disabled here.";
+  var EXPORT_BANNER_FALLBACK = "Static export, read only. Restoring files is disabled here.";
 
   /* The banner is persistent: it has no dismiss control and is never hidden
      again once shown. First line: banner_text from data/graves.json, verbatim.

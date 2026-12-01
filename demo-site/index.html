@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<!--
+DOM CONTRACT for js/api.js, js/data.js, js/render.js and js/app.js.
+Keep this block aligned with the static front end section of design.md.
+No inline script, no inline style, no external URLs. Asset paths are
+relative: the Crypt_Server serves this page at "/" and the assets under
+"/static/", so the links below start with "static/". An Export_Site must
+therefore keep the assets under a "static/" folder next to index.html.
+
+CONFIG
+  script#reliquary-config (type application/json): the Crypt_Server replaces
+  the text __RELIQUARY_CONFIG__ with {"mode":"live","session_token":"...",
+  "api_base":"/api"}. In an Export_Site the placeholder stays or the exporter
+  writes {"mode":"export","data_base":"data"}. If the text is not valid JSON
+  or is still the placeholder, app.js treats the page as export mode and
+  reads data/graves.json and data/graves/ID.json.
+  body[data-mode]: app.js sets "live" or "export" once at startup.
+
+STATIC LANDMARKS AND TEXT (do not rebuild, only show or hide)
+  a.skip-link                 skip to main content
+  header#site-header          banner; contains h1#app-title and p#app-intro
+  div.crypt-banner [aria-hidden]  decorative moonlit header with candles and a
+                              moon, inside div.shell below the export banner
+  details#legend              static candle legend, text for every Status
+  div#export-banner [hidden]  export mode only, the first element inside
+                              div.shell, above the moon header and the h1. It
+                              has no dismiss control and is never hidden once
+                              shown. p#export-banner-text holds banner_text from
+                              data/graves.json verbatim (a fixed fallback for an
+                              older export). p#export-banner-meta holds the
+                              export time as a time element in local time and
+                              the redaction statement. Live mode never shows it.
+  div.fog [aria-hidden]       decorative fog layers behind the page, fixed,
+                              no text, no pointer events. First child of body
+                              after the sprite.
+  main#main (tabindex -1)     holds the two views below, only one visible
+  footer#site-footer          holds p#honest-statement (always visible)
+
+LIST VIEW  section#list-view
+  h2#list-heading
+  form#filter-form > select#status-filter (listen for change; also call
+      preventDefault on the form submit event, no inline handlers exist)
+      option values: "" (all), PROTECTED, PARTIAL, NOT_PROTECTED, NOTHING_AT_RISK
+  p#list-count (role status)  "shown N of total" text, empty when N equals total
+  p#loading [hidden]          loading text
+  p#list-empty [hidden]       static empty state, toggle hidden only
+  ul#grave-list               one li.grave per Grave
+  div#list-errors-wrap [hidden] > ul#list-errors: one li.unreadable per bad
+      Manifest, with span.unreadable-path and span.unreadable-reason
+  div#load-errors [hidden] role alert > ul#load-error-list: export mode, one
+      li per file that failed to load, naming the file
+
+DETAIL VIEW  section#detail-view [hidden]
+  nav#detail-nav > button#back-button
+  h2#detail-heading (tabindex -1, receives focus when the view opens)
+  p#detail-epitaph [hidden]   the epitaph line from view.py, engraved italic
+  div#ghost-slot [hidden] aria-hidden  decorative; render.js puts span.ghost
+                              here after a Raise whose response.ghost is true,
+                              and removes it again. Never holds text.
+  div#detail-status           status panel: div.status-panel.STATUS_CLASS
+  dl#detail-meta              command, pattern ids, event id, time, workspace,
+                              git root, effective cwd
+  div#detail-warnings [hidden] manifest warnings, ul of li.warning
+  dl#detail-counts            candidates, captured, skipped counts
+  ul#captured-list            li.file-item per captured file
+  ul#skipped-list             li.file-item per skipped file
+  p#skipped-empty [hidden]    optional empty text
+  ul#recoverability-list      li.file-item per previewed file
+  p#can-raise-count           "N files can be raised" text
+  button#raise-button         the Raise control (type button); set disabled and
+                              aria-disabled when there are zero captured files
+                              or in export mode
+  p#raise-note                text explaining a disabled Raise control
+  p#head-note-export [hidden] export mode only: head_note_export from the data
+  div#restore-records         one div.restore-record per Restore_Record
+  p#restore-empty [hidden]    "no restore has been recorded" text
+  p#ignored-files-note        static text, always visible
+
+RAISE DIALOG  dialog#raise-dialog (opened with showModal)
+  h2#raise-dialog-title, p#raise-dialog-desc
+  p#raise-overwrite-note      replace textContent with the view text
+  p#raise-counts              restorable and refused counts
+  div#raise-head-block [hidden]  p#raise-head-explanation holds head_explanation
+                              verbatim, shown only when the data has it. Text
+                              only: the crypt has no overwrite or replace control.
+  ul#raise-entries            li.raise-entry per file, data-path on the li,
+                              an input type checkbox (checked when the entry
+                              is in default_selected) with a label, plus
+                              span.recover-label and span.outcome-reason
+  p#raise-nothing [hidden]    "nothing would be restored" text, toggle hidden
+  p#raise-status              in flight text, role status
+  div#raise-warnings [hidden] ul of li.warning (recorded false, hash mismatch)
+  ul#raise-results [hidden]   per file results after a Raise, li.raise-result
+                              with span.file-path, span.outcome, span.badge
+                              and p.badge-note
+  button#raise-confirm        starts disabled; disabled while in flight
+  button#raise-close          Cancel or Close; focus returns to #raise-button
+
+LIVE REGION
+  div#live-region (role status, aria-live polite, visually hidden): set
+  textContent to the Raise summary announcement.
+
+CLASSES USED WHEN BUILDING DOM (all styled in css/theme.css)
+  Status:  status-protected status-partial status-not-protected
+           status-nothing-at-risk (from the view model css_class). Put the class
+           on li.grave, div.status-panel and span.status-chip. Chip markup:
+           span.status-chip.STATUS_CLASS > svg.icon.status-icon > use, then
+           span.status-label with the exact label text. Icon id is
+           "icon-" plus the css_class without its "status-" prefix:
+           icon-protected, icon-partial, icon-not-protected,
+           icon-nothing-at-risk. Also put data-status on li.grave.
+  Time:    every timestamp is a time element built by js/time.js (class
+           local-time): local time plus zone abbreviation as text, the raw value
+           in datetime and title, and a visually hidden sentence with the raw
+           value. An unparsable value is shown as recorded (local-time-raw).
+  Candle:  span.grave-candle [aria-hidden] > span.candle-smoke, .candle-flame,
+           .candle-wick, .candle-wax. First child of li.grave and of
+           div.status-panel. Its look follows the Status class of the parent.
+  Epitaph: p.epitaph (engraved italic) from the epitaph field, per Grave card.
+  Card:    li.grave (data-event-id, data-status), div.grave-head,
+           h3.grave-title > a.grave-open (href "#/grave/EVENT_ID"),
+           code.grave-command, dl.grave-meta, div.meta-item, ul.pattern-ids >
+           li.pattern-id, ul.grave-counts > li.count > span.count-label and
+           span.count-value, p.candle-text
+  Detail:  ul.reason-list > li.reason-item > span.reason-code and
+           span.reason-message, div.not-protected-notice, ul.file-list,
+           li.file-item, code.file-path, span.file-meta, code.digest,
+           span.skip-label, span.file-note (export stored copy label),
+           span.replaced-label (restore entry that replaced a file identical to
+           the last commit), span.head-label (comparison with the last commit),
+           p.statement (fixed statements), span.plain-term, .muted, .mono
+  Recover: span.recover-label with one of recover-can (can be raised),
+           recover-refused (refused_exists, outside_workspace),
+           recover-blocked (blob_missing, not_captured and anything else)
+  Badges:  span.badge.badge-verified, .badge-not-verified, .badge-not-restored
+           (chosen from verified true, false, null). Markup: svg.icon > use
+           with href icon-verified, icon-not-verified or icon-not-restored,
+           then span.badge-text with the exact badge text. Follow each badge
+           group with p.badge-note "SHA-256 verifies file bytes only".
+  Alerts:  div.alert (errors), li.warning or p.warning (warnings). Start
+           their text with a word such as "Error" or "Warning" so meaning
+           never depends on color.
+  Buttons: button.btn, plus .btn-primary for Raise and confirm.
+
+Script order (all deferred): api.js, data.js, time.js, render.js, app.js.
+
+HIDING: use the hidden attribute only. Never use inline style.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Reliquary Crypt (recorded commands)</title>
+<link rel="stylesheet" href="static/css/theme.css">
+</head>
+<body data-mode="live">
+
+<!-- Icon sprite. Decorative, referenced with use href="#icon-name". -->
+<svg class="sprite" aria-hidden="true" focusable="false" width="0" height="0">
+  <symbol id="icon-protected" viewBox="0 0 24 24">
+    <path d="M12 1.5c2.7 3.1 3.8 5.2 3.8 7a3.8 3.8 0 0 1-7.6 0c0-1.8 1.1-3.9 3.8-7z" fill="currentColor"/>
+    <rect x="8" y="12.5" width="8" height="8.5" rx="1" fill="none" stroke="currentColor" stroke-width="2"/>
+    <path d="M5 22.5h14" fill="none" stroke="currentColor" stroke-width="2"/>
+  </symbol>
+  <symbol id="icon-partial" viewBox="0 0 24 24">
+    <path d="M14 5.5c1.4 1.7 2 3 2 4.2a2.8 2.8 0 0 1-5.6 0c0-1 .5-1.8 1.2-2.5.2.9.7 1.3 1.2 1.4-.3-1.1-.2-2 1.2-3.1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="8" y="12.5" width="8" height="8.5" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2"/>
+    <path d="M5 22.5h14" fill="none" stroke="currentColor" stroke-width="2"/>
+    <circle cx="18.5" cy="16" r="1.5" fill="currentColor"/>
+  </symbol>
+  <symbol id="icon-not-protected" viewBox="0 0 24 24">
+    <path d="M8.2 1.5h7.6l6.7 6.7v7.6l-6.7 6.7H8.2l-6.7-6.7V8.2z" fill="currentColor"/>
+    <path class="icon-cut" d="M8 8l8 8M16 8l-8 8" fill="none" stroke-width="3" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-nothing-at-risk" viewBox="0 0 24 24">
+    <path d="M12 6v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    <rect x="8" y="11.5" width="8" height="9.5" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="1 3" stroke-linecap="round"/>
+    <path d="M5 22.5h14" fill="none" stroke="currentColor" stroke-width="2"/>
+  </symbol>
+  <symbol id="icon-verified" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/>
+    <path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-not-verified" viewBox="0 0 24 24">
+    <path d="M12 2L23 21H1z" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/>
+    <path class="icon-cut" d="M12 9v5.5M12 17.5v.5" fill="none" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-not-restored" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/>
+    <path d="M8 12h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+</svg>
+
+<!-- Decorative fog behind the page. Fixed, no text, ignored by assistive technology. -->
+<div class="fog" aria-hidden="true">
+  <span class="fog-layer fog-a"></span>
+  <span class="fog-layer fog-b"></span>
+  <span class="fog-layer fog-c"></span>
+</div>
+
+<a class="skip-link" href="#main">Skip to main content</a>
+
+<div class="shell">
+
+  <!-- Export mode only: persistent, no dismiss control, above the moon header and the page heading. -->
+  <div id="export-banner" class="export-banner" role="region" aria-label="Static snapshot notice" hidden>
+    <p id="export-banner-text" class="export-banner-text">Static export, read only. Restoring files is disabled here.</p>
+    <p id="export-banner-meta" class="export-banner-meta"></p>
+  </div>
+
+  <div class="crypt-banner" aria-hidden="true">
+    <span class="banner-moon"></span>
+    <span class="banner-candle banner-candle-a"></span>
+    <span class="banner-candle banner-candle-b"></span>
+    <span class="banner-candle banner-candle-c"></span>
+    <span class="banner-candle banner-candle-d"></span>
+    <span class="banner-candle banner-candle-e"></span>
+  </div>
+
+  <header id="site-header" class="site-header">
+    <h1 id="app-title">Reliquary <span class="title-crypt">Crypt</span> <span class="plain-term">(recorded commands)</span></h1>
+    <p id="app-intro" class="intro">Each <strong>Grave</strong> <span class="plain-term">(destructive command)</span> below is a shell command the hook recorded. A <strong>Raise</strong> <span class="plain-term">(restore files)</span> brings back captured files and never overwrites an existing file.</p>
+    <details id="legend" class="legend" open>
+      <summary>What the candle means</summary>
+      <ul class="legend-list">
+        <li class="legend-item status-protected">
+          <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-protected"></use></svg>
+          <span><strong>PROTECTED</strong>: candle lit and steady. Every file at risk was captured.</span>
+        </li>
+        <li class="legend-item status-partial">
+          <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-partial"></use></svg>
+          <span><strong>PARTIAL</strong>: candle guttering. Some files were captured and some were skipped.</span>
+        </li>
+        <li class="legend-item status-not-protected">
+          <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-not-protected"></use></svg>
+          <span><strong>NOT PROTECTED</strong>: candle extinguished. Nothing from this command can be relied on.</span>
+        </li>
+        <li class="legend-item status-nothing-at-risk">
+          <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-nothing-at-risk"></use></svg>
+          <span><strong>NOTHING AT RISK</strong>: candle unlit, no marker. No files were at risk.</span>
+        </li>
+      </ul>
+    </details>
+    <noscript><p class="alert">Error: this page needs JavaScript to list the recorded commands.</p></noscript>
+  </header>
+
+  <main id="main" class="main" tabindex="-1">
+
+    <section id="list-view" class="view" aria-labelledby="list-heading">
+      <h2 id="list-heading">Graves</h2>
+
+      <form id="filter-form" class="filter" aria-label="Filter by status">
+        <label for="status-filter">Status</label>
+        <select id="status-filter" name="status">
+          <option value="">All statuses</option>
+          <option value="PROTECTED">PROTECTED</option>
+          <option value="PARTIAL">PARTIAL</option>
+          <option value="NOT_PROTECTED">NOT PROTECTED</option>
+          <option value="NOTHING_AT_RISK">NOTHING AT RISK</option>
+        </select>
+      </form>
+
+      <p id="list-count" class="list-count" role="status"></p>
+      <p id="loading" class="muted" hidden>Loading recorded commands.</p>
+      <p id="list-empty" class="empty" hidden>No destructive commands have been recorded.</p>
+
+      <div id="load-errors" class="alert" role="alert" hidden>
+        <p class="alert-title">Error: some data could not be loaded.</p>
+        <ul id="load-error-list" class="plain-list"></ul>
+      </div>
+
+      <ul id="grave-list" class="grave-list"></ul>
+
+      <div id="list-errors-wrap" class="alert" hidden>
+        <p class="alert-title">Unreadable records</p>
+        <ul id="list-errors" class="plain-list"></ul>
+      </div>
+    </section>
+
+    <section id="detail-view" class="view" aria-labelledby="detail-heading" hidden>
+      <nav id="detail-nav" class="detail-nav" aria-label="Back to the list">
+        <button id="back-button" type="button" class="btn">Back to the list</button>
+      </nav>
+
+      <h2 id="detail-heading" tabindex="-1">Grave</h2>
+      <p id="detail-epitaph" class="epitaph epitaph-detail" hidden></p>
+      <div id="ghost-slot" class="ghost-slot" aria-hidden="true" hidden></div>
+
+      <div id="detail-status"></div>
+
+      <section class="detail-section" aria-labelledby="meta-heading">
+        <h3 id="meta-heading">Details</h3>
+        <dl id="detail-meta" class="meta-list"></dl>
+        <div id="detail-warnings" class="warning-box" hidden></div>
+      </section>
+
+      <section class="detail-section" aria-labelledby="counts-heading">
+        <h3 id="counts-heading">Counts</h3>
+        <dl id="detail-counts" class="count-grid"></dl>
+      </section>
+
+      <section class="detail-section" aria-labelledby="captured-heading">
+        <h3 id="captured-heading">Captured files</h3>
+        <ul id="captured-list" class="file-list"></ul>
+      </section>
+
+      <section class="detail-section" aria-labelledby="skipped-heading">
+        <h3 id="skipped-heading">Skipped files</h3>
+        <ul id="skipped-list" class="file-list"></ul>
+        <p id="skipped-empty" class="muted" hidden>No files were skipped.</p>
+        <p id="ignored-files-note" class="statement">Files ignored by git are skipped by default and are listed as skipped.</p>
+      </section>
+
+      <section class="detail-section" aria-labelledby="recover-heading">
+        <h3 id="recover-heading">Recoverability</h3>
+        <ul id="recoverability-list" class="file-list"></ul>
+        <p id="can-raise-count" class="statement"></p>
+      </section>
+
+      <section class="detail-section raise-panel" aria-labelledby="raise-heading">
+        <h3 id="raise-heading">Raise <span class="plain-term">(restore files)</span></h3>
+        <p><button id="raise-button" type="button" class="btn btn-primary">Raise files</button></p>
+        <p id="raise-note" class="muted"></p>
+      </section>
+
+      <section class="detail-section" aria-labelledby="history-heading">
+        <h3 id="history-heading">Restore history</h3>
+        <p id="head-note-export" class="statement" hidden></p>
+        <div id="restore-records"></div>
+        <p id="restore-empty" class="muted" hidden>No restore has been recorded for this Grave.</p>
+      </section>
+    </section>
+
+  </main>
+
+  <footer id="site-footer" class="site-footer">
+    <p id="honest-statement" class="honest">Tested on kiro-cli 3.8.0 (V3) on Linux only</p>
+  </footer>
+
+</div>
+
+<dialog id="raise-dialog" class="raise-dialog" aria-labelledby="raise-dialog-title" aria-describedby="raise-dialog-desc">
+  <div class="dialog-body">
+    <h2 id="raise-dialog-title">Raise preview</h2>
+    <p id="raise-dialog-desc" class="muted">Review what will happen, choose files, then confirm.</p>
+    <p id="raise-overwrite-note" class="statement">Existing files will not be overwritten</p>
+    <p id="raise-counts" class="raise-counts"></p>
+    <div id="raise-head-block" class="head-block" hidden>
+      <p class="head-block-title">Files identical to the last commit</p>
+      <p id="raise-head-explanation" class="head-explanation"></p>
+    </div>
+    <ul id="raise-entries" class="file-list"></ul>
+    <p id="raise-nothing" class="warning" hidden>Warning: nothing would be restored.</p>
+    <p id="raise-status" class="muted" role="status"></p>
+    <div id="raise-warnings" class="warning-box" hidden></div>
+    <ul id="raise-results" class="file-list" hidden></ul>
+    <div class="dialog-actions">
+      <button id="raise-confirm" type="button" class="btn btn-primary" disabled aria-disabled="true">Confirm Raise</button>
+      <button id="raise-close" type="button" class="btn">Cancel</button>
+    </div>
+    <p class="honest">Tested on kiro-cli 3.8.0 (V3) on Linux only</p>
+  </div>
+</dialog>
+
+<div id="live-region" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<script id="reliquary-config" type="application/json">{"mode":"export","data_base":"data"}</script>
+<script src="static/js/api.js" defer></script>
+<script src="static/js/data.js" defer></script>
+<script src="static/js/time.js" defer></script>
+<script src="static/js/render.js" defer></script>
+<script src="static/js/app.js" defer></script>
+</body>
+</html>
