@@ -1759,6 +1759,18 @@
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796082838284
       }
+    ],
+    "14.1 Rename to `current_file_matches_head`, keep `matches_head` as a deprecated alias, and reword the preview message": [
+      {
+        "executionId": "949dc4b9-a053-4efd-bc5e-487c20a4de16",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796084363236
+      },
+      {
+        "executionId": "949dc4b9-a053-4efd-bc5e-487c20a4de16",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796084365205
+      }
     ]
   }
 }
