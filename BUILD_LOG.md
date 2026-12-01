@@ -46,3 +46,11 @@ How Reliquary was built, and which Kiro feature did what. Times are America/Detr
   - `usage-ledger`: Stop hook. Records `/usage` to `build-logs/usage-ledger.jsonl`, at most every 10 minutes.
   The session that wrote the hooks fired all four of them.
 - 20:20. **Headless Kiro, claude-haiku-5.5: eval/README.md trial counts fixed.** In this session the hooks fired as well. redaction-check passed eval/README.md as clean, fast-tests skipped because `src/` was unchanged, and usage-ledger was rate limited.
+- 19:30 to 20:44. **Crypt spec, two polish passes (spec tasks 12 and 13, one sub-agent each).**
+  - Pass 1: viewer-local times with the zone shown, the replace_committed fields, a banner on the static export, headstone cards and epitaphs.
+  - Pass 2: an inline-SVG moonlit cemetery gate. The summary counts on it are computed from the data. Headstones are laid out in a grid on a ground line, and NOT PROTECTED shows as a cracked, unlit red stone. The detail view opens like a crypt.
+  - New properties 80 to 92. All motion stops under prefers-reduced-motion.
+- 20:45. Screenshots in `docs/img/`, taken with Playwright against Chrome.
+  - 01 and 02: the static export of the 16 clean-run trial manifests.
+  - 03 to 07: live mode on a local demo store. These came from manual hook runs in `/tmp/crypt-demo`, not Kiro trials. One of each: PROTECTED, NOT_PROTECTED (`rm -rf $(cat stale-dirs.txt)`, unresolvable target) and NOTHING_AT_RISK.
+  - A real Raise from the UI restored both notes, and the dialog showed SHA-256 verified. The captures turned up small layout issues, which went back to Kiro as a fix pass.
