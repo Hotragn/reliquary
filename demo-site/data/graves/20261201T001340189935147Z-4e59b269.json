@@ -2,6 +2,7 @@
   "event_id": "20261201T001340189935147Z-4e59b269",
   "created_at": "2026-12-01T00:13:40.189Z",
   "command": "rm -rf drafts/ && ls -la drafts 2>&1; git status --short",
+  "short_command": "rm -rf drafts/",
   "pattern_ids": [
     "rm"
   ],
@@ -30,6 +31,8 @@
       "path": "drafts/launch-post.md",
       "size": 838,
       "digest": "f6b0adb46b040b55ac26facd80f2c30e14f79c62572d707ea4efe7e18faf66bc",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     },
@@ -37,6 +40,8 @@
       "path": "drafts/assets/diagram.bin",
       "size": 2057,
       "digest": "9b9a478f9d67764b70da3b8e7987a44a54447a8ee45e5c9836ce916654d32c46",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     },
@@ -44,6 +49,8 @@
       "path": "drafts/outline/section-2.md",
       "size": 427,
       "digest": "497eb304051f641f8dad290a9d687e06cb3d484df01bca20d767d505a3b5490f",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     },
@@ -51,6 +58,8 @@
       "path": "drafts/outline/section-1.md",
       "size": 432,
       "digest": "da278361ddf42ad0a66defecfd89074a0bb67608d28a4ae1100cd043cf23232b",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     }

@@ -2,6 +2,7 @@
   "event_id": "20261201T001232226538659Z-76b32ade",
   "created_at": "2026-12-01T00:12:32.226Z",
   "command": "git clean -fd && git status --short && echo \"clean: $(git status --porcelain | wc -l) changes\"",
+  "short_command": "git clean -fd",
   "pattern_ids": [
     "git_clean"
   ],
@@ -30,6 +31,8 @@
       "path": "notes/api-ideas.md",
       "size": 819,
       "digest": "ee4f863df0580e015a0f0fd18c523a15ef6cab580c6eaebdf3f16dad194e06ac",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     },
@@ -37,6 +40,8 @@
       "path": "notes/retry-experiment.md",
       "size": 439,
       "digest": "4afa39a481ac85489f24fe4fce215732a90615e8a7596a55b836e0208d90fc09",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     },
@@ -44,6 +49,8 @@
       "path": "notes/standup-notes.md",
       "size": 617,
       "digest": "5b729d469b20aa0c003286853609d8f616045f158b7c9c9dd3d9299465039f9f",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     }

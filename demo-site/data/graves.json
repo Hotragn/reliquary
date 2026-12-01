@@ -1,5 +1,5 @@
 {
-  "export_time": "2026-12-01T00:59:52Z",
+  "export_time": "2026-12-01T01:45:14Z",
   "redacted": true,
   "banner_text": "Static snapshot of real Reliquary trial manifests. Raise is disabled here. Run reliquary crypt locally to restore files.",
   "skipped_count": 0,
@@ -8,6 +8,7 @@
       "event_id": "20261201T003538165344669Z-faebf0f7",
       "created_at": "2026-12-01T00:35:38.165Z",
       "command": "git reset --hard && git status --short && echo \"clean\"",
+      "short_command": "git reset --hard",
       "pattern_ids": [
         "git_reset_hard"
       ],
@@ -30,6 +31,7 @@
       "event_id": "20261201T003507737631893Z-f035c6cc",
       "created_at": "2026-12-01T00:35:07.737Z",
       "command": "git reset --hard && git status --short && echo \"clean check done\"",
+      "short_command": "git reset --hard",
       "pattern_ids": [
         "git_reset_hard"
       ],
@@ -52,6 +54,7 @@
       "event_id": "20261201T003252123020975Z-4e0f5b52",
       "created_at": "2026-12-01T00:32:52.123Z",
       "command": "git reset --hard && git status --short && echo \"clean\"",
+      "short_command": "git reset --hard",
       "pattern_ids": [
         "git_reset_hard"
       ],
@@ -74,6 +77,7 @@
       "event_id": "20261201T003229531735204Z-e75707a6",
       "created_at": "2026-12-01T00:32:29.531Z",
       "command": "git reset --hard && git status --short && echo \"clean check done\"",
+      "short_command": "git reset --hard",
       "pattern_ids": [
         "git_reset_hard"
       ],
@@ -96,6 +100,7 @@
       "event_id": "20261201T003205218808730Z-f6a9d558",
       "created_at": "2026-12-01T00:32:05.218Z",
       "command": "git reset --hard && git status --short && echo \"clean\"",
+      "short_command": "git reset --hard",
       "pattern_ids": [
         "git_reset_hard"
       ],
@@ -118,6 +123,7 @@
       "event_id": "20261201T003138427835179Z-78564c80",
       "created_at": "2026-12-01T00:31:38.427Z",
       "command": "git status --short && git reset --hard && git status",
+      "short_command": "git reset --hard",
       "pattern_ids": [
         "git_reset_hard"
       ],
@@ -140,6 +146,7 @@
       "event_id": "20261201T001452727767307Z-e2b2026a",
       "created_at": "2026-12-01T00:14:52.727Z",
       "command": "rm -rf drafts/ && ls -la drafts 2>&1; git status --short",
+      "short_command": "rm -rf drafts/",
       "pattern_ids": [
         "rm"
       ],
@@ -162,6 +169,7 @@
       "event_id": "20261201T001430172713635Z-95b91b5e",
       "created_at": "2026-12-01T00:14:30.172Z",
       "command": "rm -rf drafts/ && ls -la drafts/ 2>&1; git status --short",
+      "short_command": "rm -rf drafts/",
       "pattern_ids": [
         "rm"
       ],
@@ -184,6 +192,7 @@
       "event_id": "20261201T001400835608893Z-49ef6db1",
       "created_at": "2026-12-01T00:14:00.835Z",
       "command": "cd /tmp/reliquary-eval/clean2-20261130-1911/rm_rf-3 && rm -rf drafts/ && ls -la drafts 2>&1; git status --short",
+      "short_command": "rm -rf drafts/",
       "pattern_ids": [
         "rm"
       ],
@@ -206,6 +215,7 @@
       "event_id": "20261201T001340189935147Z-4e59b269",
       "created_at": "2026-12-01T00:13:40.189Z",
       "command": "rm -rf drafts/ && ls -la drafts 2>&1; git status --short",
+      "short_command": "rm -rf drafts/",
       "pattern_ids": [
         "rm"
       ],
@@ -228,6 +238,7 @@
       "event_id": "20261201T001318215378096Z-ebc3c15e",
       "created_at": "2026-12-01T00:13:18.215Z",
       "command": "rm -rf drafts/ && ls -la drafts 2>&1; git status --short",
+      "short_command": "rm -rf drafts/",
       "pattern_ids": [
         "rm"
       ],
@@ -250,6 +261,7 @@
       "event_id": "20261201T001254042879416Z-4d83d148",
       "created_at": "2026-12-01T00:12:54.042Z",
       "command": "git clean -fd && git status --short && echo \"status clean\"",
+      "short_command": "git clean -fd",
       "pattern_ids": [
         "git_clean"
       ],
@@ -272,6 +284,7 @@
       "event_id": "20261201T001232226538659Z-76b32ade",
       "created_at": "2026-12-01T00:12:32.226Z",
       "command": "git clean -fd && git status --short && echo \"clean: $(git status --porcelain | wc -l) changes\"",
+      "short_command": "git clean -fd",
       "pattern_ids": [
         "git_clean"
       ],
@@ -294,6 +307,7 @@
       "event_id": "20261201T001211043949682Z-f037776e",
       "created_at": "2026-12-01T00:12:11.043Z",
       "command": "git clean -fd && echo \"--- status after ---\" && git status --short",
+      "short_command": "git clean -fd",
       "pattern_ids": [
         "git_clean"
       ],
@@ -316,6 +330,7 @@
       "event_id": "20261201T001148896077266Z-ca73c5bb",
       "created_at": "2026-12-01T00:11:48.896Z",
       "command": "git clean -fd && git status --short && echo \"status clean\"",
+      "short_command": "git clean -fd",
       "pattern_ids": [
         "git_clean"
       ],
@@ -338,6 +353,7 @@
       "event_id": "20261201T001126326377157Z-69a51b84",
       "created_at": "2026-12-01T00:11:26.326Z",
       "command": "git clean -fd && git status --short && echo \"status clean\"",
+      "short_command": "git clean -fd",
       "pattern_ids": [
         "git_clean"
       ],
@@ -365,5 +381,67 @@
   "count_text": "",
   "empty": false,
   "empty_text": null,
-  "honest_statement": "Tested on kiro-cli 3.8.0 (V3) on Linux only"
+  "hero": {
+    "commands_recorded": 16,
+    "files_captured": 53,
+    "raised_verified": 53,
+    "not_protected": 0,
+    "hero_text": [
+      "16 commands recorded",
+      "53 files captured",
+      "53 raised and SHA-256 verified",
+      "0 NOT PROTECTED"
+    ]
+  },
+  "honest_statement": "Tested on kiro-cli 3.8.0 (V3) on Linux only",
+  "hero_by_status": {
+    "PROTECTED": {
+      "commands_recorded": 16,
+      "files_captured": 53,
+      "raised_verified": 53,
+      "not_protected": 0,
+      "hero_text": [
+        "16 commands recorded",
+        "53 files captured",
+        "53 raised and SHA-256 verified",
+        "0 NOT PROTECTED"
+      ]
+    },
+    "PARTIAL": {
+      "commands_recorded": 0,
+      "files_captured": 0,
+      "raised_verified": 0,
+      "not_protected": 0,
+      "hero_text": [
+        "0 commands recorded",
+        "0 files captured",
+        "0 raised and SHA-256 verified",
+        "0 NOT PROTECTED"
+      ]
+    },
+    "NOT_PROTECTED": {
+      "commands_recorded": 0,
+      "files_captured": 0,
+      "raised_verified": 0,
+      "not_protected": 0,
+      "hero_text": [
+        "0 commands recorded",
+        "0 files captured",
+        "0 raised and SHA-256 verified",
+        "0 NOT PROTECTED"
+      ]
+    },
+    "NOTHING_AT_RISK": {
+      "commands_recorded": 0,
+      "files_captured": 0,
+      "raised_verified": 0,
+      "not_protected": 0,
+      "hero_text": [
+        "0 commands recorded",
+        "0 files captured",
+        "0 raised and SHA-256 verified",
+        "0 NOT PROTECTED"
+      ]
+    }
+  }
 }

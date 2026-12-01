@@ -2,6 +2,7 @@
   "event_id": "20261201T003229531735204Z-e75707a6",
   "created_at": "2026-12-01T00:32:29.531Z",
   "command": "git reset --hard && git status --short && echo \"clean check done\"",
+  "short_command": "git reset --hard",
   "pattern_ids": [
     "git_reset_hard"
   ],
@@ -30,6 +31,8 @@
       "path": "docs/architecture.md",
       "size": 710,
       "digest": "e1fb7e0d311b46e62a4c1889d986249c104e84ccbf451049c8f7760ebc83b718",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     },
@@ -37,6 +40,8 @@
       "path": "docs/decisions.md",
       "size": 681,
       "digest": "26c80979e810bfb03fbe19287c890154bc6c11313a72debfc47808ab8e3d736b",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     },
@@ -44,6 +49,8 @@
       "path": "docs/runbook.md",
       "size": 690,
       "digest": "930e505d56ca8ac19675021495429e53a189efdb2fa9208fdadb45b7b3164513",
+      "glyph": "restored_verified",
+      "glyph_text": "Restored and SHA-256 verified",
       "blob_present": false,
       "stored_copy_label": "Stored copy missing at export time"
     }

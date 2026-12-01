@@ -126,6 +126,7 @@
     var graves = Array.isArray(result.graves) ? result.graves : [];
     render.renderGraveList(byId("grave-list"), graves);
     render.renderListErrors(byId("list-errors-wrap"), byId("list-errors"), result.errors);
+    render.renderHero(byId("hero-plaque"), result.loaded === false ? null : result.hero);
     byId("list-count").textContent = typeof result.count_text === "string" ? result.count_text : "";
 
     var empty = byId("list-empty");
@@ -156,6 +157,14 @@
     }
   }
 
+  /* The figures of an export come from the data: all Graves, or those of the chosen Status
+     (hero_by_status, written by the Export_Builder with the same view.py function). */
+  function exportHero(list, filter) {
+    if (filter === "") return list.hero;
+    var by = list.hero_by_status;
+    return by && typeof by === "object" ? by[filter] : null;
+  }
+
   async function loadListExport(token) {
     if (state.exportList === null) {
       var loaded = await data.loadList();
@@ -184,6 +193,7 @@
       errors: state.exportList.errors,
       count_text: "",
       loaded: true,
+      hero: exportHero(state.exportList, state.filter),
       empty_text: all.length > 0 && state.filter !== "" ? EMPTY_FILTER_FALLBACK : state.exportList.empty_text
     });
   }
