@@ -3463,3 +3463,67 @@ def test_redaction_keeps_short_command_glyphs_and_changes_no_hero_count(m: Manif
     ]
     hero = view.hero_figures([m])
     assert all(isinstance(hero[k], int) for k in ("commands_recorded", "files_captured", "raised_verified", "not_protected"))
+
+
+# ---------------------------------------------------------------------------
+# Task 14: Raise dialog and detail fixes from a live Raise (Properties 93 and up)
+# ---------------------------------------------------------------------------
+
+_NOT_GIT_RESET = "Not a git reset case"
+
+
+def _expected_preview_label(compared: bool | None, outcome: str, reason: str | None) -> str:
+    """The rule of Requirement 26.6, written independently of view.py."""
+    if compared is None and outcome == "restored_verified" and reason is None:
+        return _NOT_GIT_RESET
+    return HEAD_LABELS[compared]
+
+
+@PBT
+@given(
+    outcome=st.sampled_from([o.value for o in Outcome]),
+    reason=st.one_of(st.none(), st.sampled_from([r.value for r in OutcomeReason])),
+    new=flag_or_absent,
+    old=flag_or_absent,
+    shape=st.sampled_from(["dict", "object"]),
+)
+def test_preview_comparison_label_is_not_a_git_reset_case_only_when_the_target_does_not_exist(
+    outcome: str, reason: str | None, new: Any, old: Any, shape: str
+) -> None:
+    # Feature: crypt-dashboard, Property 93: A preview entry with no file at the target is labelled "Not a git reset case"
+    # **Validates: Requirements 26.6**
+    entry = _compare_entry("synthetic/a.txt", new, old, shape=shape)
+    if shape == "dict":
+        entry["outcome"], entry["outcome_reason"] = outcome, reason
+    else:
+        entry.outcome, entry.outcome_reason = outcome, reason
+    compared = _expected_comparison(new, old)
+
+    shown = view.to_raise_preview({"event_id": "synthetic-event", "entries": [entry]}, captured_count=1)["entries"][0]
+    assert shown["head_label"] == _expected_preview_label(compared, outcome, reason)
+    # The data is untouched: the comparison value is the one the Restore_Engine reported.
+    assert shown["current_file_matches_head"] is compared
+    assert (shown["outcome"], shown["outcome_reason"]) == (outcome, reason)
+    # The new wording is never used for an entry that has a comparison or a refusal reason.
+    if shown["head_label"] == _NOT_GIT_RESET:
+        assert compared is None and outcome == "restored_verified" and reason is None
+
+
+def test_not_a_git_reset_case_is_a_fixed_dash_free_text_and_head_label_is_unchanged() -> None:
+    # Feature: crypt-dashboard, Property 93: A preview entry with no file at the target is labelled "Not a git reset case"
+    # **Validates: Requirements 26.6**
+    assert view.HEAD_LABEL_NOT_GIT_RESET == _NOT_GIT_RESET
+    assert not any(d in view.HEAD_LABEL_NOT_GIT_RESET for d in DASHES)
+    # head_label itself, used for restore records and exports, keeps its three texts.
+    assert [view.head_label(v) for v in (True, False, None)] == [HEAD_LABELS[True], HEAD_LABELS[False], HEAD_LABELS[None]]
+    # An existing file whose comparison is null still reads "Not compared with the last commit".
+    existing = {"path": "a", "outcome": "refused_exists", "outcome_reason": "target_exists"}
+    absent = {"path": "b", "outcome": "restored_verified", "outcome_reason": None}
+    labels = [e["head_label"] for e in view.to_raise_preview({"entries": [existing, absent]}, captured_count=2)["entries"]]
+    assert labels == [HEAD_LABELS[None], _NOT_GIT_RESET]
+    # Not captured and a missing blob are not "no file at the target" either.
+    others = [
+        {"path": "c", "outcome": "failed", "outcome_reason": "blob_missing"},
+        {"path": "d", "outcome": "failed", "outcome_reason": "not_captured"},
+    ]
+    assert [e["head_label"] for e in view.to_raise_preview({"entries": others}, captured_count=2)["entries"]] == [HEAD_LABELS[None]] * 2

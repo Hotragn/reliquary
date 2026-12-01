@@ -113,11 +113,6 @@
     state.view = name;
     byId("list-view").hidden = name !== "list";
     byId("detail-view").hidden = name !== "detail";
-    var slot = byId("ghost-slot");
-    if (slot && name !== "detail") {
-      render.clear(slot); // a ghost never outlives the view it rose in
-      slot.hidden = true;
-    }
   }
 
   // --------------------------------------------------------------- list view
@@ -353,9 +348,25 @@
     }
     byId("raise-nothing").hidden = selectionOk || r.done;
     byId("raise-close").disabled = r.busy;
+    byId("raise-done").disabled = r.busy;
     r.rows.forEach(function (row) {
       row.input.disabled = row.entry.selectable === false || r.busy || r.done;
     });
+  }
+
+  /* Before the Raise finishes the dialog offers Confirm and Cancel. When it has finished it
+     offers one Close action and nothing else, so the focus trap has a single stop. */
+  function setDialogDone(done) {
+    byId("raise-confirm").hidden = done;
+    byId("raise-close").hidden = done;
+    byId("raise-done").hidden = !done;
+  }
+
+  /* The ghost is decorative and lives in the dialog, so it is in the top layer with it. */
+  function clearGhost() {
+    var slot = byId("raise-ghost-slot");
+    render.clear(slot);
+    slot.hidden = true;
   }
 
   function focusables(root) {
@@ -425,7 +436,6 @@
   function onDialogClosed() {
     if (state.raise === null) return;
     var wasFallback = state.raise.fallback;
-    var ghostDue = state.raise.ghost === true;
     state.raise = null;
     if (wasFallback) {
       var shell = document.querySelector(".shell");
@@ -437,12 +447,12 @@
     byId("raise-warnings").hidden = true;
     byId("raise-status").textContent = "";
     byId("raise-nothing").hidden = true;
-    byId("raise-close").textContent = "Cancel";
+    setDialogDone(false);
     byId("raise-close").disabled = false;
+    byId("raise-done").disabled = false;
+    clearGhost();
     render.renderHeadExplanation(null);
     restoreFocusAfterDialog();
-    // The ghost rises over the Grave once the dialog is out of the way.
-    if (ghostDue && state.view === "detail") render.showGhost(byId("ghost-slot"));
   }
 
   function closeRaiseDialog() {
@@ -484,7 +494,9 @@
     byId("raise-results").hidden = true;
     byId("raise-warnings").hidden = true;
     byId("raise-status").textContent = "";
-    byId("raise-close").textContent = "Cancel";
+    setDialogDone(false);
+    clearGhost();
+    render.renderDialogHeader(state.detail);
     updateRaiseControls();
     openDialog();
   }
@@ -563,7 +575,7 @@
     }
 
     r.done = true;
-    r.ghost = response.ghost === true; // decorative only, shown when the dialog closes
+    r.ghost = response.ghost === true; // decorative only
     var announcement =
       typeof response.announcement === "string" && response.announcement !== ""
         ? response.announcement
@@ -572,9 +584,11 @@
     announce(announcement);
     render.renderRaiseWarnings(byId("raise-warnings"), response.warnings);
     render.renderRaiseResults(byId("raise-results"), response);
-    byId("raise-close").textContent = "Close";
+    // The ghost rises inside the dialog as soon as the result is shown, above the backdrop.
+    if (r.ghost) render.showGhost(byId("raise-ghost-slot"));
+    setDialogDone(true);
     updateRaiseControls();
-    byId("raise-close").focus();
+    byId("raise-done").focus(); // Confirm and Cancel are hidden now, Close is the only action
 
     var reloadError = await reloadGraveOnce(r.id);
     if (reloadError) {
@@ -616,6 +630,7 @@
     byId("raise-button").addEventListener("click", onRaiseClick);
     byId("raise-confirm").addEventListener("click", onConfirmClick);
     byId("raise-close").addEventListener("click", closeRaiseDialog);
+    byId("raise-done").addEventListener("click", closeRaiseDialog);
 
     var dialog = dialogNode();
     dialog.addEventListener("keydown", onDialogKeydown);

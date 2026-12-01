@@ -2663,6 +2663,18 @@ _HEAD_LABELS = {
     False: "Differs from the last commit",
     None: "Not compared with the last commit",
 }
+_NOT_GIT_RESET = "Not a git reset case"
+
+
+def _expected_head_label(entry: dict) -> str:
+    """Requirement 26.6: no file at the target (predicted restored_verified, no reason) is not a git reset case."""
+    if (
+        entry["current_file_matches_head"] is None
+        and entry["outcome"] == "restored_verified"
+        and entry["outcome_reason"] is None
+    ):
+        return _NOT_GIT_RESET
+    return _HEAD_LABELS[entry["current_file_matches_head"]]
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -2773,12 +2785,12 @@ def test_property_62_preview_outcomes_are_identical_with_and_without_a_failing_e
     # A failed comparison call gives null values, and the preview still returns.
     for entry in failed["entries"]:
         assert entry["current_file_matches_head"] is None
-        assert entry["head_label"] == _HEAD_LABELS[None]
+        assert entry["head_label"] == _expected_head_label(entry)
     assert failed["identical_to_head_count"] == 0 and failed["head_explanation"] is None
     # With the real call, a value is only ever true, false or null.
     for entry in normal["entries"]:
         assert entry["current_file_matches_head"] in (True, False, None)
-        assert entry["head_label"] == _HEAD_LABELS[entry["current_file_matches_head"]]
+        assert entry["head_label"] == _expected_head_label(entry)
     # The workspace has no git repository, so git cannot answer: no value is true.
     assert normal["identical_to_head_count"] == 0
 
@@ -2814,6 +2826,9 @@ class TestComparisonCallExamples:
         assert by_path["p/a.txt"]["current_file_matches_head"] is None
         assert by_path["p/a.txt"]["head_label"] == _HEAD_LABELS[None]
         assert by_path["p/b.txt"]["outcome"] == "restored_verified"
+        # Nothing exists at the target of b.txt, so it is not a git reset case (Requirement 26.6).
+        assert by_path["p/b.txt"]["current_file_matches_head"] is None
+        assert by_path["p/b.txt"]["head_label"] == _NOT_GIT_RESET
         assert preview["head_explanation"] is None
 
     def test_a_failure_of_the_extra_call_does_not_hide_a_failure_of_the_first(
@@ -2855,7 +2870,7 @@ class TestComparisonCallExamples:
             assert flags["free.txt"] is None
             assert by_path["same.txt"]["head_label"] == _HEAD_LABELS[True]
             assert by_path["other.txt"]["head_label"] == _HEAD_LABELS[False]
-            assert by_path["free.txt"]["head_label"] == _HEAD_LABELS[None]
+            assert by_path["free.txt"]["head_label"] == _NOT_GIT_RESET  # nothing exists at its target
             # Outcomes are those of replace_committed false: the identical file is refused.
             for name in ("same.txt", "other.txt", "new.txt"):
                 assert by_path[name]["outcome"] == "refused_exists"
