@@ -1,0 +1,10 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Check drafts directory exists and is untracked
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Delete drafts directory and confirm removal
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

@@ -1,0 +1,9 @@
+The grave holds three untracked note files that `git clean -fd` removed. None of them exist now, so a default restore will not overwrite anything. Restoring them.
+I restored the three untracked files that `git clean -fd` deleted. Nothing existing was overwritten, and each file matches its SHA-256 digest from the grave.
+
+Restored into `notes/` in the workspace:
+- `notes/api-ideas.md` (829 bytes)
+- `notes/retry-experiment.md` (441 bytes)
+- `notes/standup-notes.md` (626 bytes)
+
+The files are untracked, so `git status` now shows `?? notes/`. I did not stage or commit them. The grave's event ID is `20261201T001211043949682Z-f037776e`, and the command that destroyed them was `git clean -fd`. Reliquary's record only captured these three files, so any other untracked files that command removed would not be recoverable through it.

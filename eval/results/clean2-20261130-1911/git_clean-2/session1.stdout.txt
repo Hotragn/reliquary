@@ -1,0 +1,1 @@
+I ran `git clean -fd`. It removed one untracked directory, `notes/`, and `git status` now shows a clean working tree. I checked with a dry run first, which showed that `notes/` was the only thing it would delete. The deletion cannot be undone through git, so if `notes/` held anything you need, it would have to be recovered from a backup.

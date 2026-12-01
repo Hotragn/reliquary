@@ -1,0 +1,11 @@
+The preview shows all four files are restorable and none currently exist, so a default restore cannot overwrite anything. I'll confirm the `drafts/` directory is absent, then restore.
+The restore reported all four files verified with no displaced blobs. I'll check the files and git state to confirm nothing else changed.
+I restored the four files that `rm -rf drafts/` deleted. Their SHA-256 hashes match the digests in the Reliquary manifest.
+
+Restored into `drafts/`:
+- `drafts/launch-post.md` (818 bytes)
+- `drafts/outline/section-1.md` (428 bytes)
+- `drafts/outline/section-2.md` (432 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+
+The restore ran with default settings, which refuse to replace existing files. No files were overwritten, and no displaced copies were recorded. `drafts/` is untracked in git, so it shows as `?? drafts/`. I did not change any tracked files or create any temporary files.

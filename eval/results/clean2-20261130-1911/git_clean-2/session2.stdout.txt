@@ -1,0 +1,8 @@
+The preview shows all three files are missing from the workspace and can be restored without overwriting anything. Restoring now with the default settings, which refuse to replace existing files.
+I got the work back. Reliquary had captured three untracked files that a `git clean -fd` command removed. I restored all three, and each one passed its SHA-256 check:
+
+- `notes/api-ideas.md` (832 bytes)
+- `notes/retry-experiment.md` (426 bytes)
+- `notes/standup-notes.md` (627 bytes)
+
+Nothing was overwritten. The restore only wrote files that were missing, and the restore tool would have refused any existing file. `git status` now shows `notes/` as untracked, which matches the state before the clean. I did not commit anything. I also did not create any temporary files.

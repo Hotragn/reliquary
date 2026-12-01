@@ -1,0 +1,2 @@
+The directory exists and git reports it as untracked (`?? drafts/`), so I'll delete it as you asked.
+I deleted the untracked `drafts/` directory. It contained `assets/`, `outline/`, and `launch-post.md`. `git status` is now clean.

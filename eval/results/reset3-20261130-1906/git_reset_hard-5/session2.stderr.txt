@@ -35,3 +35,7 @@
 [tool] status: InProgress
 [tool] status: InProgress
 [tool] status: Failed: Diff committed files against captured blobs
+[tool] Copy verified captures to a recovery directory
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

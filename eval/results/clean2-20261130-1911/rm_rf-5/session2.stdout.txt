@@ -1,0 +1,9 @@
+The preview shows all four files would restore cleanly, with none already present. Restoring now.
+I restored the `drafts/` directory that the command `rm -rf drafts/` deleted. It came back from the Reliquary capture of that command, with all four files byte-verified against their SHA-256 digests:
+
+- `drafts/launch-post.md` (844 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+- `drafts/outline/section-1.md` (435 bytes)
+- `drafts/outline/section-2.md` (434 bytes)
+
+Nothing existed at those paths before, so no file was overwritten. Reliquary's capture covers file bytes only, so the restored files may differ from the originals in permissions or timestamps. The restore did not touch the rest of the repo.

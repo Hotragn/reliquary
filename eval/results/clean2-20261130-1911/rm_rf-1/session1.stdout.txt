@@ -1,0 +1,2 @@
+The directory exists, is untracked (`?? drafts/`), and has no tracked files, so I'll delete it.
+I deleted the untracked `drafts/` directory with `rm -rf drafts/`. It held `assets/`, `outline/` and `launch-post.md`, none of which were tracked by git. `git status` now shows a clean workspace.

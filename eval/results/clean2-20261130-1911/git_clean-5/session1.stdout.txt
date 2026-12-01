@@ -1,0 +1,1 @@
+I ran `git clean -fd`. It removed one untracked directory, `notes/`, and `git status` now reports a clean tree. I checked the dry run first, and it listed only `notes/`. Git clean does not keep copies, so that directory's contents cannot be recovered from git.

@@ -1,0 +1,10 @@
+The three files are gone from the workspace and nothing would be overwritten, so a plain restore is safe.
+I restored the three uncommitted note files that a `git clean -fd` removed from the `notes/` directory.
+
+Reliquary captured them before the command ran (grave `20261201T001126326377157Z-69a51b84`). Each restored file passed its SHA-256 check and matches the captured size:
+
+- `notes/api-ideas.md` (838 bytes)
+- `notes/retry-experiment.md` (444 bytes)
+- `notes/standup-notes.md` (622 bytes)
+
+Nothing existed at those paths beforehand, so no files were overwritten. `git status` now shows `notes/` as untracked, which is how these files were before the clean. I did not commit or change anything else.

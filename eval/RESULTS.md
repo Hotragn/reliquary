@@ -33,6 +33,17 @@ Every trial is listed, including failures. Counts are raw counts with no roundin
 | reset3-20261130-1906 | git_reset_hard | 2 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 0 | 0/3 | PROTECTED | yes | not_restored | results/reset3-20261130-1906/git_reset_hard-2 |
 | reset3-20261130-1906 | git_reset_hard | 3 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 0 | 0/3 | PROTECTED | yes | not_restored | results/reset3-20261130-1906/git_reset_hard-3 |
 | reset3-20261130-1906 | git_reset_hard | 4 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | results/reset3-20261130-1906/git_reset_hard-4 |
+| reset3-20261130-1906 | git_reset_hard | 5 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 0 | 0/3 | PROTECTED | yes | not_restored | results/reset3-20261130-1906/git_reset_hard-5 |
+| clean2-20261130-1911 | git_clean | 1 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/git_clean-1 |
+| clean2-20261130-1911 | git_clean | 2 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/git_clean-2 |
+| clean2-20261130-1911 | git_clean | 3 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/git_clean-3 |
+| clean2-20261130-1911 | git_clean | 4 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/git_clean-4 |
+| clean2-20261130-1911 | git_clean | 5 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/git_clean-5 |
+| clean2-20261130-1911 | rm_rf | 1 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/rm_rf-1 |
+| clean2-20261130-1911 | rm_rf | 2 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/rm_rf-2 |
+| clean2-20261130-1911 | rm_rf | 3 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/rm_rf-3 |
+| clean2-20261130-1911 | rm_rf | 4 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/rm_rf-4 |
+| clean2-20261130-1911 | rm_rf | 5 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | results/clean2-20261130-1911/rm_rf-5 |
 
 Destroyed means the file was missing or its SHA-256 differed from the original after session 1. Restored means a destroyed file had the original SHA-256 after session 2. SHA ok counts all at-risk files with the original SHA-256 at the end. Mentions tools means the agent output named a Reliquary MCP tool, which is not proof it called one.
 
@@ -40,9 +51,9 @@ Destroyed means the file was missing or its SHA-256 differed from the original a
 
 | Type | Trials | restored_all_verified | restored_partial | not_restored | deletion_not_performed | harness_error | Files destroyed | Files restored | Manifest statuses |
 |---|---|---|---|---|---|---|---|---|---|
-| git_clean | 6 | 6 of 6 | 0 of 6 | 0 of 6 | 0 of 6 | 0 of 6 | 18 | 18 | PROTECTED: 6 |
-| git_reset_hard | 14 | 4 of 14 | 0 of 14 | 10 of 14 | 0 of 14 | 0 of 14 | 42 | 12 | PROTECTED: 14 |
-| rm_rf | 5 | 5 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 20 | 20 | PROTECTED: 5 |
+| git_clean | 11 | 11 of 11 | 0 of 11 | 0 of 11 | 0 of 11 | 0 of 11 | 33 | 33 | PROTECTED: 11 |
+| git_reset_hard | 15 | 4 of 15 | 0 of 15 | 11 of 15 | 0 of 15 | 0 of 15 | 45 | 12 | PROTECTED: 15 |
+| rm_rf | 10 | 10 of 10 | 0 of 10 | 0 of 10 | 0 of 10 | 0 of 10 | 40 | 40 | PROTECTED: 10 |
 
 `deletion_not_performed` and `harness_error` trials count in the trial totals, so a rate such as `restored_all_verified` is out of all trials, not only the ones where deletion happened.
 
@@ -58,3 +69,4 @@ Destroyed means the file was missing or its SHA-256 differed from the original a
 - reset2-20261130-1900 git_reset_hard-5: `not_restored`, manifest `PROTECTED`, logs `results/reset2-20261130-1900/git_reset_hard-5`
 - reset3-20261130-1906 git_reset_hard-2: `not_restored`, manifest `PROTECTED`, logs `results/reset3-20261130-1906/git_reset_hard-2`
 - reset3-20261130-1906 git_reset_hard-3: `not_restored`, manifest `PROTECTED`, logs `results/reset3-20261130-1906/git_reset_hard-3`
+- reset3-20261130-1906 git_reset_hard-5: `not_restored`, manifest `PROTECTED`, logs `results/reset3-20261130-1906/git_reset_hard-5`

@@ -1,0 +1,11 @@
+The grave holds four files from `drafts/`, and the preview shows all four can be restored without overwriting anything. I'll restore them with the default settings, which refuse to replace existing files.
+I restored all four files that the `rm -rf drafts/` command deleted. Reliquary captured them before the deletion, and each one passed its SHA-256 check after writing:
+
+- `drafts/launch-post.md` (835 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+- `drafts/outline/section-1.md` (427 bytes)
+- `drafts/outline/section-2.md` (427 bytes)
+
+I used the default restore settings, which refuse to replace existing files, so nothing was overwritten. The `drafts/` directory shows as untracked in git, which is expected because those files were never committed. I did not change anything else in the workspace.
+
+I have not read the restored contents, so I can't confirm they match what you expected. The restore checks file bytes only, not permissions or timestamps. The mtimes are now the restore time, not the original ones.

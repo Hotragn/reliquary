@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "event_id": "20261201T001232226538659Z-76b32ade",
+  "created_at": "2026-12-01T00:12:32.226Z",
+  "command": "git clean -fd && git status --short && echo \"clean: $(git status --porcelain | wc -l) changes\"",
+  "pattern_ids": [
+    "git_clean"
+  ],
+  "tool_name": "execute_bash",
+  "hook_event_name": "PreToolUse",
+  "session_id": "sess_52c992f8-814b-4ba5-af83-6680ccdb0f3a",
+  "raw_tool_input_cwd": "/tmp/reliquary-eval/clean2-20261130-1911/git_clean-4",
+  "raw_top_level_cwd": "/tmp/reliquary-eval/clean2-20261130-1911/git_clean-4",
+  "base_cwd_source": "tool_input.cwd",
+  "base_cwd": "/tmp/reliquary-eval/clean2-20261130-1911/git_clean-4",
+  "effective_cwd": "/tmp/reliquary-eval/clean2-20261130-1911/git_clean-4",
+  "git_root": "/tmp/reliquary-eval/clean2-20261130-1911/git_clean-4",
+  "workspace": "/tmp/reliquary-eval/clean2-20261130-1911/git_clean-4",
+  "status": "PROTECTED",
+  "status_reasons": [],
+  "warnings": [],
+  "candidates": [
+    "notes/api-ideas.md",
+    "notes/retry-experiment.md",
+    "notes/standup-notes.md"
+  ],
+  "captured_files": [
+    {
+      "path": "notes/api-ideas.md",
+      "digest": "ee4f863df0580e015a0f0fd18c523a15ef6cab580c6eaebdf3f16dad194e06ac",
+      "size": 819,
+      "mode": 420,
+      "mtime": "2026-12-01T00:12:25.618Z"
+    },
+    {
+      "path": "notes/retry-experiment.md",
+      "digest": "4afa39a481ac85489f24fe4fce215732a90615e8a7596a55b836e0208d90fc09",
+      "size": 439,
+      "mode": 420,
+      "mtime": "2026-12-01T00:12:25.618Z"
+    },
+    {
+      "path": "notes/standup-notes.md",
+      "digest": "5b729d469b20aa0c003286853609d8f616045f158b7c9c9dd3d9299465039f9f",
+      "size": 617,
+      "mode": 420,
+      "mtime": "2026-12-01T00:12:25.618Z"
+    }
+  ],
+  "skipped_files": [],
+  "restore_records": [
+    {
+      "restore_id": "20261201T001243441589403Z-461bafff",
+      "created_at": "2026-12-01T00:12:43.441Z",
+      "overwrite": false,
+      "requested_paths": null,
+      "summary": {
+        "restored_verified": 3,
+        "restored_hash_mismatch": 0,
+        "refused_exists": 0,
+        "not_requested": 0,
+        "failed": 0
+      },
+      "entries": [
+        {
+          "path": "notes/api-ideas.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null,
+          "matches_head": null,
+          "replace_committed_used": null
+        },
+        {
+          "path": "notes/retry-experiment.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null,
+          "matches_head": null,
+          "replace_committed_used": null
+        },
+        {
+          "path": "notes/standup-notes.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": null,
+          "leftover_temp_path": null,
+          "matches_head": null,
+          "replace_committed_used": null
+        }
+      ],
+      "replace_committed": false
+    }
+  ]
+}

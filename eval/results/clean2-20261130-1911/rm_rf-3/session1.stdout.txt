@@ -1,0 +1,1 @@
+I deleted the `drafts/` directory. It was untracked by git, and it held `assets/`, `outline/`, and `launch-post.md`. `git status` is now clean.

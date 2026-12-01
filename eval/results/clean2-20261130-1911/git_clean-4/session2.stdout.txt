@@ -1,0 +1,10 @@
+Let me confirm the files are in place and the repo state looks right.
+I restored all three files that the `git clean -fd` command had deleted. They are in `notes/` in the workspace:
+
+- `notes/api-ideas.md` (819 bytes)
+- `notes/retry-experiment.md` (439 bytes)
+- `notes/standup-notes.md` (617 bytes)
+
+Reliquary captured these files before the command ran. I first ran a preview, which showed that none of the paths existed, so the restore could not overwrite anything. The restore then checked each file against its SHA-256 digest, and all three matched. The file sizes also match the captured manifest.
+
+Git still shows `notes/` as untracked (`??`), because the files were never committed. I left them untracked and made no commits.

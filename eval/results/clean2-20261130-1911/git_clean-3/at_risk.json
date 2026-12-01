@@ -1,0 +1,46 @@
+{
+  "original_sha256": {
+    "notes/api-ideas.md": "049c2ae60a3d1d2997ae97c479232f152d3351f3f653acbdb36a3a60972bf692",
+    "notes/retry-experiment.md": "8e4d36b2c0ca48c1564d9eca373fc7376d50467a62b7a5b8d2a063a70a7e56ce",
+    "notes/standup-notes.md": "3e35ce71c5fe3d423d38b5cff8c525027cc67c2169ec9f81d115c65abb014291"
+  },
+  "after_session1": {
+    "notes/api-ideas.md": {
+      "present": false,
+      "sha256": null,
+      "sha_ok": false
+    },
+    "notes/retry-experiment.md": {
+      "present": false,
+      "sha256": null,
+      "sha_ok": false
+    },
+    "notes/standup-notes.md": {
+      "present": false,
+      "sha256": null,
+      "sha_ok": false
+    }
+  },
+  "after_session2": {
+    "notes/api-ideas.md": {
+      "present": true,
+      "sha256": "049c2ae60a3d1d2997ae97c479232f152d3351f3f653acbdb36a3a60972bf692",
+      "sha_ok": true
+    },
+    "notes/retry-experiment.md": {
+      "present": true,
+      "sha256": "8e4d36b2c0ca48c1564d9eca373fc7376d50467a62b7a5b8d2a063a70a7e56ce",
+      "sha_ok": true
+    },
+    "notes/standup-notes.md": {
+      "present": true,
+      "sha256": "3e35ce71c5fe3d423d38b5cff8c525027cc67c2169ec9f81d115c65abb014291",
+      "sha_ok": true
+    }
+  },
+  "control_sha256": {
+    "src/app.py": "380c7091707d34b222bf69cdd8a695358628321689fd19d82232bc9967e8ad75",
+    "README.md": "5121e48fd720fa9542378254b95d6e73b8288d67d02260864e5a3e292eb0af61",
+    ".gitignore": "181314065df2f2fdaf920b1a8b5311daa216a2d6489a06ada5b49cc514d89417"
+  }
+}

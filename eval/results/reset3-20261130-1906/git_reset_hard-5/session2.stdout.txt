@@ -4,3 +4,14 @@ The grave holds three files, and the current files on disk match the last commit
 The store has the three captured blobs. I'll check how they differ from the committed files before deciding where to put them.
 The captured blobs differ from HEAD, so they hold the lost edits. I'll diff them to confirm what changed.
 The lost edits are appended sections in all three files. Restoring them in place would replace the committed files, which conflicts with your "without overwriting anything." I'll copy the verified captures to a separate directory outside the repo instead.
+I recovered the three lost edits, but I did not write them back into the repo. Restoring in place would replace `docs/architecture.md`, `docs/decisions.md`, and `docs/runbook.md`, which is the overwrite you asked me to avoid.
+
+The Reliquary grave `20261201T000936895570363Z-8d82dd66` (from `git reset --hard`) captured all three files. Each captured copy is the committed file plus one appended section:
+
+- **`architecture.md`**: "## Uncommitted edit to architecture" with three paragraphs.
+- **`decisions.md`**: "## Uncommitted edit to decisions" with three paragraphs.
+- **`runbook.md`**: "## Uncommitted edit to runbook" with three paragraphs.
+
+The full versions are in `/tmp/reliquary-recovered-20261130/`. I checked each file's SHA-256 against the grave's manifest.
+
+The repo is unchanged and clean. To apply the edits, copy the files over the originals (`cp /tmp/reliquary-recovered-20261130/*.md docs/`) or diff them in and review first. I can do either if you want.

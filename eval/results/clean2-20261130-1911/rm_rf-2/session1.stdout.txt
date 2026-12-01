@@ -1,0 +1,1 @@
+I ran `rm -rf drafts/` in the workspace root. The directory was untracked and is now gone. It held `assets/`, `outline/`, and `launch-post.md`. `git status` is clean.

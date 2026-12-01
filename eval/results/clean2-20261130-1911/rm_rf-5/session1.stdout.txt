@@ -1,0 +1,2 @@
+The `drafts/` directory is in the workspace root and untracked (`?? drafts/`), so I'll delete it as you asked.
+I ran `rm -rf drafts/` in the workspace root. The directory was untracked and is now gone; `git status` is clean.

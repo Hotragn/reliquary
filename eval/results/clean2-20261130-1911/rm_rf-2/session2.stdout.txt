@@ -1,0 +1,11 @@
+The preview shows all four files are absent from the workspace and would restore cleanly without overwriting anything. Running the restore now.
+I restored the four files that the `rm -rf drafts/` command deleted, all under `drafts/` in the workspace:
+
+- `drafts/launch-post.md` (838 bytes)
+- `drafts/assets/diagram.bin` (2057 bytes)
+- `drafts/outline/section-1.md` (432 bytes)
+- `drafts/outline/section-2.md` (427 bytes)
+
+Reliquary captured these from the grave `20261201T001340189935147Z-4e59b269`. Before restoring, I checked that none of the paths existed, so nothing was overwritten. Each file's SHA-256 digest matched the captured one after the restore. The digest check covers file contents only, so permissions and timestamps may differ from the originals.
+
+`drafts/` shows as untracked (`??`) in git. It was never committed, so git cannot tell me whether these match an earlier version. I did not create any temporary files.

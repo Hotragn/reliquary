@@ -1,0 +1,8 @@
+The preview says all three files can be restored without overwriting anything. I'll run the restore.
+I restored all three uncommitted note files from the Reliquary grave left by the `git clean -fd` command. Each file passed its SHA-256 check, and nothing already in the workspace was overwritten.
+
+- `notes/api-ideas.md` (831 bytes)
+- `notes/retry-experiment.md` (427 bytes)
+- `notes/standup-notes.md` (626 bytes)
+
+The files are untracked, as they were before the clean, so `git status` now shows `?? notes/`. I did not commit them. The restored files' timestamps show as Nov 30 19:12 local time, which matches the captured 00:12 UTC on Dec 1. The check covers file bytes only, not permissions or timestamps.
