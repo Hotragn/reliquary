@@ -437,3 +437,16 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 14. THE Crypt_UI SHALL draw a Grave with Status `NOT_PROTECTED` as a cracked, unlit headstone in red, in addition to its distinct icon, border, label and notice, and the crack and the red SHALL NOT replace the text label.
 15. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE Crypt_UI SHALL run no fog drift, flame animation, reveal or ghost animation, and SHALL keep the same information and controls.
 16. THE Crypt_UI SHALL keep every text and background pair at a contrast ratio of at least 4.5 to 1 for body text and at least 3 to 1 for large text, icons and component boundaries, SHALL use system font stacks only, no external font, no CDN, no `data:` URI and no build step, and SHALL keep all static assets under 1 MiB in total.
+
+### Requirement 26: Raise dialog and detail fixes from a live Raise
+
+**User Story:** As a developer who just raised files in live mode, I want the result to read cleanly, the dialog to finish with one clear action, the ghost to be seen, and the dialog and detail page to look like the rest of the crypt, so that the end of the flow is as polished as the list.
+
+#### Acceptance Criteria
+
+1. THE Crypt_UI SHALL show each entry of a Raise result as the path on one line and, on the next line, the Outcome with its Outcome_Reason and the Verified_Badge, with visible separation between the labels, so that no label runs into the path or into another label.
+2. WHEN a Raise completes, THE Crypt_UI SHALL hide the confirm action and the cancel action, SHALL show one Close action, and SHALL move keyboard focus to it.
+3. WHEN a Raise completes with the ghost flag true, THE Crypt_UI SHALL show the ghost visibly above the Raise dialog and its backdrop, and not behind them, and SHALL keep it decorative and hidden from assistive technology.
+4. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE ghost SHALL be shown without animation and the same information SHALL remain available.
+5. THE Crypt_UI SHALL give the Raise dialog and the Grave detail view the same crypt styling as the Grave list, with a stone texture, a candle in the header and an engraved title, and SHALL keep every text and background pair at a contrast ratio of at least 4.5 to 1 for body text and 3 to 1 for large text, icons and component boundaries.
+6. WHEN a Raise_Preview entry has no existing file at the target, THE Crypt_UI SHALL show the comparison label "Not a git reset case". WHEN the target exists, THE Crypt_UI SHALL show the comparison label required by Requirement 22.4. This requirement refines the display of the null comparison value in Requirement 22.4 for targets that do not exist.
