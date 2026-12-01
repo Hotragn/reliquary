@@ -66,16 +66,14 @@ DETAIL VIEW  section#detail-view [hidden]
   div#detail-vault.vault      the opened crypt, takes the Status class from render.js.
                               div#vault-candles [aria-hidden] holds two span.vault-candle
                               slots that render.js fills with candles. div.vault-frame
-                              (arched stone opening) holds span.vault-keystone [aria-hidden],
+                              (arched stone opening) holds span.vault-keystone [aria-hidden] and
+                              span#vault-arch-candle [aria-hidden] (header candle, render.js fills it),
                               h2#detail-heading.vault-title (span.engraving with the short
-                              command and span.plain-term), p#detail-epitaph, div#ghost-slot,
+                              command and span.plain-term), p#detail-epitaph,
                               div#detail-status and the file list. div.vault-steps [aria-hidden]
                               is the threshold.
   h2#detail-heading (tabindex -1, receives focus when the view opens)
   p#detail-epitaph [hidden]   the epitaph line from view.py, engraved italic
-  div#ghost-slot [hidden] aria-hidden  decorative; render.js puts span.ghost
-                              here after a Raise whose response.ghost is true,
-                              and removes it again. Never holds text.
   div#detail-status           status panel: div.status-panel.STATUS_CLASS
   dl#detail-meta              command, pattern ids, event id, time, workspace,
                               git root, effective cwd
@@ -101,8 +99,11 @@ DETAIL VIEW  section#detail-view [hidden]
   p#restore-empty [hidden]    "no restore has been recorded" text
   p#ignored-files-note        static text, always visible
 
-RAISE DIALOG  dialog#raise-dialog (opened with showModal)
-  h2#raise-dialog-title, p#raise-dialog-desc
+RAISE DIALOG  dialog#raise-dialog (opened with showModal). render.js gives it the Status class of
+                              the Grave. div.dialog-head holds span#raise-candle [aria-hidden]
+                              (decorative candle), h2#raise-dialog-title.dialog-title (engraved,
+                              span.engraving and span.plain-term) and div#raise-grave-status (chip).
+  p#raise-dialog-desc
   p#raise-overwrite-note      replace textContent with the view text
   p#raise-counts              restorable and refused counts
   div#raise-head-block [hidden]  p#raise-head-explanation holds head_explanation
@@ -115,11 +116,17 @@ RAISE DIALOG  dialog#raise-dialog (opened with showModal)
   p#raise-nothing [hidden]    "nothing would be restored" text, toggle hidden
   p#raise-status              in flight text, role status
   div#raise-warnings [hidden] ul of li.warning (recorded false, hash mismatch)
-  ul#raise-results [hidden]   per file results after a Raise, li.raise-result
-                              with span.file-path, span.outcome, span.badge
-                              and p.badge-note
-  button#raise-confirm        starts disabled; disabled while in flight
-  button#raise-close          Cancel or Close; focus returns to #raise-button
+  div#raise-ghost-slot [hidden] aria-hidden  decorative and text free, inside the dialog so it is
+                              in the top layer above the backdrop. render.js puts span.ghost here
+                              as soon as a Raise result with response.ghost true is shown, and
+                              removes it again (animation end, a timer, or Close).
+  ul#raise-results [hidden]   per file results after a Raise, li.raise-result:
+                              div.result-path (span.file-path), then div.result-detail
+                              (span.outcome, span.outcome-reason, span.badge), then p.badge-note
+  button#raise-confirm        starts disabled; disabled while in flight; hidden when done
+  button#raise-close          Cancel; hidden when done
+  button#raise-done           Close, hidden until the Raise has finished, then the only action
+                              and the focus target; focus returns to #raise-button
 
 LIVE REGION
   div#live-region (role status, aria-live polite, visually hidden): set
@@ -521,9 +528,9 @@ HIDING: use the hidden attribute only. Never use inline style.
         </div>
         <div class="vault-frame">
           <span class="vault-keystone" aria-hidden="true"></span>
+          <span id="vault-arch-candle" class="vault-arch-candle" aria-hidden="true"></span>
           <h2 id="detail-heading" class="vault-title" tabindex="-1">Grave</h2>
           <p id="detail-epitaph" class="epitaph epitaph-detail" hidden></p>
-          <div id="ghost-slot" class="ghost-slot" aria-hidden="true" hidden></div>
 
           <div id="detail-status"></div>
 
@@ -583,7 +590,11 @@ HIDING: use the hidden attribute only. Never use inline style.
 
 <dialog id="raise-dialog" class="raise-dialog" aria-labelledby="raise-dialog-title" aria-describedby="raise-dialog-desc">
   <div class="dialog-body">
-    <h2 id="raise-dialog-title">Raise preview</h2>
+    <div class="dialog-head">
+      <span id="raise-candle" class="dialog-candle" aria-hidden="true"></span>
+      <h2 id="raise-dialog-title" class="dialog-title"><span class="engraving">Raise</span> <span class="plain-term">(restore files)</span></h2>
+      <div id="raise-grave-status" class="dialog-status" hidden></div>
+    </div>
     <p id="raise-dialog-desc" class="muted">Review what will happen, choose files, then confirm.</p>
     <p id="raise-overwrite-note" class="statement">Existing files will not be overwritten</p>
     <p id="raise-counts" class="raise-counts"></p>
@@ -595,10 +606,12 @@ HIDING: use the hidden attribute only. Never use inline style.
     <p id="raise-nothing" class="warning" hidden>Warning: nothing would be restored.</p>
     <p id="raise-status" class="muted" role="status"></p>
     <div id="raise-warnings" class="warning-box" hidden></div>
+    <div id="raise-ghost-slot" class="ghost-slot" aria-hidden="true" hidden></div>
     <ul id="raise-results" class="file-list" hidden></ul>
     <div class="dialog-actions">
       <button id="raise-confirm" type="button" class="btn btn-primary" disabled aria-disabled="true">Confirm Raise</button>
       <button id="raise-close" type="button" class="btn">Cancel</button>
+      <button id="raise-done" type="button" class="btn btn-primary" hidden>Close</button>
     </div>
     <p class="honest">Tested on kiro-cli 3.8.0 (V3) on Linux only</p>
   </div>

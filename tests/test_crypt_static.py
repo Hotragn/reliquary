@@ -1937,7 +1937,7 @@ def test_no_overwrite_or_replace_committed_control_in_the_page_or_scripts() -> N
 # ---------------------------------------------------------------------------
 
 _GHOST_SCENARIO = r"""
-const slot = document.getElementById("ghost-slot");
+const slot = document.getElementById("raise-ghost-slot");
 slot.hidden = true;
 const before = { hidden: slot.hidden, kids: slot.childNodes.length };
 R.render.showGhost(slot);
@@ -1964,23 +1964,27 @@ def test_node_ghost_is_decorative_text_free_and_removed_after_the_animation_or_a
 
 
 def test_ghost_is_triggered_only_by_the_ghost_flag_of_a_completed_raise() -> None:
-    """Structural check of app.js wiring: one trigger, behind the flag, after the
-    dialog closes, never in export mode, and never from a preview."""
+    """Structural check of app.js wiring: one trigger, behind the flag, as soon as the result is
+    shown (not after the dialog closes), inside the dialog, never in export mode or from a preview."""
     app = strip_js_comments(read_asset("js/app.js"))
     funcs = {n: squash(b) for n, b in js_functions(read_asset("js/app.js")).items()}
     assert app.count("showGhost(") == 1
-    assert [n for n, b in funcs.items() if "showGhost(" in b] == ["onDialogClosed"]
-    assert "r.ghost = response.ghost === true;" in funcs["onConfirmClick"]
-    assert re.search(r"if \(ghostDue && state\.view === \"detail\"\) render\.showGhost\(byId\(\"ghost-slot\"\)\);", funcs["onDialogClosed"])
-    assert "var ghostDue = state.raise.ghost === true;" in funcs["onDialogClosed"]
+    assert [n for n, b in funcs.items() if "showGhost(" in b] == ["onConfirmClick"]
+    confirm = funcs["onConfirmClick"]
+    assert "r.ghost = response.ghost === true;" in confirm
+    assert re.search(r"if \(r\.ghost\) render\.showGhost\(byId\(\"raise-ghost-slot\"\)\);", confirm)
+    assert confirm.index("renderRaiseResults(") < confirm.index("showGhost(")
+    assert "ghostDue" not in app and "ghost-slot\"" not in funcs["showView"]
     assert "ghost: false," in funcs["showPreview"] or "ghost: false," in squash(read_asset("js/app.js"))
     assert "ghost" not in funcs.get("onRaiseClick", "") and "ghost" not in funcs["fetchGraveExport"]
+    assert "showGhost" not in funcs["onDialogClosed"] and "clearGhost()" in funcs["onDialogClosed"]
     # The flag is read as a strict boolean, so a truthy string never raises a ghost.
     assert not re.search(r"response\.ghost\s*(?:\)|\?|&&|\|\|)", app)
     page = html_without_comments()
-    slot = re.search(r'<div id="ghost-slot"[^>]*>', page)
+    slot = re.search(r'<div id="raise-ghost-slot"[^>]*>', page)
     assert slot and 'aria-hidden="true"' in slot.group(0) and re.search(r"\bhidden\b", slot.group(0))
     assert "</div>" in page[slot.end() : slot.end() + 8], "the ghost slot holds no text"
+    assert 'id="ghost-slot"' not in page, "the old slot behind the modal layer is gone"
     render = squash(strip_js_comments(read_asset("js/render.js")))
     assert 'var ghost = el("span", "ghost"); ghost.setAttribute("aria-hidden", "true");' in render
     assert 'addEventListener("animationend", remove)' in render and "global.setTimeout(remove, GHOST_LIFETIME_MS)" in render
@@ -2118,7 +2122,7 @@ def test_decorative_layers_are_aria_hidden_and_hold_no_text() -> None:
     """Structural check of index.html: fog, moonlit header and ghost slot are
     marked decorative and contain no text, and the candle builder adds none."""
     html = html_without_comments()
-    for opening in ('<div class="fog"', '<div class="crypt-banner"', '<div id="ghost-slot"'):
+    for opening in ('<div class="fog"', '<div class="crypt-banner"', '<div id="raise-ghost-slot"'):
         tag = html[html.index(opening) : html.index(">", html.index(opening)) + 1]
         assert 'aria-hidden="true"' in tag, opening
         inner = _element_inner_html(html, opening)
@@ -2146,8 +2150,9 @@ def test_fog_is_fixed_behind_the_shell_and_every_text_block_has_a_solid_surface(
     for selector in (".site-footer", ".main"):
         assert "background: var(--stone-bg)" in " ".join(css_bodies(selector)), selector
     assert "background: var(--stone-bg)" in " ".join(css_bodies(".site-header"))
-    # Grain is gradients only, and it stays out of the page shell and the text blocks other than the card.
-    for selector in (".site-header", ".main", ".export-banner", ".detail-section", ".raise-dialog"):
+    # Grain is gradients only, and it stays out of the page shell. Task 14 gives the detail panels and the
+    # Raise dialog the same grain as the headstones, with at most two layers (see Property 97).
+    for selector in (".site-header", ".main", ".export-banner"):
         assert "conic-gradient" not in " ".join(css_bodies(selector)), selector
 
 
@@ -2731,11 +2736,11 @@ def test_every_glyph_key_has_a_sprite_symbol_and_the_shapes_are_all_different() 
 def test_vault_markup_is_a_decorative_frame_around_the_heading_status_and_file_list() -> None:
     page = _page()
     vault = _element_inner_html(page, '<div id="detail-vault" class="vault">')
-    for part in ('id="vault-candles"', 'class="vault-keystone"', 'class="vault-steps"'):
+    for part in ('id="vault-candles"', 'class="vault-keystone"', 'id="vault-arch-candle"', 'class="vault-steps"'):
         tag = re.search(r"<[a-z]+ [^>]*" + re.escape(part) + r"[^>]*>", vault)
         assert tag and 'aria-hidden="true"' in tag.group(0), part
         assert re.sub(r"<[^>]*>", "", _element_inner_html(vault, tag.group(0))).strip() == "", part
-    for needed in ('id="detail-heading"', 'id="detail-epitaph"', 'id="detail-status"', 'id="captured-list"', 'id="ghost-slot"'):
+    for needed in ('id="detail-heading"', 'id="detail-epitaph"', 'id="detail-status"', 'id="captured-list"', 'id="vault-arch-candle"'):
         assert needed in vault, needed
     assert vault.index('id="detail-heading"') < vault.index('id="captured-list"')
     css = css_text()

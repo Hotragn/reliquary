@@ -71,13 +71,14 @@ __all__ = [
     "HEAD_LABEL_IDENTICAL",
     "HEAD_LABEL_DIFFERS",
     "HEAD_LABEL_NOT_COMPARED",
+    "HEAD_LABEL_NOT_GIT_RESET",
     "HEAD_EXPLANATION",
     "HEAD_NOTE_EXPORT",
     "OUTCOME_REASON_LABELS",
     "outcome_reason_label",
     "head_comparison",
     "head_label",
-    "epitaph",
+    "preview_head_label",
     "METAPHOR_PAIRINGS",
     "metaphor_phrase",
     "StatusView",
@@ -177,6 +178,10 @@ LABEL_REPLACED_COMMITTED = "Replaced a file that was identical to the last commi
 HEAD_LABEL_IDENTICAL = "Identical to the last commit"
 HEAD_LABEL_DIFFERS = "Differs from the last commit"
 HEAD_LABEL_NOT_COMPARED = "Not compared with the last commit"
+
+#: Comparison label of a Raise_Preview entry that has no existing file at the target, so
+#: there is nothing for git to reset (Requirement 26.6).
+HEAD_LABEL_NOT_GIT_RESET = "Not a git reset case"
 
 #: Shown in a Raise preview when at least one entry is identical to the last
 #: commit (Requirement 22.5). It offers no control: replacing needs the CLI or MCP.
@@ -581,6 +586,24 @@ def head_label(value: object) -> str:
     if value is False:
         return HEAD_LABEL_DIFFERS
     return HEAD_LABEL_NOT_COMPARED
+
+
+def preview_head_label(compared: object, outcome: object, outcome_reason: object) -> str:
+    """Return the comparison label of one Raise_Preview entry (Requirement 26.6).
+
+    ``restore.preview`` leaves the comparison null and predicts ``restored_verified``
+    with no Outcome_Reason only when nothing exists at the target. Then there is no
+    file for git to reset, and the label says so. Every other entry keeps the label
+    of ``head_label``, so an existing file with a null comparison still reads
+    "Not compared with the last commit". The comparison value itself is not changed.
+    """
+    if (
+        compared is None
+        and _value(outcome) == Outcome.RESTORED_VERIFIED.value  # type: ignore[arg-type]
+        and _value(outcome_reason) is None  # type: ignore[arg-type]
+    ):
+        return HEAD_LABEL_NOT_GIT_RESET
+    return head_label(compared)
 
 
 # ---------------------------------------------------------------------------
@@ -1394,7 +1417,7 @@ def _raise_preview_entry(entry: object) -> dict:
         "outcome_reason": view["outcome_reason"],
         "outcome_reason_label": view["outcome_reason_label"],
         "current_file_matches_head": compared,
-        "head_label": head_label(compared),
+        "head_label": preview_head_label(compared, view["outcome"], view["outcome_reason"]),
         "label": view["label"],
         "css_class": view["css_class"],
         "reason_code": view["reason_code"],
