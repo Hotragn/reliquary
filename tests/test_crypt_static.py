@@ -2296,3 +2296,674 @@ def test_fonts_are_system_stacks_only() -> None:
     for value in families:
         assert "var(--font-" in value or value.strip() in {"inherit"} or "monospace" in value or "serif" in value, value
     assert "@font-face" not in css
+
+
+# ===========================================================================
+# Task 13: graveyard hero, headstone grid and opened crypt (Properties 84 to 92)
+# ===========================================================================
+
+#: The same tiny DOM as above, but with a page sprite, so icons and glyphs are built too.
+_NODE_HARNESS_SPRITE = _NODE_HARNESS.replace(
+    "querySelector: () => null,", "querySelector: (s) => (s === 'svg.sprite' ? root : null),"
+)
+
+PBT_NODE100 = settings(
+    max_examples=100,
+    deadline=None,
+    suppress_health_check=[
+        HealthCheck.too_slow,
+        HealthCheck.data_too_large,
+        HealthCheck.filter_too_much,
+        HealthCheck.function_scoped_fixture,
+    ],
+)
+
+
+def run_node_sprite(scenario: str, payload: Any = None) -> Any:
+    """Like run_node, with the page sprite present so svg icons and glyphs are created."""
+    script = _NODE_HARNESS_SPRITE + "\n" + scenario + "\nconsole.log(JSON.stringify(result));\n"
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "TZ": "UTC",
+        "RQ_JS": str(STATIC_ROOT / "js"),
+        "RQ_PAYLOAD": json.dumps(payload),
+    }
+    done = subprocess.run([shutil.which("node") or "node", "-e", script], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-500:]
+    return json.loads(done.stdout)
+
+
+def css_block(css: str, header: str) -> str:
+    """Text of the first top-level block that starts with `header` (braces balanced)."""
+    start = css.index(header)
+    open_at = css.index("{", start)
+    depth = 0
+    for i in range(open_at, len(css)):
+        depth += {"{": 1, "}": -1}.get(css[i], 0)
+        if depth == 0:
+            return css[open_at + 1 : i]
+    raise AssertionError("unbalanced block")
+
+
+def _page() -> str:
+    return html_without_comments()
+
+
+def _tag(html: str, opening: str) -> str:
+    start = html.index(opening)
+    return html[start : html.index(">", start) + 1]
+
+
+_SUMMARY_NP = dict(
+    _SUMMARY_BASE,
+    event_id="20261201T003538-faebf0f7",
+    command='git reset --hard && git status --short && echo "clean"',
+    short_command="git reset --hard",
+    status="NOT_PROTECTED",
+    status_view={
+        "value": "NOT_PROTECTED",
+        "label": "NOT PROTECTED",
+        "icon": "icon-not-protected",
+        "css_class": "status-not-protected",
+        "candle_text": "Candle extinguished: no files from this command can be relied on.",
+    },
+    epitaph="No stored copy exists for this command",
+)
+
+
+# ---------------------------------------------------------------------------
+# Property 84: The hero is an inline decorative gate over a moonlit sky, and the figures are real text on a plaque
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 84: The hero is an inline decorative gate over a moonlit sky, and the figures are real text on a plaque
+# Validates: Requirements 25.1, 25.2, 25.5
+def test_hero_art_is_an_inline_aria_hidden_svg_with_a_gate_and_no_text() -> None:
+    page = _page()
+    sky = _element_inner_html(page, '<div class="crypt-banner"')
+    assert 'aria-hidden="true"' in _tag(page, '<div class="crypt-banner"')
+    svg = re.search(r'<svg class="hero-art"[^>]*>.*?</svg>', sky, re.DOTALL)
+    assert svg, "the gate is not an inline svg inside the decorative sky"
+    art = svg.group(0)
+    assert 'aria-hidden="true"' in art.split(">", 1)[0] and 'focusable="false"' in art.split(">", 1)[0]
+    # Drawn with care: many bars with spear finials, an arch, two pillars with caps and a ground line.
+    assert art.count("<rect") >= 30, "too few bars and pillar parts for a gate"
+    assert art.count('width="3.2"') >= 28, "the leaves need at least 28 vertical bars"
+    assert art.count("<path") >= 40 and art.count("<circle") >= 8
+    assert re.search(r'Q300 -10 472 118', art), "the arched top is missing"
+    assert len(re.findall(r'<rect x="(?:92|472)"', art)) == 2, "two pillars expected"
+    assert "<text" not in art and "<title" not in art and "<desc" not in art
+    assert "style=" not in art and "href" not in art and "<image" not in art and "<use" not in art
+    # Sky, stars, moon and fog are decorative spans with no text.
+    for cls in ("hero-stars", "banner-moon", "hero-fog hero-fog-top", "hero-fog hero-fog-low", "hero-fog hero-fog-mid"):
+        assert f'<span class="{cls}"></span>' in sky, cls
+    assert re.sub(r"<[^>]*>", "", sky).strip() == ""
+
+
+# Feature: crypt-dashboard, Property 84: The hero is an inline decorative gate over a moonlit sky, and the figures are real text on a plaque
+# Validates: Requirements 25.2
+def test_plaque_is_a_labelled_region_outside_the_decorative_art() -> None:
+    page = _page()
+    plaque = _tag(page, '<section id="hero-plaque"')
+    assert 'role="region"' in plaque and 'aria-label="Summary of recorded commands"' in plaque
+    assert "aria-hidden" not in plaque and re.search(r"\shidden\b", plaque), "hidden until the data is loaded"
+    assert page.index('class="crypt-banner"') < page.index("hero-plaque") < page.index("<h1")
+    # The plaque is not inside the aria-hidden sky, and its figures are filled from data by script.
+    assert "hero-plaque" not in _element_inner_html(page, '<div class="crypt-banner"')
+    assert '<ul id="hero-figures" class="hero-figures plain-list"></ul>' in page
+
+
+# Feature: crypt-dashboard, Property 84: The hero is an inline decorative gate over a moonlit sky, and the figures are real text on a plaque
+# Validates: Requirements 25.2, 25.4, 25.5
+@needs_node
+@PBT_NODE
+@given(
+    commands=st.integers(min_value=0, max_value=5),
+    files=st.integers(min_value=0, max_value=5),
+    raised=st.integers(min_value=0, max_value=3),
+    blocked=st.integers(min_value=0, max_value=3),
+)
+def test_node_plaque_shows_the_data_strings_as_text_and_alarms_only_above_zero(
+    commands: int, files: int, raised: int, blocked: int
+) -> None:
+    hero = {
+        "commands_recorded": commands,
+        "files_captured": files,
+        "raised_verified": raised,
+        "not_protected": blocked,
+        "hero_text": [
+            "1 command recorded" if commands == 1 else f"{commands} commands recorded",
+            "1 file captured" if files == 1 else f"{files} files captured",
+            f"{raised} raised and SHA-256 verified",
+            f"{blocked} NOT PROTECTED",
+        ],
+    }
+    scenario = r"""
+    const section = document.getElementById("hero-plaque");
+    section.hidden = true;
+    R.render.renderHero(section, payload.hero);
+    const shown = { hidden: section.hidden, list: ser(document.getElementById("hero-figures")) };
+    R.render.renderHero(section, { hero_text: ["only one"] });
+    const bad = { hidden: section.hidden, kids: document.getElementById("hero-figures").childNodes.length };
+    R.render.renderHero(section, null);
+    result = { shown: shown, bad: bad, none: section.hidden };
+    """
+    out = run_node(scenario, {"hero": hero})
+    assert out["shown"]["hidden"] is False
+    items = with_class(out["shown"]["list"], "hero-figure")
+    assert [text_of(i) for i in items] == hero["hero_text"]  # real text, verbatim
+    assert [i["attrs"]["data-figure"] for i in items] == ["commands", "files", "raised", "not-protected"]
+    last = items[3]["cls"].split()
+    assert ("fig-alarm" in last) is (blocked > 0) and ("fig-calm" in last) is (blocked == 0)
+    assert all("fig-alarm" not in i["cls"] and "fig-calm" not in i["cls"] for i in items[:3])
+    assert out["bad"] == {"hidden": True, "kids": 0} and out["none"] is True  # nothing is invented
+
+
+# Feature: crypt-dashboard, Property 84: The hero is an inline decorative gate over a moonlit sky, and the figures are real text on a plaque
+# Validates: Requirements 25.2, 25.5, 14.9
+def test_plaque_is_solid_stone_above_the_fog_and_every_hero_layer_is_inert() -> None:
+    plaque = " ".join(css_bodies(".hero-plaque", True))
+    assert "var(--stone-slab)" in plaque and "z-index: 2" in plaque and "position: relative" in plaque
+    for selector in (".hero-stars", ".banner-moon", ".hero-fog", ".grave-weeds", ".grave-fog", ".grave-crack"):
+        assert "pointer-events: none" in " ".join(css_bodies(selector, True)), selector
+    # The fog sits in the sky, below the plaque in the stacking order.
+    assert "z-index" not in " ".join(css_bodies(".crypt-banner", True))
+    for selector in (".hero-figure", ".hero-figure.fig-calm"):
+        assert css_bodies(selector, True), selector
+    alarm = " ".join(css_bodies(".hero-figure.fig-alarm", True))
+    assert "color: var(--blood-red)" in alarm and "var(--stone-slab-red)" in alarm
+
+
+# ---------------------------------------------------------------------------
+# Property 85: Headstones stand on a ground line in a responsive grid with stable height variation
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 85: Headstones stand on a ground line in a responsive grid with stable height variation
+# Validates: Requirements 25.6, 25.8
+def test_grave_list_is_an_auto_fill_grid_on_a_ground_line_and_single_column_when_narrow() -> None:
+    grid = " ".join(css_bodies(".grave-list", True))
+    assert "display: grid" in grid and "align-items: end" in grid
+    assert re.search(r"grid-template-columns: repeat\(auto-fill, minmax\(1[5-8](?:\.\d+)?rem, 1fr\)\)", grid)
+    css = css_text()
+    narrow = css_block(css, "@media (max-width: 34rem)")
+    assert re.search(r"\.grave-list\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\)", narrow)
+    # Every stone has a ground strip under it, and five height classes exist.
+    assert css_bodies(".grave::after", True) and "bottom: -" in " ".join(css_bodies(".grave::after", True))
+    padding = []
+    for n in range(1, 6):
+        body = " ".join(css_bodies(f".grave.stone-h{n}", True))
+        found = re.search(r"padding-top: ([0-9.]+)rem", body)
+        assert found, n
+        padding.append(float(found.group(1)))
+    assert padding == sorted(padding) and len(set(padding)) == 5
+    # No horizontal overflow: the stone and its parts can shrink.
+    assert "min-width: 0" in " ".join(css_bodies(".grave", True))
+    assert "overflow-wrap: anywhere" in css_bodies("body", True)[0]
+
+
+# Feature: crypt-dashboard, Property 85: Headstones stand on a ground line in a responsive grid with stable height variation
+# Validates: Requirements 25.6
+@needs_node
+@PBT_NODE100
+@given(ids=st.lists(st.text(alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.", min_size=1, max_size=40), min_size=1, max_size=25))
+def test_node_height_class_is_deterministic_and_in_range(ids: list[str]) -> None:
+    scenario = "result = [payload.ids.map((i) => R.render.stoneHeightClass(i)), payload.ids.map((i) => R.render.stoneHeightClass(i))];"
+    first, second = run_node(scenario, {"ids": ids})
+    assert first == second
+    assert all(re.fullmatch(r"stone-h[1-5]", c) for c in first)
+
+
+@needs_node
+def test_node_height_classes_vary_across_real_looking_event_ids() -> None:
+    ids = [f"20261201T0035381653{n:05d}Z-{n * 2654435761 % 4294967296:08x}" for n in range(200)]
+    classes = run_node("result = payload.ids.map((i) => R.render.stoneHeightClass(i));", {"ids": ids})
+    assert set(classes) == {f"stone-h{n}" for n in range(1, 6)}
+    assert max(classes.count(c) for c in set(classes)) < 100  # no class dominates
+
+
+# Feature: crypt-dashboard, Property 85: Headstones stand on a ground line in a responsive grid with stable height variation
+# Validates: Requirements 25.7
+@needs_node
+@PBT_NODE100
+@given(ids=st.lists(st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,30}", fullmatch=True), min_size=0, max_size=12, unique=True))
+def test_node_document_order_equals_list_order(ids: list[str]) -> None:
+    graves = [dict(_SUMMARY_BASE, event_id=i) for i in ids]
+    out = run_node(
+        "R.render.renderGraveList(document.getElementById('grave-list'), payload.graves); result = ser(document.getElementById('grave-list'));",
+        {"graves": graves},
+    )
+    cards = [k for k in out["kids"] if isinstance(k, dict) and k["tag"] == "li"]
+    assert [c["attrs"]["data-event-id"] for c in cards] == ids
+    for card in cards:
+        assert any(re.fullmatch(r"stone-h[1-5]", c) for c in card["cls"].split())
+
+
+# ---------------------------------------------------------------------------
+# Property 86: A headstone is titled by the short command, with the event id demoted and the full command kept
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 86: A headstone is titled by the short command, with the event id demoted and the full command kept
+# Validates: Requirements 25.9, 25.10
+@needs_node
+@PBT_NODE100
+@given(
+    short=st.text(st.characters(blacklist_categories=("Cs",), blacklist_characters=DASHES), min_size=1, max_size=40),
+    tail=st.text(st.characters(blacklist_categories=("Cs",), blacklist_characters=DASHES), max_size=40),
+)
+def test_node_card_title_is_the_short_command_and_names_status_and_full_command(short: str, tail: str) -> None:
+    full = short + " && " + tail if tail else short
+    summary = dict(_SUMMARY_BASE, short_command=short, command=full)
+    card = run_node("result = ser(R.render.graveCard(payload));", summary)
+    links = with_class(card, "grave-open")
+    assert len(links) == 1 and links[0]["tag"] == "a" and "grave-command" in links[0]["cls"].split()
+    assert text_of(links[0]) == short and links[0]["attrs"]["title"] == full
+    assert links[0]["attrs"]["href"] == "#/grave/ev1"
+    name = links[0]["attrs"]["aria-label"]
+    assert name.startswith(short) and "PROTECTED" in name
+    assert (full in name) is (full != short)
+    heads = [n for n in walk(card) if n["tag"] == "h3"]
+    assert len(heads) == 1 and with_class(heads[0], "grave-open")
+    event = with_class(card, "grave-event")
+    assert [text_of(e) for e in event] == ["Event ev1"] and "digest" in event[0]["cls"].split()
+    # The card text no longer repeats the whole id as a title.
+    assert "Grave ev1" not in text_of(card)
+
+
+@needs_node
+def test_node_card_without_short_command_shows_the_command_and_counts_are_one_row() -> None:
+    summary = dict(_SUMMARY_BASE)
+    assert "short_command" not in summary
+    card = run_node("result = ser(R.render.graveCard(payload));", summary)
+    assert text_of(with_class(card, "grave-open")[0]) == summary["command"]
+    counts = with_class(card, "grave-counts")
+    assert len(counts) == 1 and len(with_class(counts[0], "count")) == 3
+    # Order inside the stone: chip, title, event line, meta, counts, candle text, epitaph.
+    kinds = [c["cls"].split()[0] for c in card["kids"] if isinstance(c, dict)]
+    assert kinds.index("grave-head") < kinds.index("grave-title") < kinds.index("grave-event") < kinds.index("grave-meta") < kinds.index("grave-counts")
+
+
+# Feature: crypt-dashboard, Property 86: A headstone is titled by the short command, with the event id demoted and the full command kept
+# Validates: Requirements 25.9, 25.14
+@needs_node
+def test_node_decorations_are_aria_hidden_without_text_and_the_crack_is_for_not_protected_only() -> None:
+    plain = run_node("result = ser(R.render.graveCard(payload));", _SUMMARY_BASE)
+    cracked = run_node("result = ser(R.render.graveCard(payload));", _SUMMARY_NP)
+    for card in (plain, cracked):
+        for cls in ("grave-weeds", "grave-fog", "grave-candle"):
+            nodes = with_class(card, cls)
+            assert len(nodes) == 1 and nodes[0]["attrs"]["aria-hidden"] == "true" and text_of(nodes[0]) == ""
+    assert with_class(plain, "grave-crack") == []
+    crack = with_class(cracked, "grave-crack")
+    assert len(crack) == 1 and crack[0]["attrs"]["aria-hidden"] == "true" and text_of(crack[0]) == ""
+    # The label, the icon chip and the notice text carry the status as words, not color alone.
+    assert "NOT PROTECTED" in text_of(with_class(cracked, "status-chip")[0])
+    assert "Candle extinguished" in text_of(with_class(cracked, "candle-text")[0])
+
+
+# ---------------------------------------------------------------------------
+# Property 87: The legend is kept and collapsed by default, and the page stays free of inline code
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 87: The legend is kept and collapsed by default, and the page stays free of inline code
+# Validates: Requirements 25.13
+def test_legend_details_has_no_open_attribute_and_keeps_its_summary_and_four_statuses() -> None:
+    page = _page()
+    tag = _tag(page, '<details id="legend"')
+    assert not re.search(r"\sopen\b", tag)
+    inner = _element_inner_html(page, '<details id="legend"')
+    assert "<summary>What the candle means</summary>" in inner
+    for label in ("PROTECTED", "PARTIAL", "NOT PROTECTED", "NOTHING AT RISK"):
+        assert f"<strong>{label}</strong>" in inner
+    # Native details: operable by keyboard with no script involved.
+    assert "legend" not in strip_js_comments(read_asset("js/app.js")) and "legend" not in strip_js_comments(read_asset("js/render.js"))
+
+
+# Feature: crypt-dashboard, Property 87: The legend is kept and collapsed by default, and the page stays free of inline code
+# Validates: Requirements 14.2, 25.13
+def test_filter_sits_in_a_slim_bar_above_the_grid_and_focus_ring_stays_visible() -> None:
+    page = _page()
+    bar = _element_inner_html(page, '<div class="list-bar">')
+    assert 'id="list-heading"' in bar and 'id="filter-form"' in bar
+    assert page.index('class="list-bar"') < page.index('id="grave-list"')
+    css = css_text()
+    assert re.search(r":focus-visible\s*\{[^}]*outline: 3px solid var\(--focus-ring\)", css)
+    assert "outline: none" not in css and "outline: 0" not in css
+    # The open link is the engraved plate: it has no rule that hides its focus ring.
+    assert not any("outline" in b for b in css_bodies(".grave-open") + css_bodies(".grave-command"))
+
+
+# ---------------------------------------------------------------------------
+# Property 88: NOT_PROTECTED is cracked, unlit and red, and still shown by icon, border, label and notice
+# ---------------------------------------------------------------------------
+
+_RED_SURFACES = ("--stone-slab", "--stone-slab-red", "--stone-well", "--stone-bg", "--engraved-recess")
+
+
+# Feature: crypt-dashboard, Property 88: NOT_PROTECTED is cracked, unlit and red, and still shown by icon, border, label and notice
+# Validates: Requirements 25.14, 25.16
+def test_new_red_and_red_stone_tokens_exist_and_parse() -> None:
+    tokens = palette()
+    assert "--blood-red" in tokens and "--stone-slab-red" in tokens
+
+
+# Feature: crypt-dashboard, Property 88: NOT_PROTECTED is cracked, unlit and red, and still shown by icon, border, label and notice
+# Validates: Requirements 25.14, 25.16
+@pytest.mark.parametrize("surface", _RED_SURFACES)
+def test_red_meets_4_5_for_text_and_3_for_borders_on_every_surface_it_touches(surface: str) -> None:
+    tokens = palette()
+    assert contrast(tokens["--blood-red"], tokens[surface]) >= 4.5  # also covers the 3 to 1 border and crack rule
+
+
+# Feature: crypt-dashboard, Property 88: NOT_PROTECTED is cracked, unlit and red, and still shown by icon, border, label and notice
+# Validates: Requirements 25.16, 14.1
+@PBT
+@given(
+    text=st.sampled_from(("--parchment-text", "--parchment-muted", "--engraved-text", "--blood-red")),
+    surface=st.sampled_from(("--stone-slab-red", "--stone-slab", "--stone-well")),
+)
+def test_text_on_the_cracked_stone_surface_meets_4_5(text: str, surface: str) -> None:
+    tokens = palette()
+    assert contrast(tokens[text], tokens[surface]) >= 4.5
+    # Grain on the slab: at most two white layers of --grain-alpha.
+    assert contrast(tokens[text], _mix(tokens[surface], _grain_alpha() * 2)) >= 4.5
+
+
+# Feature: crypt-dashboard, Property 88: NOT_PROTECTED is cracked, unlit and red, and still shown by icon, border, label and notice
+# Validates: Requirements 25.14
+def test_cracked_stone_rules_exist_and_keep_icon_border_label_and_notice() -> None:
+    stone = " ".join(css_bodies(".grave.status-not-protected", True))
+    assert "--accent: var(--blood-red)" in stone and "var(--stone-slab-red)" in stone
+    crack = " ".join(css_bodies(".grave-crack", True))
+    assert "clip-path: polygon(" in crack and "background: var(--blood-red)" in crack
+    assert "clip-path: polygon(" in " ".join(css_bodies(".grave-crack::after", True))
+    # The crack stays above the text: it ends inside the arch zone (the smallest padding-top of a stone).
+    top = float(re.search(r"top: ([0-9.]+)rem", crack).group(1))  # type: ignore[union-attr]
+    height = float(re.search(r"height: ([0-9.]+)rem", crack).group(1))  # type: ignore[union-attr]
+    smallest = min(float(re.search(r"padding-top: ([0-9.]+)rem", " ".join(css_bodies(f".grave.stone-h{n}", True))).group(1)) for n in range(1, 6))  # type: ignore[union-attr]
+    assert top + height <= smallest
+    # Still there: heavy double border, hazard stripe, unlit candle with smoke, filled uppercase chip, notice.
+    css = css_text()
+    assert "--status-border-style: double; --status-border-width: 6px" in squash(css)
+    assert ".grave.status-not-protected::before" in css and "var(--blood-red) 0 10px" in css
+    assert "display: block" in " ".join(css_bodies(".status-not-protected .candle-smoke"))
+    assert "display: none" in " ".join(css_bodies(".status-not-protected .candle-flame"))
+    assert "text-transform: uppercase" in " ".join(css_bodies(".status-not-protected.status-chip"))
+    assert ".not-protected-notice" in css
+    # Each of the other Statuses keeps its own treatment.
+    assert "--status-border-style: dashed" in squash(css) and "--status-border-style: dotted" in squash(css)
+    assert ".status-partial .candle-flame" in css and ".status-nothing-at-risk .candle-flame" in css
+
+
+# ---------------------------------------------------------------------------
+# Property 89: The opened crypt shows every file with a glyph that differs in shape and has the outcome as its name
+# ---------------------------------------------------------------------------
+
+
+def _sprite_symbols() -> dict[str, str]:
+    page = _page()
+    return {m.group(1): m.group(2) for m in re.finditer(r'<symbol id="(glyph-[a-z-]+)"[^>]*>(.*?)</symbol>', page, re.DOTALL)}
+
+
+# Feature: crypt-dashboard, Property 89: The opened crypt shows every file with a glyph that differs in shape and has the outcome as its name
+# Validates: Requirements 25.12
+def test_every_glyph_key_has_a_sprite_symbol_and_the_shapes_are_all_different() -> None:
+    symbols = _sprite_symbols()
+    expected = {"glyph-" + key.replace("_", "-") for key in view.GLYPH_KEYS}
+    assert set(symbols) == expected
+    shapes = {name: squash(body) for name, body in symbols.items()}
+    assert len(set(shapes.values())) == len(shapes), "two glyphs have the same drawing"
+    # Shape, not color: every drawing uses currentColor or the shared cut classes, never a literal color.
+    for name, body in symbols.items():
+        assert not re.search(r"#[0-9a-fA-F]{3,6}\b|rgb\(|hsl\(", body), name
+        assert "currentColor" in body, name
+    # The path data differs for each glyph (no two share the same first drawing command).
+    firsts = [re.search(r'\sd="([^"]+)"', body).group(1) if re.search(r'\sd="', body) else "rect:" + squash(body) for body in symbols.values()]
+    assert len(set(firsts)) == len(firsts)
+
+
+# Feature: crypt-dashboard, Property 89: The opened crypt shows every file with a glyph that differs in shape and has the outcome as its name
+# Validates: Requirements 25.11, 25.12
+def test_vault_markup_is_a_decorative_frame_around_the_heading_status_and_file_list() -> None:
+    page = _page()
+    vault = _element_inner_html(page, '<div id="detail-vault" class="vault">')
+    for part in ('id="vault-candles"', 'class="vault-keystone"', 'class="vault-steps"'):
+        tag = re.search(r"<[a-z]+ [^>]*" + re.escape(part) + r"[^>]*>", vault)
+        assert tag and 'aria-hidden="true"' in tag.group(0), part
+        assert re.sub(r"<[^>]*>", "", _element_inner_html(vault, tag.group(0))).strip() == "", part
+    for needed in ('id="detail-heading"', 'id="detail-epitaph"', 'id="detail-status"', 'id="captured-list"', 'id="ghost-slot"'):
+        assert needed in vault, needed
+    assert vault.index('id="detail-heading"') < vault.index('id="captured-list"')
+    css = css_text()
+    frame = " ".join(css_bodies(".vault-frame", True))
+    assert re.search(r"border-radius: 50% 50% 0 0 / [0-9.]+rem", frame) and "var(--stone-well)" in frame
+    assert css_bodies(".vault-steps", True) and css_bodies(".vault-candle", True)
+    # The arch is a CSS shape and the text starts below it.
+    arch = float(re.search(r"/ ([0-9.]+)rem", frame).group(1))  # type: ignore[union-attr]
+    assert float(re.search(r"padding: ([0-9.]+)rem", frame).group(1)) >= arch - 2  # type: ignore[union-attr]
+    assert "legend" not in css_block(css, "@media (max-width: 34rem)")
+
+
+_DETAIL_FILES = [
+    {"path": "src/a.py", "size": 40, "digest": "ab" * 32, "glyph": "restored_verified", "glyph_text": "Restored and SHA-256 verified", "stored_copy_label": "Stored copy present at export time"},
+    {"path": "b.txt", "size": 0, "digest": "cd" * 32, "glyph": "can_raise", "glyph_text": "Can be raised"},
+    {"path": "c.txt", "size": 3, "digest": "ef" * 32, "glyph": "refused_exists", "glyph_text": "Refused: a file already exists at the target"},
+    {"path": "d.txt", "size": 3, "digest": "01" * 32, "glyph": "not_captured", "glyph_text": "Not captured"},
+    {"path": "e.txt", "size": 3, "digest": "23" * 32, "glyph": "restored_not_verified", "glyph_text": "Restored but NOT verified"},
+    {"path": "f.txt", "size": 3, "digest": "45" * 32, "glyph": "failed", "glyph_text": "Restore failed"},
+    {"path": "g.txt", "size": 3, "digest": "67" * 32, "glyph": "unknown", "glyph_text": "Not checked"},
+    {"path": "h.txt", "size": 3, "digest": "89" * 32},
+]
+
+
+# Feature: crypt-dashboard, Property 89: The opened crypt shows every file with a glyph that differs in shape and has the outcome as its name
+# Validates: Requirements 25.11, 25.12
+@needs_node
+def test_node_file_rows_carry_a_named_glyph_the_outcome_text_and_a_short_digest() -> None:
+    scenario = "R.render.renderCaptured(document.getElementById('captured-list'), payload); result = ser(document.getElementById('captured-list'));"
+    out = run_node_sprite(scenario, _DETAIL_FILES)
+    rows = with_class(out, "file-row")
+    assert len(rows) == len(_DETAIL_FILES)
+    used = []
+    for row, file in zip(rows, _DETAIL_FILES):
+        key = file.get("glyph", "unknown")
+        outcome = file.get("glyph_text", "Not checked")
+        svgs = [n for n in walk(row) if n["tag"] == "svg"]
+        assert len(svgs) == 1
+        svg = svgs[0]
+        assert svg["attrs"]["role"] == "img" and svg["attrs"]["aria-label"] == outcome  # name equals the outcome text
+        symbol = "glyph-" + key.replace("_", "-")
+        assert svg["cls"].split() == ["icon", "glyph", symbol]
+        assert svg["kids"][0]["attrs"]["href"] == "#" + symbol
+        used.append(symbol)
+        assert [text_of(n) for n in with_class(row, "glyph-text")] == [outcome]
+        assert symbol in with_class(row, "glyph-text")[0]["cls"].split()
+        assert [text_of(n) for n in with_class(row, "file-path")] == [file["path"]]
+        digest = with_class(row, "digest")[0]
+        assert digest["attrs"]["title"] == file["digest"]  # the full digest one hover away
+        assert text_of(digest) == "SHA-256 " + file["digest"][:12] + "..."
+    assert len(set(used)) == 7  # every outcome has its own symbol
+    assert text_of(with_class(rows[0], "file-note")[0]) == "Stored copy present at export time"
+
+
+# Feature: crypt-dashboard, Property 89: The opened crypt shows every file with a glyph that differs in shape and has the outcome as its name
+# Validates: Requirements 25.9, 25.11, 15.2
+@needs_node
+@PBT_NODE
+@given(m=core.manifests(with_restore_records=True), present=st.booleans())
+def test_node_real_detail_data_fills_the_vault_and_keeps_the_full_command(m: manifest_mod.Manifest, present: bool) -> None:
+    detail = view.to_grave_detail(m, None, blob_present={c.digest: present for c in m.captured_files})
+    scenario = r"""
+    R.render.renderDetail(payload);
+    const g = (id) => document.getElementById(id);
+    result = { vault: g("detail-vault").className, heading: ser(g("detail-heading")), meta: ser(g("detail-meta")), files: ser(g("captured-list")), candles: g("vault-candles").childNodes.length };
+    """
+    out = run_node_sprite(scenario, detail)
+    assert out["vault"] == "vault " + detail["status"]["css_class"]
+    engraving = with_class(out["heading"], "engraving")
+    shown = detail["short_command"] or "not recorded"
+    assert [text_of(e) for e in engraving] == [shown if detail["short_command"] else detail["command"] or "not recorded"]
+    assert "Grave (destructive command)" in text_of(out["heading"])
+    commands = [text_of(n) for n in walk(out["meta"]) if n["tag"] == "code" and "mono" in n["cls"].split()]
+    assert commands == [detail["command"] or "not recorded"]  # the full command stays visible
+    rows = with_class(out["files"], "file-row")
+    assert [text_of(with_class(r, "glyph-text")[0]) for r in rows] == [f["glyph_text"] for f in detail["captured_files"]]
+    assert all(text_of(with_class(r, "file-path")[0]) == (f["path"] or "not recorded") for r, f in zip(rows, detail["captured_files"]))
+
+
+# Feature: crypt-dashboard, Property 89: The opened crypt shows every file with a glyph that differs in shape and has the outcome as its name
+# Validates: Requirements 25.12, 25.16
+def test_glyph_colors_meet_contrast_on_their_surfaces_and_never_stand_alone() -> None:
+    tokens = palette()
+    text_rules = [
+        (sel, body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css_text()) if ".glyph-text.glyph-" in sel
+    ]
+    assert len(text_rules) >= 4
+    for sel, body in text_rules:
+        color = re.search(r"(?<![-\w])color: var\((--[a-z-]+)\)", body)
+        border = re.search(r"border-style: (\w+)", body)
+        assert color and border, sel
+        assert contrast(tokens[color.group(1)], tokens["--stone-slab"]) >= 4.5, sel
+    styles = {re.search(r"border-style: (\w+)", b).group(1) for _, b in text_rules}  # type: ignore[union-attr]
+    assert styles >= {"solid", "dashed", "double", "dotted"}  # the label box differs too, not only the color
+    for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css_text()):
+        if ".file-row .glyph-" in sel:
+            color = re.search(r"color: var\((--[a-z-]+)\)", body)
+            assert color and contrast(tokens[color.group(1)], tokens["--stone-well"]) >= 3.0, sel
+
+
+# ---------------------------------------------------------------------------
+# Property 90: All new motion is inside the reduced-motion guard and the static look is complete
+# ---------------------------------------------------------------------------
+
+NEW_MOTION_SELECTORS = (".hero-fog-top", ".hero-fog-mid", ".hero-fog-low", ".grave-fog", ".banner-moon", ".hero-stars", ".vault-candle .candle-flame")
+
+
+# Feature: crypt-dashboard, Property 90: All new motion is inside the reduced-motion guard and the static look is complete
+# Validates: Requirements 25.15, 14.6, 14.7
+def test_graveyard_animations_and_keyframes_live_only_inside_the_guard() -> None:
+    raw = THEME_CSS.read_text(encoding="utf-8")
+    outside, bad_in_guard, count = scan_css_motion(raw)
+    assert outside == [] and bad_in_guard == [] and count > 0
+    css = _strip_css_comments(raw)
+    before, inside = css[: css.index(MOTION_GUARD)], css[css.index(MOTION_GUARD) :]
+    for selector in NEW_MOTION_SELECTORS:
+        assert re.search(re.escape(selector) + r"\s*\{\s*animation:", inside), selector
+        assert not any("animation" in b for b in re.findall(re.escape(selector) + r"\s*\{([^{}]*)\}", before)), selector
+    for name in ("moon-glow", "star-twinkle"):
+        assert f"@keyframes {name}" in inside and name not in before
+    assert "transition" not in before and "animation" not in before
+
+
+# Feature: crypt-dashboard, Property 90: All new motion is inside the reduced-motion guard and the static look is complete
+# Validates: Requirements 25.15, 15.5
+def test_the_static_graveyard_look_is_complete_without_the_guard() -> None:
+    css = css_text()
+    base = css[: css.index(MOTION_GUARD)]
+    for selector in (".hero", ".crypt-banner", ".hero-art", ".hero-stars", ".banner-moon", ".hero-fog", ".hero-fog-top", ".hero-fog-low", ".hero-plaque", ".hero-figure", ".grave-list", ".grave", ".grave::after", ".grave-weeds", ".grave-fog", ".grave-crack", ".vault", ".vault-frame", ".vault-steps", ".vault-candle", ".file-row", ".glyph-text"):
+        assert re.search(re.escape(selector) + r"\s*(?:,[^{}]*)?\{", base), f"{selector} has no base style"
+    # The guard still adds movement only.
+    inside = css[css.index(MOTION_GUARD) :]
+    assert not re.search(r"(?<![-\w])(?:display|color|content|visibility|background-color)\s*:", inside)
+    # The graveyard rules above are not themselves inside a media query.
+    assert css.index(".grave-list {") < css.index(MOTION_GUARD)
+
+
+# ---------------------------------------------------------------------------
+# Property 91: Atmosphere never costs legibility: text sits on solid stone, and the page stays inert and small
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 91: Atmosphere never costs legibility: text sits on solid stone, and the page stays inert and small
+# Validates: Requirements 25.5, 25.16, 14.9
+def test_every_text_bearing_graveyard_surface_is_solid_stone() -> None:
+    for selector in (".hero-plaque", ".hero-figure", ".grave", ".vault-frame", ".vault-title", ".glyph-text", ".list-bar .filter"):
+        joined = " ".join(css_bodies(selector, True))
+        assert re.search(r"background(?:-color)?:[^;]*var\(--(?:stone-[a-z-]+|engraved-recess)\)", joined), selector
+    # The fog, the weeds, the stars and the moon are never a text container: the script puts no text in them.
+    render = strip_js_comments(read_asset("js/render.js"))
+    decoration = js_functions(read_asset("js/render.js"))["decoration"]
+    assert 'node.setAttribute("aria-hidden", "true")' in decoration and "textContent" not in decoration
+    assert 'el("span", className)' in squash(decoration)
+    assert "grave-fog" in render and "grave-weeds" in render
+
+
+# Feature: crypt-dashboard, Property 91: Atmosphere never costs legibility: text sits on solid stone, and the page stays inert and small
+# Validates: Requirements 25.16
+def test_the_graveyard_page_has_no_external_url_data_uri_inline_style_or_handler() -> None:
+    page = INDEX_HTML.read_text(encoding="utf-8")
+    svg = re.search(r'<svg class="hero-art".*?</svg>', page, re.DOTALL).group(0)  # type: ignore[union-attr]
+    for text in (page, svg, css_text(), read_asset("js/render.js"), read_asset("js/app.js")):
+        assert find_external_urls(text) == [] and find_data_uris(text) == [] and find_dashes(text) == []
+        assert find_out_of_scope(text) == []
+    assert "xmlns" not in svg
+    assert not re.search(r"\sstyle\s*=|\son[a-z]+\s*=", page, re.IGNORECASE)
+    assert "<img" not in page and "<canvas" not in page and "<iframe" not in page and "<object" not in page
+    total = sum(p.stat().st_size for p in static_assets())
+    assert total < MAX_ASSET_BYTES // 8, f"static assets are {total} bytes"
+    assert total < MAX_ASSET_BYTES
+    assert all(p.suffix in {".html", ".css", ".js"} for p in static_assets())
+    families = re.findall(r"font-family\s*:\s*([^;]+);", css_text())
+    assert all("var(--font-" in f or f.strip() == "inherit" for f in families)
+
+
+# Feature: crypt-dashboard, Property 91: Atmosphere never costs legibility: text sits on solid stone, and the page stays inert and small
+# Validates: Requirements 25.16
+@needs_node
+@pytest.mark.parametrize("name", JS_MODULES)
+def test_javascript_files_pass_node_check(name: str) -> None:
+    done = subprocess.run([shutil.which("node") or "node", "--check", str(STATIC_ROOT / "js" / name)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-400:]
+
+
+# Feature: crypt-dashboard, Property 91: Atmosphere never costs legibility: text sits on solid stone, and the page stays inert and small
+# Validates: Requirements 25.8
+def test_narrow_screens_get_one_column_and_the_page_never_pins_a_wide_width() -> None:
+    css = css_text()
+    narrow = css_block(css, "@media (max-width: 34rem)")
+    assert "grid-template-columns: minmax(0, 1fr)" in narrow
+    assert "width: min(100%, 76rem)" in " ".join(css_bodies(".shell", True))
+    assert "width: min(42rem, calc(100% - 1.5rem))" in " ".join(css_bodies(".hero-plaque", True))
+    assert "overflow: hidden" in " ".join(css_bodies(".crypt-banner", True))
+    assert "overflow-wrap: anywhere" in " ".join(css_bodies("body", True))
+    # The plaque is two columns of figures on a small screen and four on a wide one.
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in " ".join(css_bodies(".hero-figures", True))
+    assert "grid-template-columns: repeat(4, minmax(0, 1fr))" in css_block(css, "@media (min-width: 40rem)")
+    # Fixed widths (px or rem) are only used for small parts, never for a container of text.
+    for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        for value, unit in re.findall(r"(?<![-\w])width: ([0-9.]+)(px|rem)\b", body):
+            assert float(value) * (16 if unit == "rem" else 1) <= 120, (selector.strip(), value, unit)
+
+
+# ---------------------------------------------------------------------------
+# Property 92: The shell is wide enough for four stones, and the hero export data reaches the page
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 92: The page reads the hero figures from the data in both modes
+# Validates: Requirements 25.4
+def test_app_reads_the_hero_from_the_list_response_and_from_the_export_data_by_status() -> None:
+    app = {n: squash(b) for n, b in js_functions(read_asset("js/app.js")).items()}
+    assert 'render.renderHero(byId("hero-plaque"), result.loaded === false ? null : result.hero);' in app["applyList"]
+    assert "hero: exportHero(state.exportList, state.filter)," in app["loadListExport"]
+    export_hero = app["exportHero"]
+    assert 'if (filter === "") return list.hero;' in export_hero and "list.hero_by_status" in export_hero
+    # No figure is computed or typed in script: the strings come from data.
+    render = squash(strip_js_comments(read_asset("js/render.js")))
+    assert "hero.hero_text" in render
+    for word in ("commands recorded", "files captured", "raised and SHA-256 verified"):
+        assert word not in render and word not in strip_js_comments(read_asset("js/app.js"))
+    assert "recorded" in _page() and "hero-figures" in _page()
+
+
+# Feature: crypt-dashboard, Property 92: The page reads the hero figures from the data in both modes
+# Validates: Requirements 25.4, 25.2
+@needs_node
+@PBT_NODE
+@given(m=core.manifests(with_restore_records=True))
+def test_node_real_view_hero_renders_exactly_the_python_strings(m: manifest_mod.Manifest) -> None:
+    hero = view.to_grave_list([m])["hero"]
+    out = run_node("R.render.renderHero(document.getElementById('hero-plaque'), payload); result = ser(document.getElementById('hero-figures'));", hero)
+    assert [text_of(i) for i in with_class(out, "hero-figure")] == hero["hero_text"]
