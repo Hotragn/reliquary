@@ -1171,3 +1171,37 @@ def test_export_with_new_fields_holds_no_file_content_and_no_dash(tmp_path, caps
             assert data not in raw, rel
         text = raw.decode("utf-8")
         assert "\u2014" not in text and "\u2013" not in text, rel
+
+
+# ===========================================================================
+# Task 13: the hero figures in data/graves.json (Property 83)
+# ===========================================================================
+
+
+# Feature: crypt-dashboard, Property 83: Redaction and export keep the new fields
+@EXPORT_SETTINGS
+@given(manifests=helpers.manifest_lists(min_size=0, max_size=5, with_restore_records=True), redact_enabled=st.booleans())
+def test_graves_json_carries_the_hero_figures_for_every_manifest_and_status(tmp_path, manifests, redact_enabled):
+    """**Validates: Requirements 25.3, 25.4**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        dest = synth.root / "export"
+        summary = export.build(dest, redact_enabled=redact_enabled)
+        assert summary.ok
+        listing = json.loads((dest / "data" / "graves.json").read_text(encoding="utf-8"))
+        assert listing["hero"] == view.hero_figures(manifests)
+        assert listing["hero"]["commands_recorded"] == len(manifests) == len(listing["graves"])
+        by_status = listing["hero_by_status"]
+        assert set(by_status) == {s.value for s in manifest_mod.Status}
+        for status in manifest_mod.Status:
+            assert by_status[status.value] == view.hero_figures(m for m in manifests if m.status is status)
+        assert sum(h["commands_recorded"] for h in by_status.values()) == len(manifests)
+        # Every exported row carries the short command computed from the unredacted command.
+        by_id = {m.event_id: m for m in manifests}
+        for grave in listing["graves"]:
+            m = by_id[grave["event_id"]]
+            assert grave["short_command"] == view.short_command(m.command, m.pattern_ids)
+            assert grave["command"] == m.command
+        # Counts only: no path or command text inside the figures.
+        assert set(listing["hero"]) == {"commands_recorded", "files_captured", "raised_verified", "not_protected", "hero_text"}

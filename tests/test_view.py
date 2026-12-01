@@ -356,8 +356,10 @@ def test_not_protected_list_rows_carry_their_status_and_no_favorable_wording(
         assert grave["status_view"]["label"] == "NOT PROTECTED"
         for text in authored_strings_of_summary(grave):
             assert not FAVORABLE.search(text), text
+    # The hero figure "N NOT PROTECTED" (Requirement 25.2) carries the status name by design,
+    # like status_view.label, so `hero` is exempt here. Property 80 pins its exact wording.
     for text in _strings(
-        {k: v for k, v in listing.items() if k not in ("graves", "errors")}
+        {k: v for k, v in listing.items() if k not in ("graves", "errors", "hero")}
     ):
         assert not FAVORABLE.search(text), text
 
@@ -3139,3 +3141,325 @@ def test_new_view_strings_hold_no_file_content_and_no_dashes(m: Manifest, data: 
         for text in walk(out):
             assert not any(d in text for d in DASHES), text
             assert len(text) < 400  # a sentence, never a payload
+
+
+# ===========================================================================
+# Task 13: graveyard presentation data (Properties 80 to 83)
+# ===========================================================================
+
+import dataclasses  # noqa: E402
+
+from reliquary import manifest as manifest_mod  # noqa: E402
+
+
+def _tally(manifests: list[Manifest]) -> dict:
+    """An independent tally from plain dicts, not from view.py or the dataclass attributes."""
+    docs = [dataclasses.asdict(m) for m in manifests]
+    pairs = set()
+    for doc in docs:
+        for record in doc["restore_records"]:
+            for entry in record["entries"]:
+                if entry["verified"] is True:
+                    pairs.add((doc["event_id"], entry["path"]))
+    return {
+        "commands": len(docs),
+        "files": sum(len(d["captured_files"]) for d in docs),
+        "raised": len(pairs),
+        "not_protected": sum(1 for d in docs if str(getattr(d["status"], "value", d["status"])) == "NOT_PROTECTED"),
+    }
+
+
+def _hero_text(commands: int, files: int, raised: int, not_protected: int) -> list[str]:
+    return [
+        "1 command recorded" if commands == 1 else f"{commands} commands recorded",
+        "1 file captured" if files == 1 else f"{files} files captured",
+        f"{raised} raised and SHA-256 verified",
+        f"{not_protected} NOT PROTECTED",
+    ]
+
+
+# Feature: crypt-dashboard, Property 80: Hero figures equal an independent tally over every matching Manifest
+# Validates: Requirements 25.2, 25.3, 25.4
+@PBT
+@given(
+    items=ch.manifest_lists(max_size=8, with_restore_records=True),
+    wanted=st.none() | st.sampled_from(list(Status)),
+    limit=st.integers(min_value=1, max_value=4),
+    broken=st.integers(min_value=0, max_value=3),
+)
+def test_hero_figures_equal_an_independent_tally_and_ignore_limit_and_unreadable_files(
+    items: list[Manifest], wanted: Status | None, limit: int, broken: int
+) -> None:
+    matching = [m for m in items if wanted is None or m.status is wanted]
+    expected = _tally(matching)
+    errors = [manifest_mod.ManifestParseError(f"/synthetic/bad{i}.json", "not valid JSON") for i in range(broken)]
+    listing = view.to_grave_list([*errors, *items], status=wanted, limit=limit)
+    hero = listing["hero"]
+    assert hero["commands_recorded"] == expected["commands"] == listing["total"]
+    assert hero["files_captured"] == expected["files"]
+    assert hero["raised_verified"] == expected["raised"]
+    assert hero["not_protected"] == expected["not_protected"]
+    assert hero["hero_text"] == _hero_text(expected["commands"], expected["files"], expected["raised"], expected["not_protected"])
+    # Not limited by the page size, and the same for any limit.
+    assert listing["shown"] <= limit
+    assert view.to_grave_list(items, status=wanted, limit=view.MAX_LIMIT)["hero"] == hero
+    # Counts only: no path, no command, no digest in the figures.
+    assert set(hero) == {"commands_recorded", "files_captured", "raised_verified", "not_protected", "hero_text"}
+
+
+# Feature: crypt-dashboard, Property 80: Hero figures equal an independent tally over every matching Manifest
+# Validates: Requirements 25.3
+@PBT
+@given(m=ch.manifest_objects(statuses=(Status.PROTECTED,), with_restore_records=True))
+def test_raised_verified_counts_distinct_event_and_path_pairs(m: Manifest) -> None:
+    once = view.hero_figures([m])["raised_verified"]
+    # The same restore recorded twice in one Grave counts each path once.
+    doubled = dataclasses.replace(m, restore_records=m.restore_records * 2)
+    assert view.hero_figures([doubled])["raised_verified"] == once
+    # The same paths in a second Grave (another Event_Id) count again.
+    other = dataclasses.replace(m, event_id=m.event_id + "-copy")
+    assert view.hero_figures([m, other])["raised_verified"] == 2 * once
+    assert view.hero_figures([m])["files_captured"] == len(m.captured_files)
+
+
+# Feature: crypt-dashboard, Property 80: Hero figures equal an independent tally over every matching Manifest
+# Validates: Requirements 25.2
+@PBT
+@given(m=ch.manifest_objects().filter(lambda m: len(m.captured_files) == 1))
+def test_hero_wording_uses_the_singular_for_exactly_one(m: Manifest) -> None:
+    text = view.hero_figures([m])["hero_text"]
+    assert text[0] == "1 command recorded"
+    assert text[1] == "1 file captured"
+    two = view.hero_figures([m, dataclasses.replace(m, event_id=m.event_id + "-b")])["hero_text"]
+    assert two[0] == "2 commands recorded" and two[1] == "2 files captured"
+
+
+def test_hero_of_an_empty_list_is_zeros_with_plural_wording() -> None:
+    hero = view.to_grave_list([])["hero"]
+    assert hero == {
+        "commands_recorded": 0,
+        "files_captured": 0,
+        "raised_verified": 0,
+        "not_protected": 0,
+        "hero_text": ["0 commands recorded", "0 files captured", "0 raised and SHA-256 verified", "0 NOT PROTECTED"],
+    }
+
+
+# --- Property 81: short_command ------------------------------------------
+
+_WORD = st.from_regex(r"[a-z][a-z0-9]{0,5}", fullmatch=True)
+_SEPARATORS = st.sampled_from([" && ", " || ", "; ", " | ", ";", "&&"])
+
+
+@st.composite
+def _segmented_commands(draw: Any) -> tuple[str, list[list[str]], list[str]]:
+    """A command of several segments, each a list of words and flags, plus matched pattern ids."""
+    segments = draw(st.lists(st.lists(st.one_of(_WORD, _WORD.map(lambda w: "-" + w), _WORD.map(lambda w: "--" + w)), min_size=1, max_size=4), min_size=1, max_size=4))
+    separators = [draw(_SEPARATORS) for _ in segments[1:]]
+    command = " ".join(segments[0])
+    for sep, seg in zip(separators, segments[1:]):
+        command += sep + " ".join(seg)
+    return command, segments, separators
+
+
+def _words_of(segment: list[str]) -> set[str]:
+    return {w.lstrip("-") for w in segment if w.lstrip("-")}
+
+
+# Feature: crypt-dashboard, Property 81: short_command is the first segment that holds every word of a matched pattern
+# Validates: Requirements 25.9, 25.10
+@PBT
+@given(case=_segmented_commands(), data=st.data())
+def test_short_command_is_the_first_segment_with_every_pattern_word(case: tuple, data: st.DataObject) -> None:
+    command, segments, _ = case
+    picked = data.draw(st.sampled_from(segments))
+    words = sorted(_words_of(picked))
+    assume(words)
+    pattern_id = "_".join(words)
+    expected_segment = next(seg for seg in segments if set(words) <= _words_of(seg))
+    expected = " ".join(expected_segment)
+    # A matched segment is returned whole, even above the fallback limit.
+    assert view.short_command(command, [pattern_id]) == expected
+
+
+# Feature: crypt-dashboard, Property 81: short_command is the first segment that holds every word of a matched pattern
+# Validates: Requirements 25.10
+@pytest.mark.parametrize(
+    ("command", "patterns", "expected"),
+    [
+        ('git reset --hard && git status --short && echo "clean"', ["git_reset_hard"], "git reset --hard"),
+        ("git status && git reset --hard", ["git_reset_hard"], "git reset --hard"),
+        ("cd /tmp || git clean -fdx", ["git_clean"], "git clean -fdx"),
+        ("ls; rm -rf build | cat", ["rm_rf"], "rm -rf build"),
+        # a separator inside quotes does not split
+        ('echo "a && b" && git reset --hard', ["git_reset_hard"], "git reset --hard"),
+        ("echo 'x; git reset --hard' ; ls", ["git_reset_hard"], "echo 'x; git reset --hard'"),
+        # no segment holds every word: the first segment, unchanged when short
+        ("git status && git log", ["git_reset_hard"], "git status"),
+        # the first of two matching segments wins
+        ("git reset --hard && git reset --hard HEAD~1", ["git_reset_hard"], "git reset --hard"),
+        # any of several matched ids may match
+        ("echo hi && rm -rf x", ["git_clean", "rm_rf"], "rm -rf x"),
+    ],
+)
+def test_short_command_examples(command: str, patterns: list[str], expected: str) -> None:
+    assert view.short_command(command, patterns) == expected
+
+
+# Feature: crypt-dashboard, Property 81: short_command is the first segment that holds every word of a matched pattern
+# Validates: Requirements 25.10
+def test_short_command_cuts_the_fallback_to_forty_characters_and_three_dots() -> None:
+    long_first = "x" * 55 + " && git status"
+    cut = view.short_command(long_first, ["git_reset_hard"])
+    assert cut == "x" * 40 + "..." and len(cut) == 43
+    exactly = "y" * 40
+    assert view.short_command(exactly, []) == exactly  # not cut, no dots
+    assert view.short_command("z" * 41, None) == "z" * 40 + "..."
+
+
+# Feature: crypt-dashboard, Property 81: short_command is the first segment that holds every word of a matched pattern
+# Validates: Requirements 25.10
+@PBT
+@given(
+    command=st.text(alphabet=st.characters(blacklist_characters="'\"\\", blacklist_categories=("Cs",)), max_size=120),
+    patterns=st.lists(st.sampled_from(["git_reset_hard", "rm_rf", "git_clean", "x"]), max_size=2),
+)
+def test_short_command_fallback_is_total_bounded_and_never_empty(command: str, patterns: list[str]) -> None:
+    result = view.short_command(command, patterns)
+    pieces = [p.strip() for p in re.split(r"&&|\|\||;|\|", command)]
+    first = next((p for p in pieces if p), command.strip())
+    if not command.strip():
+        assert result == ""
+        return
+    assert result != ""
+    matched = any(result == p for p in pieces if p)
+    if not matched:  # the fallback
+        assert result == (first[:40] + "..." if len(first) > 40 else first)
+    assert len(result) <= 43 or matched
+
+
+# Feature: crypt-dashboard, Property 81: short_command is the first segment that holds every word of a matched pattern
+# Validates: Requirements 25.10
+@PBT
+@given(value=st.one_of(st.none(), st.integers(), st.binary(max_size=8), st.lists(st.text(max_size=4), max_size=3), st.text(max_size=80)))
+def test_short_command_never_raises_on_odd_input(value: Any) -> None:
+    for patterns in (None, [], ["git_reset_hard"], [None, 3, ""], "git_reset_hard"):
+        result = view.short_command(value, patterns)
+        assert isinstance(result, str)
+
+
+# Feature: crypt-dashboard, Property 81: short_command is the first segment that holds every word of a matched pattern
+# Validates: Requirements 25.10
+@PBT
+@given(m=ch.manifest_objects())
+def test_short_command_is_in_summary_and_detail_and_the_full_command_is_unchanged(m: Manifest) -> None:
+    summary = view.to_grave_summary(m).to_dict()
+    detail = view.to_grave_detail(m)
+    exported = view.to_grave_detail(m, None, blob_present={})
+    expected = view.short_command(m.command, m.pattern_ids)
+    assert summary["short_command"] == detail["short_command"] == exported["short_command"] == expected
+    assert summary["command"] == detail["command"] == exported["command"] == m.command
+    assert view.to_grave_list([m])["graves"][0]["short_command"] == expected
+    if m.command.strip():
+        assert expected != ""
+
+
+# --- Property 82: outcome glyphs -----------------------------------------
+
+_GLYPH_ENTRY_STATES = [
+    (outcome.value, reason.value if reason else None)
+    for outcome in Outcome
+    for reason in [None, *OutcomeReason]
+]
+
+
+def _preview_entry(outcome: str, reason: str | None) -> dict:
+    return {"path": "p.txt", **view.recoverability_view(outcome, reason)}
+
+
+# Feature: crypt-dashboard, Property 82: Every captured file has one glyph from a closed set, distinct in shape
+# Validates: Requirements 25.11, 25.12
+def test_glyph_set_is_closed_and_every_key_has_its_own_text() -> None:
+    assert len(set(view.GLYPH_KEYS)) == len(view.GLYPH_KEYS) == 7
+    assert set(view.GLYPH_TEXTS) == set(view.GLYPH_KEYS)
+    assert len(set(view.GLYPH_TEXTS.values())) == len(view.GLYPH_KEYS)
+    assert all(isinstance(t, str) and t for t in view.GLYPH_TEXTS.values())
+
+
+# Feature: crypt-dashboard, Property 82: Every captured file has one glyph from a closed set, distinct in shape
+# Validates: Requirements 25.11, 25.12
+@pytest.mark.parametrize(("outcome", "reason"), _GLYPH_ENTRY_STATES)
+@pytest.mark.parametrize("verified", [True, False, None])
+def test_glyph_is_total_over_every_outcome_reason_and_verified_state(outcome: str, reason: str | None, verified: Any) -> None:
+    preview = _preview_entry(outcome, reason)
+    restored = {"path": "p.txt", "outcome": outcome, "outcome_reason": reason, "verified": verified}
+    for rec, entries in ((None, []), (preview, []), (None, [restored]), (preview, [restored])):
+        got = view.outcome_glyph(rec, entries)
+        assert set(got) == {"glyph", "glyph_text"}
+        assert got["glyph"] in view.GLYPH_KEYS
+        assert isinstance(got["glyph_text"], str) and got["glyph_text"]
+    # Preview only: the glyph text is the recoverability label itself.
+    assert view.outcome_glyph(preview, [])["glyph_text"] == preview["label"]
+
+
+def test_glyph_precedence_is_documented_and_applied() -> None:
+    can = _preview_entry("restored_verified", None)
+    refused = _preview_entry("refused_exists", "target_exists")
+    missing = _preview_entry("failed", "blob_missing")
+    verified = {"outcome": "restored_verified", "outcome_reason": None, "verified": True}
+    mismatch = {"outcome": "restored_hash_mismatch", "outcome_reason": "hash_mismatch", "verified": False}
+    failed = {"outcome": "failed", "outcome_reason": "write_failed", "verified": None}
+    assert view.outcome_glyph(can, [])["glyph"] == "can_raise"
+    assert view.outcome_glyph(refused, [])["glyph"] == "refused_exists"
+    assert view.outcome_glyph(missing, [])["glyph"] == "not_captured"
+    assert view.outcome_glyph(None, [])["glyph"] == "unknown"
+    # A verified restore wins over a later refusal in the preview and over older failures.
+    assert view.outcome_glyph(refused, [verified])["glyph"] == "restored_verified"
+    assert view.outcome_glyph(refused, [failed, verified])["glyph"] == "restored_verified"
+    # The newest entry decides between not verified and failed, before the preview.
+    assert view.outcome_glyph(can, [mismatch])["glyph"] == "restored_not_verified"
+    assert view.outcome_glyph(can, [failed])["glyph"] == "failed"
+    assert view.outcome_glyph(can, [failed])["glyph_text"] == view.GLYPH_TEXTS["failed"]
+    assert view.outcome_glyph(None, [{"outcome": "refused_exists", "verified": None}])["glyph"] == "refused_exists"
+
+
+# Feature: crypt-dashboard, Property 82: Every captured file has one glyph from a closed set, distinct in shape
+# Validates: Requirements 25.11, 25.12
+@PBT
+@given(m=ch.manifest_objects(), data=st.data())
+def test_every_captured_file_of_a_detail_has_a_glyph_and_a_verified_restore_wins(m: Manifest, data: st.DataObject) -> None:
+    preview = data.draw(st.none() | preview_results(m))
+    detail = view.to_grave_detail(m, preview)
+    exported = view.to_grave_detail(m, None, blob_present={})
+    verified_paths = {
+        e.path for r in m.restore_records for e in r.entries if e.verified is True
+    }
+    for out in (detail, exported):
+        assert [f["path"] for f in out["captured_files"]] == [c.path for c in m.captured_files]
+        for f in out["captured_files"]:
+            assert f["glyph"] in view.GLYPH_KEYS
+            assert isinstance(f["glyph_text"], str) and f["glyph_text"]
+            if f["path"] in verified_paths:
+                assert f["glyph"] == "restored_verified"
+                assert f["glyph_text"] == view.GLYPH_TEXTS["restored_verified"]
+            elif out is exported and not any(e.path == f["path"] for r in m.restore_records for e in r.entries):
+                assert f["glyph"] == "unknown"
+    assert not any(d in f["glyph_text"] for f in detail["captured_files"] for d in "\u2013\u2014")
+
+
+# Feature: crypt-dashboard, Property 83: Redaction and export keep the new fields
+# Validates: Requirements 25.3, 25.4, 25.10
+@PBT
+@given(m=ch.manifest_objects())
+def test_redaction_keeps_short_command_glyphs_and_changes_no_hero_count(m: Manifest) -> None:
+    from reliquary.crypt import redact
+
+    detail = view.to_grave_detail(m, None, blob_present={})
+    redacted = redact.apply(detail, m.workspace)
+    assert redacted["short_command"] == detail["short_command"]
+    assert redacted["command"] == m.command
+    assert [(f["glyph"], f["glyph_text"]) for f in redacted["captured_files"]] == [
+        (f["glyph"], f["glyph_text"]) for f in detail["captured_files"]
+    ]
+    hero = view.hero_figures([m])
+    assert all(isinstance(hero[k], int) for k in ("commands_recorded", "files_captured", "raised_verified", "not_protected"))

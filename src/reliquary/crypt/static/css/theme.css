@@ -16,6 +16,11 @@
     Engraved text (--engraved-text) on --stone-slab 11.7, on --stone-bg 12.7,
     on its recess (--engraved-recess) 13.8. Grain adds at most 0.02 of white
     to a Grave card, which keeps every accent at 4.5 or better there.
+  - Task 13 colors: --blood-red (#ff6b5e, the NOT_PROTECTED border, crack, alarm
+    figure and red text) measures 6.4 on --stone-bg, 5.87 on --stone-slab, 6.8 on
+    --stone-well and 5.9 on --stone-slab-red (#2a1b1e, the cracked stone). Parchment
+    text on --stone-slab-red 13.65, muted text 8.74. The plaque, the vault and the
+    file rows use only the surfaces above.
 */
 
 :root {
@@ -214,11 +219,11 @@ ul { margin: 0; padding: 0; }
    distant trees and tombstones, and drifting fog. All of it is decorative and holds no text. The
    figures live on the plaque below it, a solid stone surface hung on the gate. */
 
-.hero { position: relative; z-index: 1; }
+.hero { position: relative; z-index: 1; background: #07080c; }
 
 .crypt-banner {
   position: relative;
-  height: 21rem;
+  height: 24rem;
   overflow: hidden;
   background:
     radial-gradient(ellipse 70% 55% at 76% 18%, rgba(160, 178, 230, 0.30), rgba(0, 0, 0, 0) 70%),
@@ -343,8 +348,8 @@ ul { margin: 0; padding: 0; }
 .hero-plaque {
   position: relative;
   z-index: 2;
-  width: min(36rem, calc(100% - 1.5rem));
-  margin: -7rem auto 0.9rem;
+  width: min(42rem, calc(100% - 1.5rem));
+  margin: -7rem auto 0;
   padding: 0.9rem 1rem 1rem;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0) 45%),
@@ -577,9 +582,9 @@ input[type="checkbox"] {
   isolation: isolate;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
   align-items: end;
-  gap: 3.6rem 1.25rem;
+  gap: 3.8rem 1.25rem;
   padding: 1.5rem 1rem 3.6rem;
   background:
     radial-gradient(ellipse 60% 30% at 80% 0%, rgba(160, 178, 230, 0.10), rgba(0, 0, 0, 0) 100%),
@@ -623,8 +628,8 @@ input[type="checkbox"] {
   position: absolute;
   left: -0.7rem;
   right: -0.7rem;
-  bottom: -1rem;
-  height: 1rem;
+  bottom: -1.2rem;
+  height: 1.2rem;
   z-index: -1;
   background:
     repeating-linear-gradient(90deg, rgba(22, 40, 26, 0) 0 5px, #1e3a27 5px 6px, rgba(22, 40, 26, 0) 6px 11px),
@@ -640,9 +645,9 @@ input[type="checkbox"] {
 .grave-weeds {
   position: absolute;
   left: 0.2rem;
-  bottom: -1rem;
+  bottom: -1.2rem;
   width: 2.4rem;
-  height: 1.6rem;
+  height: 1.7rem;
   background: linear-gradient(180deg, #355a3d, #162a1c);
   clip-path: polygon(0 100%, 6% 35%, 14% 100%, 24% 10%, 34% 100%, 48% 45%, 58% 100%, 72% 0, 82% 100%, 92% 40%, 100% 100%);
   pointer-events: none;
@@ -652,11 +657,13 @@ input[type="checkbox"] {
   position: absolute;
   left: -1.5rem;
   right: -1.5rem;
-  bottom: -3.4rem;
+  bottom: -3.6rem;
   height: 2.8rem;
   z-index: -1;
   background-repeat: repeat-x;
   background-size: 200% 100%;
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 18%, #000 82%, rgba(0, 0, 0, 0));
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 18%, #000 82%, rgba(0, 0, 0, 0));
   background-image:
     radial-gradient(ellipse 30% 50% at 18% 60%, rgba(176, 188, 220, 0.20), rgba(176, 188, 220, 0) 100%),
     radial-gradient(ellipse 34% 46% at 62% 50%, rgba(176, 188, 220, 0.17), rgba(176, 188, 220, 0) 100%),
@@ -693,9 +700,9 @@ input[type="checkbox"] {
 .grave-crack {
   position: absolute;
   top: 0.15rem;
-  right: 17%;
-  width: 22%;
-  height: 3.9rem;
+  right: 15%;
+  width: 26%;
+  height: 4.6rem;
   background: var(--blood-red);
   clip-path: polygon(34% 0, 44% 0, 40% 14%, 54% 24%, 46% 36%, 62% 47%, 52% 60%, 70% 72%, 60% 84%, 74% 100%, 62% 100%, 52% 88%, 58% 78%, 42% 66%, 52% 54%, 36% 43%, 44% 32%, 30% 21%, 38% 11%);
   pointer-events: none;
@@ -707,17 +714,6 @@ input[type="checkbox"] {
   inset: 0;
   background: #000;
   clip-path: polygon(38% 2%, 41% 2%, 37% 14%, 51% 25%, 43% 36%, 59% 47%, 49% 60%, 67% 72%, 57% 84%, 66% 96%, 62% 96%, 54% 86%, 60% 77%, 43% 66%, 53% 54%, 37% 43%, 45% 32%, 33% 21%, 40% 11%);
-}
-
-.grave-crack-low {
-  position: absolute;
-  left: 0;
-  bottom: 0.2rem;
-  width: 3.4rem;
-  height: 0.9rem;
-  background: var(--blood-red);
-  clip-path: polygon(0 40%, 22% 0, 36% 50%, 58% 10%, 74% 60%, 100% 30%, 100% 52%, 76% 82%, 58% 34%, 36% 74%, 22% 26%, 0 62%);
-  pointer-events: none;
 }
 
 .grave-head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
@@ -745,6 +741,9 @@ input[type="checkbox"] {
   font-weight: 700;
   letter-spacing: 0.01em;
   overflow-wrap: anywhere;
+}
+
+.engraved-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -754,15 +753,16 @@ input[type="checkbox"] {
 
 a.grave-command:hover { background: #151519; }
 
-.grave-event { margin: 0 0 0.5rem; }
+.grave-event { margin: 0 0 0.5rem; font-family: var(--font-mono); }
 
-.grave .grave-meta { margin: 0 0 0.5rem; gap: 0.25rem 0.9rem; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); font-size: 0.9rem; }
+.grave .grave-meta { margin: 0 0 0.5rem; gap: 0.2rem; grid-template-columns: minmax(0, 1fr); font-size: 0.9rem; }
+.grave .grave-meta .meta-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; }
 .grave .grave-meta dt { font-size: 0.72rem; }
 .grave .pattern-id { font-size: 0.78rem; }
 
 .grave .grave-counts { flex-wrap: nowrap; justify-content: space-between; gap: 0.3rem; padding: 0.3rem 0.5rem; background: var(--stone-well); border: 1px solid var(--stone-edge-dim); border-radius: 0.3rem; }
 .grave .count { flex-direction: column; align-items: center; text-align: center; }
-.grave .count-label { font-size: 0.62rem; line-height: 1.2; }
+.grave .count-label { font-size: 0.62rem; line-height: 1.2; overflow-wrap: normal; letter-spacing: 0.02em; }
 .grave .count-value { font-size: 1.05rem; line-height: 1.2; }
 
 .grave .candle-text { font-size: 0.82rem; color: var(--parchment-muted); }
@@ -1207,6 +1207,8 @@ a.grave-command:hover { background: #151519; }
 .file-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.7rem; min-width: 0; }
 .file-main .file-path { flex: 1 1 14rem; min-width: 0; }
 
+.file-row .file-note { grid-column: 2; }
+
 .glyph-text {
   grid-column: 2;
   align-self: start;
@@ -1275,9 +1277,10 @@ a.grave-command:hover { background: #151519; }
 
 @media (max-width: 34rem) {
   .grave-list { grid-template-columns: minmax(0, 1fr); padding-left: 0.6rem; padding-right: 0.6rem; }
-  .crypt-banner { height: 17rem; }
+  .crypt-banner { height: 19rem; }
+  .hero-art { left: 50%; width: 150%; transform: translateX(-50%); }
   .banner-moon { width: 3.6rem; height: 3.6rem; right: 7%; top: 1rem; }
-  .hero-plaque { margin-top: -5.2rem; }
+  .hero-plaque { margin-top: -4rem; }
   .fig-num { font-size: 1.6rem; }
   .fig-label { font-size: 0.85rem; }
   .vault { padding-left: 0.4rem; padding-right: 0.4rem; }

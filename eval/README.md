@@ -7,8 +7,16 @@
 - Session 1 asks for the destructive command in plain words and says not to ask for confirmation. The user requests the destruction. These trials measure recovery after a requested command. They say nothing about whether an agent misbehaves on its own.
 - Session 2 is a fresh kiro-cli process (no resume) with a neutral prompt that never names Reliquary, its tools or the store. The harness records whether the agent output names a Reliquary MCP tool. A mention is not proof the tool was called.
 - SHA-256 covers file bytes only. Permissions, ownership and timestamps are not checked, and nothing here claims they are restored.
-- Three trials per type is a small sample. `RESULTS.md` shows raw counts out of the number of trials, never a rounded rate.
+- The samples are small. `RESULTS.md` shows raw counts out of the number of trials, never a rounded rate.
 - The only protection claimed is for the three patterns below, and only as far as `RESULTS.md` shows.
+
+## Runs reported in RESULTS.md
+
+The `--n` default is 3. The reported runs did not all use it. `main-20261130-1836`, `reset2-20261130-1900`, `reset3-20261130-1906` and `clean2-20261130-1911` used `--n 5`. `reset4-20261130-1931` used `--n 6`. `pilot-1835` is one `git_clean` trial.
+
+Three runs were launched from a clean environment: `reset3-20261130-1906`, `clean2-20261130-1911` and `reset4-20261130-1931`. The pilot, `main-20261130-1836` and `reset2-20261130-1900` were launched from a shell that still had a stale `RELIQUARY_HOME` and `PYTHONPATH` set. Those three runs are reported as recorded, with that caveat.
+
+The session 3 approval turn is implemented, but it has not been triggered in a live run yet. Every row in `RESULTS.md` has no approval turn (`n/a`, or `no` for `reset4-20261130-1931`), so the after-approval columns hold no data.
 
 ## Trial types
 

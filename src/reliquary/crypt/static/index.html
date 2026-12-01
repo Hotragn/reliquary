@@ -19,9 +19,20 @@ CONFIG
 STATIC LANDMARKS AND TEXT (do not rebuild, only show or hide)
   a.skip-link                 skip to main content
   header#site-header          banner; contains h1#app-title and p#app-intro
-  div.crypt-banner [aria-hidden]  decorative moonlit header with candles and a
-                              moon, inside div.shell below the export banner
-  details#legend              static candle legend, text for every Status
+  div.hero                    graveyard hero, inside div.shell below the export
+                              banner and above header#site-header. Holds two things:
+  div.crypt-banner [aria-hidden]  decorative night sky: span.hero-stars, span.banner-moon,
+                              span.hero-fog (top, mid, low) and an inline svg.hero-art
+                              (wrought-iron gate, pillars, trees, tombstones). No text.
+  section#hero-plaque [hidden] role region, aria-label "Summary of recorded commands",
+                              the stone plaque hung on the gate. ul#hero-figures holds
+                              four li.hero-figure (data-figure commands, files, raised,
+                              not-protected), each real text from hero.hero_text
+                              (span.fig-num, span.fig-label). Shown only when the data
+                              has the four strings. li.fig-alarm for NOT PROTECTED
+                              above zero, li.fig-calm at zero.
+  details#legend              static candle legend, text for every Status, collapsed by
+                              default (no open attribute)
   div#export-banner [hidden]  export mode only, the first element inside
                               div.shell, above the moon header and the h1. It
                               has no dismiss control and is never hidden once
@@ -37,7 +48,7 @@ STATIC LANDMARKS AND TEXT (do not rebuild, only show or hide)
   footer#site-footer          holds p#honest-statement (always visible)
 
 LIST VIEW  section#list-view
-  h2#list-heading
+  div.list-bar > h2#list-heading and form#filter-form (slim bar)
   form#filter-form > select#status-filter (listen for change; also call
       preventDefault on the form submit event, no inline handlers exist)
       option values: "" (all), PROTECTED, PARTIAL, NOT_PROTECTED, NOTHING_AT_RISK
@@ -52,6 +63,14 @@ LIST VIEW  section#list-view
 
 DETAIL VIEW  section#detail-view [hidden]
   nav#detail-nav > button#back-button
+  div#detail-vault.vault      the opened crypt, takes the Status class from render.js.
+                              div#vault-candles [aria-hidden] holds two span.vault-candle
+                              slots that render.js fills with candles. div.vault-frame
+                              (arched stone opening) holds span.vault-keystone [aria-hidden],
+                              h2#detail-heading.vault-title (span.engraving with the short
+                              command and span.plain-term), p#detail-epitaph, div#ghost-slot,
+                              div#detail-status and the file list. div.vault-steps [aria-hidden]
+                              is the threshold.
   h2#detail-heading (tabindex -1, receives focus when the view opens)
   p#detail-epitaph [hidden]   the epitaph line from view.py, engraved italic
   div#ghost-slot [hidden] aria-hidden  decorative; render.js puts span.ghost
@@ -62,7 +81,13 @@ DETAIL VIEW  section#detail-view [hidden]
                               git root, effective cwd
   div#detail-warnings [hidden] manifest warnings, ul of li.warning
   dl#detail-counts            candidates, captured, skipped counts
-  ul#captured-list            li.file-item per captured file
+  ul#captured-list            inside the vault: li.file-item.file-row per captured file with
+                              svg.glyph (role img, aria-label equal to the outcome text, use
+                              href glyph-KEY), div.file-main (code.file-path, span.file-meta,
+                              code.digest short form with the full digest in title) and
+                              span.glyph-text (the outcome text) with class glyph-KEY. KEY is
+                              glyph with dashes: can-raise, refused-exists, not-captured,
+                              restored-verified, restored-not-verified, failed, unknown.
   ul#skipped-list             li.file-item per skipped file
   p#skipped-empty [hidden]    optional empty text
   ul#recoverability-list      li.file-item per previewed file
@@ -117,11 +142,16 @@ CLASSES USED WHEN BUILDING DOM (all styled in css/theme.css)
            .candle-wick, .candle-wax. First child of li.grave and of
            div.status-panel. Its look follows the Status class of the parent.
   Epitaph: p.epitaph (engraved italic) from the epitaph field, per Grave card.
-  Card:    li.grave (data-event-id, data-status), div.grave-head,
-           h3.grave-title > a.grave-open (href "#/grave/EVENT_ID"),
-           code.grave-command, dl.grave-meta, div.meta-item, ul.pattern-ids >
+  Card:    li.grave.stone-h1 to stone-h5 (data-event-id, data-status; the height
+           class is a hash of the Event_Id), div.grave-head holding the status chip,
+           h3.grave-title > a.grave-open.grave-command (href "#/grave/EVENT_ID", the
+           short command as text, title is the full command, aria-label has the
+           short command, the Status label and the full command), p.grave-event.digest
+           ("Event ID", small and muted), dl.grave-meta, div.meta-item, ul.pattern-ids >
            li.pattern-id, ul.grave-counts > li.count > span.count-label and
-           span.count-value, p.candle-text
+           span.count-value, p.candle-text, p.epitaph, and decorative aria-hidden
+           spans: span.grave-weeds, span.grave-fog and, for NOT_PROTECTED only,
+           span.grave-crack
   Detail:  ul.reason-list > li.reason-item > span.reason-code and
            span.reason-message, div.not-protected-notice, ul.file-list,
            li.file-item, code.file-path, span.file-meta, code.digest,

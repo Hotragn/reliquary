@@ -39,3 +39,10 @@ How Reliquary was built, and which Kiro feature did what. Times are America/Detr
 - 19:31. Reset trials rerun from a clean environment (run reset4, 6 trials): 6 of 6 restored and SHA-256 verified with no approval turn needed. Every restore record shows `replace_committed: true` and `overwrite: false`. The approval turn was never triggered, so it is still untested on a live run.
 - 19:48. **Headless Kiro, claude-sonnet-5.5: README.md.** Numbers taken only from eval/RESULTS.md and this log. Kiro flagged that eval/README.md still says three trials per type, and that this repo has no .kiro/hooks/ yet.
 - 19:40. **Spec task execution (core): five queued property tests in one sub-agent run**: 9.7 stdout purity, 9.11 no deletion through MCP, 11.3 no file contents in any output, 11.5 only prune shrinks the store, 10.15 restore exit codes.
+- 20:09. **Headless Kiro, claude-haiku-5.5: development hooks** in `.kiro/hooks/`, scripts in `tools/hooks/`, with unit tests (`python3 -m unittest discover -s tools/hooks -t tools/hooks`). Kiro first confirmed the 3.8.0 trigger and tool names with a capture hook (PreToolUse, PostToolUse, Stop; `execute_bash`, `fs_write`, `str_replace`). These hooks exist from this point on, and earlier work did not use them. Every run appends a line to `build-logs/hooks.jsonl`.
+  - `reliquary-dogfood`: Reliquary's own PreToolUse hook on this repo, repo-relative.
+  - `redaction-check`: PostToolUse on writes. Flags em dash, en dash and U+2212 in prose files, and secret-looking strings anywhere.
+  - `fast-tests`: Stop hook. Runs the quick test subset only when `src/` changed. First live run: 445 passed.
+  - `usage-ledger`: Stop hook. Records `/usage` to `build-logs/usage-ledger.jsonl`, at most every 10 minutes.
+  The session that wrote the hooks fired all four of them.
+- 20:20. **Headless Kiro, claude-haiku-5.5: eval/README.md trial counts fixed.** In this session the hooks fired as well. redaction-check passed eval/README.md as clean, fast-tests skipped because `src/` was unchanged, and usage-ledger was rate limited.

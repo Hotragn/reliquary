@@ -230,9 +230,8 @@
 
     li.appendChild(candle());
     if (sv.value === "NOT_PROTECTED") {
-      // Cracked stone: decorative, in the arch zone and at the foot, above and below every line of text.
+      // Cracked stone: decorative, in the arch zone above every line of text.
       li.appendChild(decoration("grave-crack"));
-      li.appendChild(decoration("grave-crack-low"));
     }
     var head = el("div", "grave-head");
     head.appendChild(statusChip(sv));
@@ -241,7 +240,8 @@
     var full = text(summary.command);
     var short = shortCommandOf(summary);
     var title = el("h3", "grave-title");
-    var link = el("a", "grave-open grave-command", short);
+    var link = el("a", "grave-open grave-command");
+    link.appendChild(el("span", "engraved-text", short));
     link.setAttribute("href", "#/grave/" + encodeURIComponent(id));
     link.setAttribute("title", full);
     var name = short + ". " + text(sv.label, "unknown") + ".";

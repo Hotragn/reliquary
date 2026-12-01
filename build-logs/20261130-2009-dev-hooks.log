@@ -108,3 +108,104 @@ The JSON files parse. The system `python3` has no pytest, so the fast-tests hook
 [tool] status: InProgress
 [tool] status: InProgress
 [tool] status: Completed
+Next is the test module. It drives each script through a subprocess with stdin payloads, using temp directories for `RELIQUARY_HOME` and the log dir, and a fake kiro-cli for the ledger.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+The tests are written. I'll run the full module now, which includes one real pytest run for the fast-tests hook.
+[tool] Run the hook test suite
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+One fast-tests assertion failed. The second run took 44 s, which means it ran pytest again instead of skipping. I'll reproduce it by hand with a log directory I can inspect.
+[tool] Reproduce fast-tests skip behavior in a temp log dir
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The hook behaves correctly. The manual repeat skipped as designed. The test failed because another session is editing `src/reliquary/crypt` while the tests run, so the hash changed during the 50 s pytest run and the second run correctly re-ran. I'll make the test check that a stale hash triggers a run and that the state is rewritten. The skip path already has its own test with a fixed hash.
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+The `assert_logged` call in that test reads the result from the log and then checks it against itself. I'll replace it with a direct check of the hook name and an allowed result set.
+[tool] status: Failed: Invalid input for str_replace — path: expected string, received undefined
+
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+The edits are in. I'll rerun the whole suite.
+[tool] Rerun hook tests with unittest and pytest
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The unittest run passes with 27 tests. Pytest is not installed for the system Python, so I'll drop the pytest command from the docstring. Next is the live trial. I'll make a temp workspace with a capture hook for each trigger, then check the event names, the tool names and the stdin fields kiro-cli 3.8.0 actually sends.
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Run kiro-cli trial capturing real hook payloads
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The capture confirms the names and fields:
+
+- Triggers: `PreToolUse`, `PostToolUse`, `Stop`.
+- Write tool: `fs_write`, with the path in `tool_input.path` (absolute, which the redaction hook handles).
+- Shell tool: `execute_bash`, with `tool_input.command`.
+- PostToolUse adds `tool_response`.
+- Stop carries only `session_id`, `hook_event_name` and `cwd`.
+
+Next I'll run the real hook files in a copy of the repo. I'll write to a temp `RELIQUARY_HOME` so the dogfood hook does not write to the real store. The trial uses `fs_write`, `str_replace` and `execute_bash`, so it also checks that the `write` matcher covers `str_replace`.
+[tool] Run kiro-cli trial with the real repo hooks
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+All four hooks fired in a real kiro-cli session:
+
+- `reliquary-dogfood` ran on `execute_bash` and exited 0.
+- `redaction-check` flagged the em dash from `fs_write` and the en dash from `str_replace`, so the `write` matcher covers both.
+- `fast-tests` ran pytest on the copy (445 passed).
+- `usage-ledger` made the nested kiro-cli call and recorded 176.17 of 1000.
+
+I'll check whether the redaction warning reached stderr, confirm the real `build-logs/` was not touched, and clean up the trial files.
+[tool] Check stderr warnings, repo status and clean temp files
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Two things need checking. `build-logs/hooks.jsonl` is tracked in git and now has 3166 bytes in the real repo, and the redaction warning did not appear in the CLI stderr capture. I'll look at what wrote to the real log.
+[tool] Inspect tracked hooks.jsonl contents and origin
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The real `hooks.jsonl` holds only dogfood and redaction lines. Those come from this repo's own Kiro sessions, which now load the hooks, including the other session's bash calls. My unit tests wrote to their temp log directory, as intended. Last, I'll confirm which of my files are tracked, check for dashes across every file I touched, and clean up test caches.
+[tool] Verify tracked files, dash-free text and cleanup
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The four hooks are in `.kiro/hooks/`, their scripts are in `tools/hooks/`, and the 27 tests pass. A live kiro-cli 3.8.0 session fired all four hooks.
+
+**Confirmed names and payloads**
+
+- Triggers are `PreToolUse`, `PostToolUse` and `Stop`. The first two come from the kiro.dev hooks docs, and `Stop` from the docs' own example.
+- The shell tool is `execute_bash`, with `tool_input.command`.
+- The file write tools are `fs_write` (`tool_input.path`, which is absolute) and `str_replace`. The `write` matcher covered both in the trial.
+- PostToolUse adds `tool_response`. Stop carries only `session_id`, `hook_event_name` and `cwd`.
+
+I confirmed these with a capture hook in a temp workspace, then ran the real hook files in a copy of the repo. Every hook logged a line.
+
+**What each hook does**
+
+- `reliquary-dogfood` (PreToolUse, `execute_bash`) runs `PYTHONPATH=src python3 -m reliquary.hook` from the git root of the payload cwd. It took about 40 ms in the trial.
+- `redaction-check` (PostToolUse, `write`) flags em dash, en dash and U+2212 in the prose paths you listed. It flags secret-looking strings in any written file. It never prints the matched value.
+- `fast-tests` (Stop) hashes `src/` and runs the quick subset only when the hash changed. The trial run took about 41 s and reported 445 passed.
+- `usage-ledger` (Stop) runs `/usage` through kiro-cli, at most once every 10 minutes. It sets `RELIQUARY_HOOK_NESTED=1` for the child process, and every hook exits at once when that variable is set. The trial recorded 176.17 of 1000 credits.
+
+Every script exits 0 and appends one line to `build-logs/hooks.jsonl`.
+
+**Things you should know**
+
+- The redaction warning did not show up in kiro-cli's stderr capture. It is still written to stderr, and the log line is the reliable proof that it ran.
+- The nested-guard path was not exercised live, since the nested session did not load the hooks. A unit test covers it.
+- The hooks are now active for every Kiro session in this workspace, including the other session's. Each turn that changes `src/` will run about 45 s of pytest.
+- `build-logs/hooks.jsonl` is tracked. Commit `64c321f` (another session's WIP checkpoint) already includes my hook files and this log. I did not change that.
+- I also gitignored `build-logs/.usage-ledger-state`, which you did not ask for. Without it the rate limit cannot persist.
+- The system Python has no pytest, so `fast-tests` falls back to `uv run --no-project --with pytest --with hypothesis`.
+- Tests run with `python3 -m unittest discover -s tools/hooks -t tools/hooks`. They use temp directories for `RELIQUARY_HOME` and the log dir, and a fake kiro-cli. I did not edit `src/` or `tests/`.

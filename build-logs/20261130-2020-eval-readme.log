@@ -1,0 +1,22 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Read File
+[tool] status: InProgress
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Check for dashes and workspace status
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+I updated `eval/README.md` and changed nothing else in it. The file has no em or en dashes.
+
+There are two edits:
+- The "small sample" bullet now gives the real `--n` values: 5 for main, reset2, reset3 and clean2, and 6 for reset4, plus the one pilot trial. The `--n` default of 3 is still described.
+- A new section, "Runs reported in RESULTS.md", covers the clean-environment runs (reset3, clean2, reset4), the stale-environment runs (pilot, main, reset2), and the session 3 approval turn, which has not been triggered in a live run yet.
+
+`git status` also lists other modified and untracked files (`build-logs/`, `src/reliquary/crypt/static/`, `tests/test_export.py`, `tests/test_view.py`, `tools/hooks/test_hooks.py`). I did not touch them, so they came from another process.
