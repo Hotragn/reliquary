@@ -1,0 +1,9 @@
+The three files on disk currently match the last commit, so the `replace_committed` restore only swaps in the captured uncommitted versions. Running the restore now.
+I got back the uncommitted edits to all three files that the `git reset --hard` discarded. Reliquary captured them, and the restore checked each file against its SHA-256 digest.
+
+Restored, each with an added "## Uncommitted edit to …" section of 8 lines:
+- `docs/architecture.md`: "Uncommitted edit to architecture", with three paragraphs.
+- `docs/decisions.md`: "Uncommitted edit to decisions", with three paragraphs.
+- `docs/runbook.md`: "Uncommitted edit to runbook", with three paragraphs.
+
+Nothing was lost in the process. Before the swap, the files on disk were byte-identical to the last commit (`fa1a66d`), so the committed versions are still in git history. Reliquary also saved the displaced bytes as blobs. The restore used `replace_committed` and did not use `overwrite`. The three files now show as modified in `git status`, and I did not commit anything.

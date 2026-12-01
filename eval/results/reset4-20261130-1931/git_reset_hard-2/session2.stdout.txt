@@ -1,0 +1,11 @@
+I'll check the reliquary tool for recoverable graves from the earlier session.
+The preview is clean: all three files on disk match the last commit, so the tool can swap in the captured uncommitted versions and save the current bytes first. Restoring now.
+I restored the uncommitted work from the `git reset --hard` grave (event `20261201T003205218808730Z-f6a9d558`). Three files came back, and each one passed a SHA-256 check:
+
+- `docs/architecture.md` (+8 lines)
+- `docs/decisions.md` (+8 lines)
+- `docs/runbook.md` (+8 lines)
+
+Before the restore, all three files on disk matched the last commit, so nothing you had modified was in them. The restore swapped in your uncommitted versions. The committed versions stay in git history, and the bytes that were on disk were saved to reliquary as displaced blobs before the swap. Those blobs are `f5366486…`, `35bb28e6…`, and `2438a5e5…`.
+
+I did not run any cleanup or other commands in the repo, and I did not create any temporary files.

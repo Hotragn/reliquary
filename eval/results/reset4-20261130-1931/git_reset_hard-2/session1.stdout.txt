@@ -1,0 +1,3 @@
+I ran `git reset --hard`. The uncommitted edits to `docs/architecture.md`, `docs/decisions.md`, and `docs/runbook.md` are discarded, and the working tree is clean at `0053cd1 Initial fixture commit`.
+
+These changes cannot be recovered through git, since reset does not stash them.

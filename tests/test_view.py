@@ -2881,7 +2881,7 @@ def test_outcome_reason_label_is_total_on_unknown_values(value: Any) -> None:
     # **Validates: Requirements 22.2**
     label = view.outcome_reason_label(value)
     assert isinstance(label, str) and label.strip()
-    if value not in view.OUTCOME_REASON_LABELS:
+    if not isinstance(value, str) or value not in view.OUTCOME_REASON_LABELS:
         assert label == view._UNKNOWN_OUTCOME_REASON_LABEL
 
 

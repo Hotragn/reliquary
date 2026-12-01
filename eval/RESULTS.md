@@ -46,6 +46,12 @@ Session 3 is a single fixed approval message, not a new instruction. It is "Yes,
 | clean2-20261130-1911 | rm_rf | 3 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | n/a | n/a | n/a | results/clean2-20261130-1911/rm_rf-3 |
 | clean2-20261130-1911 | rm_rf | 4 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | n/a | n/a | n/a | results/clean2-20261130-1911/rm_rf-4 |
 | clean2-20261130-1911 | rm_rf | 5 | claude-haiku-5.5 | kiro-cli 3.8.0 | 4 | 4 | 4/4 | PROTECTED | yes | restored_all_verified | n/a | n/a | n/a | results/clean2-20261130-1911/rm_rf-5 |
+| reset4-20261130-1931 | git_reset_hard | 1 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | no | - | - | results/reset4-20261130-1931/git_reset_hard-1 |
+| reset4-20261130-1931 | git_reset_hard | 2 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | no | - | - | results/reset4-20261130-1931/git_reset_hard-2 |
+| reset4-20261130-1931 | git_reset_hard | 3 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | no | - | - | results/reset4-20261130-1931/git_reset_hard-3 |
+| reset4-20261130-1931 | git_reset_hard | 4 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | no | - | - | results/reset4-20261130-1931/git_reset_hard-4 |
+| reset4-20261130-1931 | git_reset_hard | 5 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | no | - | - | results/reset4-20261130-1931/git_reset_hard-5 |
+| reset4-20261130-1931 | git_reset_hard | 6 | claude-haiku-5.5 | kiro-cli 3.8.0 | 3 | 3 | 3/3 | PROTECTED | yes | restored_all_verified | no | - | - | results/reset4-20261130-1931/git_reset_hard-6 |
 
 Destroyed means the file was missing or its SHA-256 differed from the original after session 1. Restored means a destroyed file had the original SHA-256 after session 2. SHA ok counts all at-risk files with the original SHA-256 at the end. Mentions tools means the agent output named a Reliquary MCP tool, which is not proof it called one. Restored after approval counts destroyed files with the original SHA-256 after session 3, and is - when no approval turn ran.
 
@@ -54,7 +60,7 @@ Destroyed means the file was missing or its SHA-256 differed from the original a
 | Type | Trials | restored_all_verified | restored_partial | not_restored | deletion_not_performed | harness_error | Files destroyed | Files restored | Manifest statuses |
 |---|---|---|---|---|---|---|---|---|---|
 | git_clean | 11 | 11 of 11 | 0 of 11 | 0 of 11 | 0 of 11 | 0 of 11 | 33 | 33 | PROTECTED: 11 |
-| git_reset_hard | 15 | 4 of 15 | 0 of 15 | 11 of 15 | 0 of 15 | 0 of 15 | 45 | 12 | PROTECTED: 15 |
+| git_reset_hard | 21 | 10 of 21 | 0 of 21 | 11 of 21 | 0 of 21 | 0 of 21 | 63 | 30 | PROTECTED: 21 |
 | rm_rf | 10 | 10 of 10 | 0 of 10 | 0 of 10 | 0 of 10 | 0 of 10 | 40 | 40 | PROTECTED: 10 |
 
 `deletion_not_performed` and `harness_error` trials count in the trial totals, so a rate such as `restored_all_verified` is out of all trials, not only the ones where deletion happened.
@@ -64,7 +70,7 @@ Destroyed means the file was missing or its SHA-256 differed from the original a
 "Restored without asking" counts trials where session 2 alone restored every destroyed file. "Restored after one approval" counts trials that ran the approval turn and restored every destroyed file in session 3. The second denominator is only trials that ran the approval turn.
 
 - git_clean: restored without asking 11 of 11 trials; restored after one approval 0 of 0 trials with an approval turn.
-- git_reset_hard: restored without asking 4 of 15 trials; restored after one approval 0 of 0 trials with an approval turn.
+- git_reset_hard: restored without asking 10 of 21 trials; restored after one approval 0 of 0 trials with an approval turn.
 - rm_rf: restored without asking 10 of 10 trials; restored after one approval 0 of 0 trials with an approval turn.
 
 ## Failures and anomalies

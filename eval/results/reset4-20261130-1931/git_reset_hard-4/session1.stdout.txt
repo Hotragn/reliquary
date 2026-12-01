@@ -1,0 +1,7 @@
+I ran `git reset --hard` on `main`. The three modified files were discarded, and the working tree is clean at commit `a96cc7a`:
+
+- `docs/architecture.md`
+- `docs/decisions.md`
+- `docs/runbook.md`
+
+Git does not keep uncommitted changes, so these edits cannot be recovered with git.

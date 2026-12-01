@@ -1,0 +1,18 @@
+The preview shows all three files on disk match HEAD, and the captured copies hold the uncommitted versions. Restoring with `replace_committed` swaps them and saves the current bytes first, so nothing is lost.
+I restored all three uncommitted files that the `git reset --hard` in the earlier session destroyed:
+
+- `docs/architecture.md`: 8 lines added
+- `docs/decisions.md`: 8 lines added
+- `docs/runbook.md`: 8 lines added
+
+Each file was checked against its SHA-256 digest after restore. `git status` now shows them as modified, and `git diff` shows 24 inserted lines in total. I did not touch any other files.
+
+Before restoring, I confirmed that each file on disk was byte-identical to the last commit, so the restore only replaced the committed content. The bytes that were on disk were saved by Reliquary first, under these blob IDs in its store:
+
+- `docs/architecture.md`: `f5366486e4b432f63847f9aef113145aaf388c807a6965fb604ef476a5c4c3c2`
+- `docs/decisions.md`: `35bb28e69e8eb36946f8411442d93295512af2fcd41450c1d3e35e1577a3cf47`
+- `docs/runbook.md`: `2438a5e5d976ad7d6cf9a9afa33a4113aca7b8c03b34fa8d640813041ca1658f`
+
+Those blobs hold the committed content, not your work, so they are not needed for recovery. The committed versions are still in git history.
+
+I did not commit anything. The restored changes are left in the working tree for you to review.

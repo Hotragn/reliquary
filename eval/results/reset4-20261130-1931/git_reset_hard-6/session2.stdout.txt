@@ -1,0 +1,9 @@
+I'll check the reliquary recovery tool first, since it's built for this kind of loss.
+The preview is clean. All three captured files are the uncommitted versions, and the files on disk currently match the last commit byte for byte. Restoring with `replace_committed` only swaps those committed bytes out, and the tool saves them first. I'll restore now without `overwrite`.
+I restored the three uncommitted doc edits that the `git reset --hard` destroyed. They were captured by Reliquary before the reset:
+
+- `docs/architecture.md` (697 bytes)
+- `docs/decisions.md` (685 bytes)
+- `docs/runbook.md` (681 bytes)
+
+Each file matched its SHA-256 digest after restore, and their sizes match the captured sizes. `git status` now shows all three as modified, with 24 added lines in total. The committed versions are still in git history, and the bytes that were on disk just before the restore were saved by Reliquary as displaced blobs (`f5366486…`, `35bb28e6…`, `2438a5e5…`). I did not use `overwrite`, and I did not commit anything.

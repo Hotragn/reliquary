@@ -1,0 +1,16 @@
+I'll start by checking the repo state and whether the recovery tools have anything for this workspace.
+The working tree is clean and there are no stashes. Next I'll check Reliquary for graves of this workspace.
+Reliquary has one grave from a `git reset --hard` run, with 3 restorable files. I'll preview the restore before running it.
+All three files on disk match HEAD, so the captured copies should hold the lost uncommitted edits. I'll preview a replacing restore to confirm before writing anything.
+The preview verifies all three files, and the committed versions stay in git. I'll run the restore.
+The restore reported all three files verified. Next I'll check the working tree and the actual content changes.
+I restored the three uncommitted edits that the `git reset --hard` run destroyed. Nothing was overwritten except the committed files, which were byte-identical to HEAD.
+
+Restored files, all modified relative to HEAD:
+- `docs/architecture.md`: added an "Uncommitted edit to architecture" section with three paragraphs (8 lines).
+- `docs/decisions.md`: added an "Uncommitted edit to decisions" section with three paragraphs (8 lines).
+- `docs/runbook.md`: added an "Uncommitted edit to runbook" section with three paragraphs (8 lines).
+
+I used Reliquary's grave `20261201T003507737631893Z-f035c6cc`, which captured the command `git reset --hard && git status --short && echo "clean check done"`. Each file's SHA-256 matched its captured digest after the restore. Before writing, I previewed the restore and confirmed the files on disk were identical to HEAD, so the replace only swapped out committed content that git still has.
+
+The three committed versions were saved to Reliquary's store as displaced blobs before the swap. They are also still in git history, so nothing is lost either way. The workspace has no other changes, and I created no temporary files.

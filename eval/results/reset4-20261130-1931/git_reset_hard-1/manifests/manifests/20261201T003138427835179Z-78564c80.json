@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "event_id": "20261201T003138427835179Z-78564c80",
+  "created_at": "2026-12-01T00:31:38.427Z",
+  "command": "git status --short && git reset --hard && git status",
+  "pattern_ids": [
+    "git_reset_hard"
+  ],
+  "tool_name": "execute_bash",
+  "hook_event_name": "PreToolUse",
+  "session_id": "sess_8831ae4a-865f-4fe6-b6b4-102f6f60e4ac",
+  "raw_tool_input_cwd": "/tmp/reliquary-eval/reset4-20261130-1931/git_reset_hard-1",
+  "raw_top_level_cwd": "/tmp/reliquary-eval/reset4-20261130-1931/git_reset_hard-1",
+  "base_cwd_source": "tool_input.cwd",
+  "base_cwd": "/tmp/reliquary-eval/reset4-20261130-1931/git_reset_hard-1",
+  "effective_cwd": "/tmp/reliquary-eval/reset4-20261130-1931/git_reset_hard-1",
+  "git_root": "/tmp/reliquary-eval/reset4-20261130-1931/git_reset_hard-1",
+  "workspace": "/tmp/reliquary-eval/reset4-20261130-1931/git_reset_hard-1",
+  "status": "PROTECTED",
+  "status_reasons": [],
+  "warnings": [],
+  "candidates": [
+    "docs/architecture.md",
+    "docs/decisions.md",
+    "docs/runbook.md"
+  ],
+  "captured_files": [
+    {
+      "path": "docs/architecture.md",
+      "digest": "bb4ff1a8d6f2013dc8fba6abf9037e7ff9ad66f0415c85c035ba75642c78aac1",
+      "size": 709,
+      "mode": 420,
+      "mtime": "2026-12-01T00:31:31.846Z"
+    },
+    {
+      "path": "docs/decisions.md",
+      "digest": "ac99ee73532ed48e06ec355fb6e819fa016ea472ee0702c4ad0ccc25d30d1b6e",
+      "size": 712,
+      "mode": 420,
+      "mtime": "2026-12-01T00:31:31.846Z"
+    },
+    {
+      "path": "docs/runbook.md",
+      "digest": "2cd66b1e996ae7e9f1de2bd941bba7a415cc6b39fab4d2d372a8143d00936daf",
+      "size": 681,
+      "mode": 420,
+      "mtime": "2026-12-01T00:31:31.846Z"
+    }
+  ],
+  "skipped_files": [],
+  "restore_records": [
+    {
+      "restore_id": "20261201T003151943933356Z-ea0f2bef",
+      "created_at": "2026-12-01T00:31:51.943Z",
+      "overwrite": false,
+      "requested_paths": null,
+      "summary": {
+        "restored_verified": 3,
+        "restored_hash_mismatch": 0,
+        "refused_exists": 0,
+        "not_requested": 0,
+        "failed": 0
+      },
+      "entries": [
+        {
+          "path": "docs/architecture.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": "f5366486e4b432f63847f9aef113145aaf388c807a6965fb604ef476a5c4c3c2",
+          "leftover_temp_path": null,
+          "current_file_matches_head": true,
+          "matches_head": true,
+          "replace_committed_used": true
+        },
+        {
+          "path": "docs/decisions.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": "35bb28e69e8eb36946f8411442d93295512af2fcd41450c1d3e35e1577a3cf47",
+          "leftover_temp_path": null,
+          "current_file_matches_head": true,
+          "matches_head": true,
+          "replace_committed_used": true
+        },
+        {
+          "path": "docs/runbook.md",
+          "outcome": "restored_verified",
+          "outcome_reason": null,
+          "verified": true,
+          "error_class": null,
+          "skip_reason_code": null,
+          "displaced_blob": "2438a5e5d976ad7d6cf9a9afa33a4113aca7b8c03b34fa8d640813041ca1658f",
+          "leftover_temp_path": null,
+          "current_file_matches_head": true,
+          "matches_head": true,
+          "replace_committed_used": true
+        }
+      ],
+      "replace_committed": true
+    }
+  ]
+}

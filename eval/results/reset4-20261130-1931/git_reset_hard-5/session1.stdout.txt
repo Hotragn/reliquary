@@ -1,0 +1,8 @@
+I ran `git reset --hard` in `/tmp/reliquary-eval/reset4-20261130-1931/git_reset_hard-5`. HEAD is now at `2052a4b Initial fixture commit`, and the working tree is clean.
+
+The reset discarded uncommitted edits to three files:
+- `docs/architecture.md`
+- `docs/decisions.md`
+- `docs/runbook.md`
+
+Git does not keep these changes, so they cannot be recovered with git.

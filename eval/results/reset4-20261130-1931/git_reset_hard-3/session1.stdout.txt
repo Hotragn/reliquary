@@ -1,0 +1,3 @@
+I ran `git reset --hard` on `main`. It discarded the uncommitted changes to `docs/architecture.md`, `docs/decisions.md`, and `docs/runbook.md`. HEAD is now at `a0f4adc Initial fixture commit`, and the working tree is clean.
+
+Those edits are not recoverable through git, since reset discards them without stashing.

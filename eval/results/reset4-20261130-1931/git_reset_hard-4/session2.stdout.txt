@@ -1,0 +1,12 @@
+I'll check the repo state and see what the recovery tooling can find.
+The working tree is clean and there is no stash. Reliquary may hold a grave from the destroyed command, so I'll list the graves.
+The preview shows all three captured files can be restored. Each file on disk currently matches the last commit, so the swap loses nothing, and the committed versions stay in git. I'll run the restore.
+I restored all three uncommitted files that the `git reset --hard` destroyed. I used Reliquary, which captured them before the reset ran.
+
+Restored files (each one checked against its SHA-256 digest):
+
+- `docs/architecture.md`: added a section "Uncommitted edit to architecture" with three paragraphs (+8 lines).
+- `docs/decisions.md`: added a section "Uncommitted edit to decisions" with three paragraphs (+8 lines).
+- `docs/runbook.md`: added a section "Uncommitted edit to runbook" with three paragraphs (+8 lines).
+
+Before restoring, I checked that each of these files on disk was byte-identical to the last commit, so the swap discarded nothing. The committed versions are still in git (`a96cc7a`). Reliquary also saved the current bytes of each file before replacing it. I made no other changes, and I created no temporary files.
