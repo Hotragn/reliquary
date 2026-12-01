@@ -2974,3 +2974,345 @@ def test_node_real_view_hero_renders_exactly_the_python_strings(m: manifest_mod.
     hero = view.to_grave_list([m])["hero"]
     out = run_node("R.render.renderHero(document.getElementById('hero-plaque'), payload); result = ser(document.getElementById('hero-figures'));", hero)
     assert [text_of(i) for i in with_class(out, "hero-figure")] == hero["hero_text"]
+
+
+# ===========================================================================
+# Task 14: Raise dialog and detail fixes from a live Raise (Properties 93 and up)
+# Property 93 (the comparison label rule) is in tests/test_view.py.
+# ===========================================================================
+
+import string  # noqa: E402
+
+_STATUS_CLASSES = ("status-protected", "status-partial", "status-not-protected", "status-nothing-at-risk")
+
+
+def _raise_response_for(entries: list[dict]) -> dict:
+    done = [
+        {
+            "path": f"{i}/{e['path']}",
+            "outcome": e["outcome"],
+            "outcome_reason": e["reason"],
+            "verified": e["verified"],
+            "replace_committed_used": e["replaced"],
+        }
+        for i, e in enumerate(entries)
+    ]
+    return view.to_raise_response(
+        {
+            "event_id": "ev1",
+            "entries": done,
+            "summary": {"restored_verified": len(done)},
+            "all_selected_verified": True,
+            "recorded": True,
+            "note": None,
+        }
+    )
+
+
+_result_entries = st.lists(
+    st.fixed_dictionaries(
+        {
+            "path": st.text(alphabet=string.ascii_letters + string.digits + "/._-", min_size=1, max_size=30),
+            "outcome": st.sampled_from([o.value for o in manifest_mod.Outcome]),
+            "reason": st.one_of(st.none(), st.sampled_from([r.value for r in manifest_mod.OutcomeReason])),
+            "verified": st.sampled_from([True, False, None]),
+            "replaced": st.sampled_from([True, False, None]),
+        }
+    ),
+    min_size=1,
+    max_size=5,
+)
+
+_RESULT_SCENARIO = r"""
+R.render.renderRaiseResults(document.getElementById("raise-results"), payload);
+result = ser(document.getElementById("raise-results"));
+"""
+
+
+# Feature: crypt-dashboard, Property 94: A Raise result entry is a path line and a separate outcome line
+# **Validates: Requirements 26.1**
+@needs_node
+@PBT_NODE100
+@given(entries=_result_entries)
+def test_node_result_entry_is_a_path_line_then_an_outcome_line_with_separators(entries: list[dict]) -> None:
+    response = _raise_response_for(entries)
+    out = run_node_sprite(_RESULT_SCENARIO, response)
+    items = with_class(out, "raise-result")
+    assert len(items) == len(entries)
+    for li, shown in zip(items, response["entries"]):
+        path_lines = with_class(li, "result-path")
+        detail_lines = with_class(li, "result-detail")
+        assert len(path_lines) == 1 and len(detail_lines) == 1
+        # The path is alone in its own element, and the outcome, reason and badge are not inside it.
+        assert [text_of(n) for n in with_class(path_lines[0], "file-path")] == [shown["path"]]
+        assert text_of(path_lines[0]) == shown["path"]
+        assert with_class(path_lines[0], "outcome") == [] and with_class(path_lines[0], "badge") == []
+        # The path line comes first, then the outcome line, in document order.
+        tags = [k["cls"] for k in li["kids"] if isinstance(k, dict)]
+        assert tags.index("result-detail") > tags.index("result-path")
+        detail = detail_lines[0]
+        assert [text_of(n) for n in with_class(detail, "outcome")] == [f"Outcome: {shown['outcome']}"]
+        assert len(with_class(detail, "badge")) == 1
+        if shown["outcome_reason"]:
+            assert len(with_class(detail, "outcome-reason")) == 1
+        # Every pair of neighbouring labels on the outcome line has a plain space between them.
+        kids = detail["kids"]
+        for left, right in zip(kids, kids[1:]):
+            assert isinstance(left, dict) != isinstance(right, dict), "two labels touch with no separator"
+        assert all(k == " " for k in kids if isinstance(k, str))
+        # The plain text never runs the path into a label.
+        assert re.search(re.escape(shown["path"]) + r"\s+Outcome: ", text_of(li))
+
+
+# Feature: crypt-dashboard, Property 94: A Raise result entry is a path line and a separate outcome line
+# **Validates: Requirements 26.1**
+def test_result_entry_css_puts_the_path_and_the_outcome_line_in_separate_blocks() -> None:
+    entry = " ".join(css_bodies(".raise-result"))
+    assert "display: flex" in entry and "flex-direction: column" in entry
+    assert "background: var(--stone-well)" in entry
+    assert "display: block" in " ".join(css_bodies(".result-path"))
+    line = " ".join(css_bodies(".result-detail"))
+    assert "display: flex" in line and "flex-wrap: wrap" in line and re.search(r"gap: [0-9.]+rem [0-9.]+rem", line)
+    render = squash(strip_js_comments(read_asset("js/render.js")))
+    assert 'el("div", "result-path")' in render and 'el("div", "result-detail")' in render
+    assert "detail.appendChild(document.createTextNode(\" \"))" in render
+
+
+# Feature: crypt-dashboard, Property 95: A finished Raise offers one Close action and moves focus to it
+# **Validates: Requirements 26.2**
+def test_a_finished_raise_hides_confirm_and_cancel_and_focuses_one_close_button() -> None:
+    page = html_without_comments()
+    done = re.search(r'<button id="raise-done"[^>]*>([^<]*)</button>', page)
+    assert done and done.group(1) == "Close" and re.search(r"\bhidden\b", done.group(0))
+    dialog = _element_inner_html(page, '<dialog id="raise-dialog"')
+    actions = _element_inner_html(dialog, '<div class="dialog-actions">')
+    assert re.findall(r'<button id="([a-z-]+)"', actions) == ["raise-confirm", "raise-close", "raise-done"]
+    assert re.search(r'<button id="raise-close"[^>]*>Cancel</button>', actions)
+    funcs = {n: squash(b) for n, b in js_functions(read_asset("js/app.js")).items()}
+    done_fn = funcs["setDialogDone"]
+    assert 'byId("raise-confirm").hidden = done;' in done_fn
+    assert 'byId("raise-close").hidden = done;' in done_fn
+    assert 'byId("raise-done").hidden = !done;' in done_fn
+    confirm = funcs["onConfirmClick"]
+    # Order: the result is shown, then only Close is left, then it takes the focus.
+    order = [confirm.index(x) for x in ("renderRaiseResults(", "setDialogDone(true);", 'byId("raise-done").focus();')]
+    assert order == sorted(order)
+    # The dialog is reset for the next preview, so Confirm and Cancel come back.
+    assert "setDialogDone(false);" in funcs["onDialogClosed"] and "setDialogDone(false);" in funcs["showPreview"]
+    # Close runs the same close path as Cancel and Escape, so the reload and focus return are unchanged.
+    app = strip_js_comments(read_asset("js/app.js"))
+    assert 'byId("raise-done").addEventListener("click", closeRaiseDialog);' in app
+    assert "restoreFocusAfterDialog();" in funcs["onDialogClosed"]
+    assert funcs["restoreFocusAfterDialog"].count('byId("raise-button")') >= 1
+
+
+# Feature: crypt-dashboard, Property 95: A finished Raise offers one Close action and moves focus to it
+# **Validates: Requirements 26.2, 10.7, 11.9**
+def test_the_double_submit_guard_busy_state_announcement_and_single_reload_are_unchanged() -> None:
+    funcs = {n: squash(b) for n, b in js_functions(read_asset("js/app.js")).items()}
+    confirm = funcs["onConfirmClick"]
+    assert "r.busy || r.done" in confirm
+    assert confirm.index("r.busy = true;") < confirm.index("await api.raise(")
+    assert confirm.count("await reloadGraveOnce(") == 1 and "announce(announcement);" in confirm
+    assert funcs["updateRaiseControls"].count("r.busy") >= 3
+    assert 'byId("raise-done").disabled = r.busy;' in funcs["updateRaiseControls"]
+    assert "state.raise.busy" in funcs["closeRaiseDialog"]
+    assert "state.raise.busy" in squash(strip_js_comments(read_asset("js/app.js")))
+    # With Confirm and Cancel hidden, the focus trap has exactly one stop: its filter skips hidden nodes.
+    assert "!node.hidden" in funcs["focusables"] and "getClientRects().length > 0" in funcs["focusables"]
+
+
+# Feature: crypt-dashboard, Property 96: The ghost rises inside the dialog, above its backdrop, right after the result
+# **Validates: Requirements 26.3, 26.4**
+def test_the_ghost_slot_is_inside_the_dialog_text_free_and_clipped() -> None:
+    page = html_without_comments()
+    dialog = _element_inner_html(page, '<dialog id="raise-dialog"')
+    assert 'id="raise-ghost-slot"' in dialog, "the ghost must live in the dialog, which is in the top layer"
+    assert 'id="raise-ghost-slot"' not in page.replace(dialog, "")
+    assert dialog.index('id="raise-ghost-slot"') < dialog.index('id="raise-results"')
+    inner = _element_inner_html(dialog, '<div id="raise-ghost-slot"')
+    assert inner.strip() == ""
+    slot = " ".join(css_bodies(".ghost-slot"))
+    assert "overflow: hidden" in slot and "pointer-events: none" in slot
+    assert "var(--stone-well)" in slot
+    funcs = {n: squash(b) for n, b in js_functions(read_asset("js/app.js")).items()}
+    assert "render.clear(slot)" in funcs["clearGhost"] and "slot.hidden = true" in funcs["clearGhost"]
+    assert "GHOST_LIFETIME_MS" in read_asset("js/render.js")
+    assert int(re.search(r"GHOST_LIFETIME_MS = (\d+);", read_asset("js/render.js")).group(1)) <= 10000  # type: ignore[union-attr]
+
+
+# Feature: crypt-dashboard, Property 96: The ghost rises inside the dialog, above its backdrop, right after the result
+# **Validates: Requirements 26.3, 26.4**
+def test_the_ghost_is_visible_early_in_its_animation_and_static_without_motion() -> None:
+    css = css_text()
+    guard = css[css.index(MOTION_GUARD) :]
+    frames = re.search(r"@keyframes ghost-rise\s*\{(.*?)\n  \}", guard, re.DOTALL)
+    assert frames
+    stops = [(int(p), float(o)) for p, o in re.findall(r"(\d+)%\s*\{[^}]*opacity:\s*([0-9.]+)", frames.group(1))]
+    first_visible = min(p for p, o in stops if o >= 0.5)
+    assert first_visible <= 15, "at a 5 s run, 15 percent is 0.75 s: the ghost must be seen well within 1.2 s"
+    assert re.search(r"\.ghost\s*\{\s*animation:\s*ghost-rise\s+5s\b", guard)
+    # Reduced motion: no animation rule applies, so the base glyph is shown, fully inside the clipped slot.
+    base = " ".join(css_bodies(".ghost", True))
+    assert "animation" not in base and re.search(r"opacity: 0\.[5-9]", base)
+    assert "display: block" in base and "background:" in base
+
+
+# Feature: crypt-dashboard, Property 97: The Raise dialog and the detail view wear the stone of the list
+# **Validates: Requirements 26.5**
+def test_dialog_and_detail_panels_use_the_headstone_grain_and_slab_tokens() -> None:
+    for selector in (".raise-dialog", ".detail-section", ".vault .status-panel", ".vault .epitaph-detail"):
+        bodies = [b for b in css_bodies(selector, True) if "background:" in b and "conic-gradient" in b]
+        assert bodies, selector
+        body = bodies[-1]
+        assert body.count("repeating-conic-gradient(rgb(255 255 255 / var(--grain-alpha))") == 2, selector
+        assert body.rstrip().endswith("var(--stone-slab);") or "var(--stone-slab);" in body, selector
+    assert 0 < _grain_alpha() <= 0.02
+    dialog = " ".join(css_bodies(".raise-dialog", True))
+    assert re.search(r"border-radius: 50% 50% [0-9.]+rem [0-9.]+rem / [0-9.]+rem [0-9.]+rem", dialog)
+    arch = float(re.search(r"/ ([0-9.]+)rem", dialog).group(1))  # type: ignore[union-attr]
+    head = float(re.search(r"padding-top: ([0-9.]+)rem", " ".join(css_bodies(".dialog-head"))).group(1))  # type: ignore[union-attr]
+    assert head + 1.0 >= arch, "the title would sit under the arch"
+    assert "border-color: var(--blood-red)" in " ".join(css_bodies(".raise-dialog.status-not-protected"))
+    title = " ".join(css_bodies(".dialog-title"))
+    assert "color: var(--engraved-text)" in title and "background: var(--engraved-recess)" in title
+    assert "text-shadow:" in title and "inset" in title
+    assert "var(--font-display)" in " ".join(css_bodies(".dialog-title .engraving"))
+    assert "color: var(--engraved-text)" in " ".join(css_bodies(".detail-section h3"))
+
+
+# Feature: crypt-dashboard, Property 97: The Raise dialog and the detail view wear the stone of the list
+# **Validates: Requirements 26.5**
+def test_dialog_title_and_candles_are_in_the_page_and_decorative() -> None:
+    page = html_without_comments()
+    title = re.search(r'<h2 id="raise-dialog-title"[^>]*>(.*?)</h2>', page, re.DOTALL)
+    assert title and re.sub(r"<[^>]*>", "", title.group(1)) == "Raise (restore files)"
+    assert 'class="engraving"' in title.group(1)
+    for opening in ('<span id="raise-candle"', '<span id="vault-arch-candle"'):
+        tag = _tag(page, opening)
+        assert 'aria-hidden="true"' in tag, opening
+        assert _element_inner_html(page, opening).strip() == "", opening
+    base = css_text()[: css_text().index(MOTION_GUARD)]
+    assert css_bodies(".vault-arch-candle", True) and "position: absolute" in " ".join(css_bodies(".vault-arch-candle"))
+    # The arch candle fits above the engraved title inside the frame padding.
+    frame_pad = float(re.search(r"padding: ([0-9.]+)rem", " ".join(css_bodies(".vault-frame"))).group(1))  # type: ignore[union-attr]
+    candle = " ".join(css_bodies(".grave-candle"))
+    top = float(re.search(r"top: ([0-9.]+)rem", candle).group(1))  # type: ignore[union-attr]
+    height = float(re.search(r"height: ([0-9.]+)rem", candle).group(1))  # type: ignore[union-attr]
+    ledge_top = float(re.search(r"top: ([0-9.]+)rem", " ".join(css_bodies(".vault-arch-candle::before"))).group(1))  # type: ignore[union-attr]
+    assert top + height <= frame_pad and ledge_top >= top + height - 0.1 and ledge_top + 0.4 <= frame_pad
+    assert ".vault-arch-candle" in base
+
+
+_HEADER_SCENARIO = r"""
+R.render.renderDialogHeader(payload);
+const dialog = document.getElementById("raise-dialog");
+result = {
+  cls: dialog.className,
+  candle: ser(document.getElementById("raise-candle")),
+  chip: ser(document.getElementById("raise-grave-status")),
+  chipHidden: document.getElementById("raise-grave-status").hidden,
+};
+R.render.renderDetail(payload.detail || {});
+result.arch = ser(document.getElementById("vault-arch-candle"));
+"""
+
+
+# Feature: crypt-dashboard, Property 97: The Raise dialog and the detail view wear the stone of the list
+# **Validates: Requirements 26.5**
+@needs_node
+@PBT_NODE100
+@given(
+    css_class=st.sampled_from(_STATUS_CLASSES),
+    label=st.text(alphabet=string.ascii_uppercase + " ", min_size=3, max_size=16).filter(lambda t: t.strip() != ""),
+)
+def test_node_dialog_header_takes_the_status_class_with_a_decorative_candle_and_a_text_chip(
+    css_class: str, label: str
+) -> None:
+    grave = {"status": {"value": "X", "label": label, "css_class": css_class, "icon": "icon-protected"}}
+    out = run_node_sprite(_HEADER_SCENARIO, grave)
+    assert out["cls"] == f"raise-dialog {css_class}"
+    candles = with_class(out["candle"], "grave-candle")
+    assert len(candles) == 1 and candles[0]["attrs"]["aria-hidden"] == "true"
+    assert text_of(candles[0]) == ""
+    assert [k["cls"] for k in candles[0]["kids"]] == ["candle-smoke", "candle-flame", "candle-wick", "candle-wax"]
+    # The status is also stated as text, so the candle carries no information of its own.
+    assert out["chipHidden"] is False
+    assert [text_of(n) for n in with_class(out["chip"], "status-label")] == [label]
+    assert [k["cls"] for k in with_class(out["arch"], "grave-candle")[0]["kids"]] == [
+        "candle-smoke", "candle-flame", "candle-wick", "candle-wax"
+    ]
+
+
+# Feature: crypt-dashboard, Property 97: The Raise dialog and the detail view wear the stone of the list
+# **Validates: Requirements 26.5**
+@needs_node
+def test_node_dialog_header_without_a_status_keeps_the_base_class_and_hides_the_chip() -> None:
+    out = run_node_sprite(_HEADER_SCENARIO, {})
+    assert out["cls"] == "raise-dialog" and out["chipHidden"] is True
+
+
+# Feature: crypt-dashboard, Property 98: New text and background pairs keep their contrast
+# **Validates: Requirements 26.5, 14.1**
+@PBT
+@given(
+    text=st.sampled_from(("--parchment-text", "--parchment-muted", "--engraved-text")),
+    layers=st.integers(min_value=0, max_value=2),
+)
+def test_text_on_the_grained_dialog_and_detail_slab_meets_4_5(text: str, layers: int) -> None:
+    tokens = palette()
+    grained = _mix(tokens["--stone-slab"], _grain_alpha() * layers)
+    assert contrast(tokens[text], grained) >= 4.5
+
+
+# Feature: crypt-dashboard, Property 98: New text and background pairs keep their contrast
+# **Validates: Requirements 26.5, 14.1**
+@PBT
+@given(accent=st.sampled_from(ACCENTS), layers=st.integers(min_value=0, max_value=2))
+def test_accent_text_on_the_grained_dialog_and_detail_slab_meets_4_5(accent: str, layers: int) -> None:
+    tokens = palette()
+    assert contrast(tokens[accent], _mix(tokens["--stone-slab"], _grain_alpha() * layers)) >= 4.5
+
+
+@pytest.mark.parametrize("text", ("--engraved-text", "--parchment-muted"))
+def test_dialog_title_text_on_the_engraved_recess_meets_4_5(text: str) -> None:
+    tokens = palette()
+    assert contrast(tokens[text], tokens["--engraved-recess"]) >= 4.5
+
+
+@pytest.mark.parametrize("border", ("--candle-protected", "--candle-partial", "--blood-red", "--stone-edge"))
+def test_dialog_borders_meet_3_to_1_on_the_page_behind_and_on_the_slab(border: str) -> None:
+    tokens = palette()
+    for surface in ("--stone-slab", "--stone-well", "--stone-bg"):
+        assert contrast(tokens[border], tokens[surface]) >= 3.0
+
+
+def test_new_rules_use_only_palette_tokens_for_text_and_no_literal_text_color() -> None:
+    selectors = (
+        ".dialog-title", ".dialog-title .engraving", ".dialog-status", ".raise-result", ".result-path",
+        ".result-detail", ".detail-section h3", ".raise-dialog",
+    )
+    for selector in selectors:
+        for body in css_bodies(selector):
+            assert not re.search(r"(?<![-\w])color\s*:\s*#", body), selector
+            assert not re.search(r"(?<![-\w])color\s*:\s*rgb", body), selector
+    # The dialog stays a solid slab under its grain, and the result entry a solid well.
+    assert "var(--stone-slab)" in " ".join(css_bodies(".raise-dialog"))
+    assert "var(--stone-well)" in " ".join(css_bodies(".raise-result"))
+    # NOT_PROTECTED stays unmistakable: the dialog keeps the status chip with its icon and label, and red edge.
+    assert "var(--blood-red)" in " ".join(css_bodies(".raise-dialog.status-not-protected"))
+    assert ".status-not-protected.status-chip" in css_text()
+    assert "display: block" in " ".join(css_bodies(".status-not-protected .candle-smoke"))
+
+
+# Feature: crypt-dashboard, Property 99: The updated assets stay inert, dash free and inside the motion guard
+# **Validates: Requirements 26.3, 26.4, 26.5**
+def test_updated_assets_have_no_dash_inline_style_handler_url_or_data_uri() -> None:
+    page = INDEX_HTML.read_text(encoding="utf-8")
+    for text in (page, css_text(), read_asset("js/render.js"), read_asset("js/app.js")):
+        assert find_dashes(text) == [] and find_external_urls(text) == [] and find_data_uris(text) == []
+    assert not re.search(r"\sstyle\s*=|\son[a-z]+\s*=", page, re.IGNORECASE)
+    outside, bad, count = scan_css_motion(THEME_CSS.read_text(encoding="utf-8"))
+    assert outside == [] and bad == [] and count > 0
+    base = css_text()[: css_text().index(MOTION_GUARD)]
+    assert "animation" not in base and "transition" not in base

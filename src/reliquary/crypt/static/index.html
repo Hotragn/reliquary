@@ -119,7 +119,7 @@ RAISE DIALOG  dialog#raise-dialog (opened with showModal). render.js gives it th
   div#raise-ghost-slot [hidden] aria-hidden  decorative and text free, inside the dialog so it is
                               in the top layer above the backdrop. render.js puts span.ghost here
                               as soon as a Raise result with response.ghost true is shown, and
-                              removes it again (animation end, a timer, or Close).
+                              removes it again (when the rise ends, on a timer, or on Close).
   ul#raise-results [hidden]   per file results after a Raise, li.raise-result:
                               div.result-path (span.file-path), then div.result-detail
                               (span.outcome, span.outcome-reason, span.badge), then p.badge-note
