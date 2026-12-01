@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "reliquary",
+  "version": "0.1.0",
+  "description": "Recover files that git cannot restore after an agent runs a destructive command. Lists graves (captured copies of files a command could destroy), previews restores, and restores without overwriting existing files. Tested on kiro-cli 3.8.0 (V3) on Linux only.",
+  "author": {
+    "name": "Hotragn Pettugani"
+  },
+  "keywords": [
+    "undo",
+    "restore",
+    "recover deleted files",
+    "git clean",
+    "git reset",
+    "rm -rf",
+    "lost files",
+    "untracked files"
+  ],
+  "license": "Apache-2.0",
+  "repository": "https://github.com/Hotragn/reliquary"
+}

@@ -1,0 +1,137 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+I'll start by reading the brief, steering files, and the CLI and MCP sources.
+[tool] Read brief, steering files, and list layout
+[tool] Read CLI and MCP server sources
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Read brief, steering files, and list layout
+[tool] status: Completed
+The CLI output was too large to show in full, so I'll pull out only the install code and the MCP tool definitions.
+[tool] Locate install command functions in CLI
+[tool] Locate MCP tool names and argument schemas
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read MCP tool schemas and install command code
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The install command writes a hook file and an MCP entry. Next I'll check the exact MCP config shape it merges, and whether kiro-cli is installed so I can read its agent schema.
+[tool] Read config merge logic and check kiro-cli availability
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+kiro-cli 3.8.0 is installed. I'll check its agent help for the schema and any validate command.
+[tool] Inspect kiro-cli top-level and agent help
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read validate, create and powers help output
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The agent folder has an example config, which should show the schema. I'll read it and look for hook field names in the installed kiro-cli.
+[tool] Read example agent config and find schema references
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The example has no hooks section, so I'll search the installed agent code for the hook key names.
+[tool] Search agent server code for hook schema
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The binary strings show the hook shape: a `hooks` object keyed by trigger, each entry with `matcher` and `command`. Next I'll check the plugin and power schema references, then validate the agent after I write it.
+[tool] Check plugin schema references in kiro-cli
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+`execute_bash` is the shell tool's name, so the hook matcher from the install code is correct. Before I write the files, I'll confirm the package name, version and license in pyproject.
+[tool] Check package metadata and repo state
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The metadata matches the brief. Before I write the skill text, I need the exact status values and restore result field names.
+[tool] Read status enum and restore outcome names
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I have what I need. Now I'll write the power manifest files.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+I added a `transport` key to mcp.json without checking it. I'll fetch the published schemas to confirm the field names.
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+The schema shows that stdio servers take `type`, not `transport`, and reject unknown keys. I'll fix mcp.json.
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+Both manifests now match the published schemas. Next, the two skills.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+Now the custom agent. I'll write it in the format the binary expects, then run the CLI validator on it.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Validate the warden agent config with kiro-cli
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The validator exited 0 with no output. I'll confirm it rejects a broken file, so I know the pass means something, and that the agent shows up in `agent list`.
+[tool] Confirm validator rejects bad input and lists agents
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The validator rejects a broken agent and accepts the warden, which now appears in `agent list`. Next is the check script, using only the standard library.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Run the power check script from outside the repo
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+All 26 checks pass. I'll confirm the checker fails on a bad copy, and that the MCP command in mcp.json starts and lists its tools. I'll also scan the new files for em and en dashes.
+[tool] Negative test checker, start MCP command, scan dashes
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Everything checks out. The checker fails on a bad copy, the MCP command starts and lists four tools, and no dashes appear. Last, I'll confirm the files I created are the only new ones.
+[tool] Confirm new files and list power folder
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+All three tasks are done. I didn't touch `src/` or `tests/`.
+
+**Made**
+- `power/plugin.json` and `power/mcp.json` follow the Agent Plugins 1.0.0 schemas. I fetched both schemas to confirm the field names. The MCP entry is one stdio server running `python3 -m reliquary.mcp_server`.
+- `power/skills/recover-files/SKILL.md` covers listing graves, reading Status, previewing, restoring without overwrite, asking before `replace_committed`, and reporting SHA-256 results honestly.
+- `power/skills/install-hook/SKILL.md` explains that powers cannot ship hooks, then covers `python3 -m reliquary install`, what it writes, and how to check it.
+- `.kiro/agents/reliquary-warden.json` has the Reliquary MCP server, a `preToolUse` hook on `execute_bash`, read and search tools, shell, and `@reliquary`. Auto-approval covers only the read-only Reliquary tools, so `restore` still asks. `kiro-cli agent validate` accepts it, and `agent list` shows it. A deliberately broken file fails validation, so the pass is meaningful.
+- `power/check_power.py` is standard library only. It checks both JSON files and the frontmatter of each `SKILL.md`.
+
+**Validated**
+- `python3 power/check_power.py`: 26 of 26 checks pass. A copy with a bad key fails as expected.
+- `python3 -m reliquary.mcp_server` starts from the power config and lists `list_graves`, `show_manifest`, `preview_restore` and `restore`.
+- No em or en dashes in the new files.
+
+**Decisions to check**
+- The warden's hook runs `python3 -m reliquary.hook`, not the absolute interpreter path that `install` writes. It works only if `reliquary` is importable by `python3`.
+- If the warden is used in a workspace that also has `reliquary install` hooks, the same command may be captured twice. The install skill notes this.
+- The hook matcher is `execute_bash`, as the install code uses. The agent's tool list uses `shell`, which is the name in the example config. I did not run a live trial to confirm they match at runtime.
