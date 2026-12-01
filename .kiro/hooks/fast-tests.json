@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "fast-tests",
+      "description": "At the end of a turn, runs the quick test subset when files under src/ changed since the last run. Logs pass and fail counts. Always exits 0.",
+      "trigger": "Stop",
+      "action": {
+        "type": "command",
+        "command": "python3 tools/hooks/fast_tests.py"
+      },
+      "timeout": 150
+    }
+  ]
+}

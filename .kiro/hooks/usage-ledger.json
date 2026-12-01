@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "usage-ledger",
+      "description": "At the end of a turn, records the Kiro credit balance from /usage at most once every 10 minutes. Nested sessions are skipped by an env guard. Always exits 0.",
+      "trigger": "Stop",
+      "action": {
+        "type": "command",
+        "command": "python3 tools/hooks/usage_ledger.py"
+      },
+      "timeout": 30
+    }
+  ]
+}

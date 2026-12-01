@@ -4,3 +4,5 @@ __pycache__/
 .hypothesis/
 *.egg-info/
 .venv/
+build-logs/.fast-tests-state
+build-logs/.usage-ledger-state

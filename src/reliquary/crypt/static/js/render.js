@@ -135,6 +135,73 @@
     return wrap;
   }
 
+  /* Decorative weeds and fog at the foot of a stone. Both sit in the gap under the stone,
+     are hidden from assistive technology and hold no text. */
+  function decoration(className) {
+    var node = el("span", className);
+    node.setAttribute("aria-hidden", "true");
+    return node;
+  }
+
+  /* Height variation of the headstones: a small hash (FNV-1a) of the Event_Id picks one of five
+     classes, stone-h1 to stone-h5, so the yard looks the same on every load. */
+  var STONE_HEIGHTS = 5;
+
+  function stoneHeightClass(eventId) {
+    var source = String(eventId === undefined || eventId === null ? "" : eventId);
+    var hash = 2166136261;
+    for (var i = 0; i < source.length; i += 1) {
+      hash ^= source.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return "stone-h" + ((hash % STONE_HEIGHTS) + 1);
+  }
+
+  /* The short command is the engraving. Data without it (an older export) shows the command. */
+  function shortCommandOf(record) {
+    if (typeof record.short_command === "string" && record.short_command !== "") return record.short_command;
+    return text(record.command);
+  }
+
+  /* The four figures of the plaque, shown as real text exactly as view.py wrote them. The NOT
+     PROTECTED figure gets the alarm look only when its number is above zero. */
+  var FIGURE_KEYS = ["commands", "files", "raised", "not-protected"];
+
+  function figureItem(value, index, alarm) {
+    var li = el("li", "hero-figure" + (index === 3 ? (alarm ? " fig-alarm" : " fig-calm") : ""));
+    li.setAttribute("data-figure", FIGURE_KEYS[index]);
+    var parts = /^(\d+) (.+)$/.exec(value);
+    if (parts) {
+      li.appendChild(el("span", "fig-num", parts[1]));
+      li.appendChild(document.createTextNode(" "));
+      li.appendChild(el("span", "fig-label", parts[2]));
+    } else {
+      li.appendChild(el("span", "fig-label", value));
+    }
+    return li;
+  }
+
+  function renderHero(section, hero) {
+    var list = byId("hero-figures");
+    if (!section || !list) return;
+    clear(list);
+    var texts = isObject(hero) ? asList(hero.hero_text) : [];
+    var ok =
+      texts.length === FIGURE_KEYS.length &&
+      texts.every(function (t) {
+        return typeof t === "string" && t !== "";
+      });
+    if (!ok) {
+      section.hidden = true; // no figures, nothing is invented
+      return;
+    }
+    var alarm = typeof hero.not_protected === "number" && hero.not_protected > 0;
+    texts.forEach(function (value, index) {
+      list.appendChild(figureItem(value, index, alarm));
+    });
+    section.hidden = false;
+  }
+
   function patternList(ids) {
     var list = asList(ids);
     if (list.length === 0) return document.createTextNode("none recorded");
@@ -156,21 +223,33 @@
 
   function graveCard(summary) {
     var sv = statusViewOf(summary);
-    var li = el("li", joinClass("grave", sv.css_class));
-    li.setAttribute("data-event-id", text(summary.event_id, ""));
+    var id = text(summary.event_id, "");
+    var li = el("li", joinClass("grave", sv.css_class) + " " + stoneHeightClass(id));
+    li.setAttribute("data-event-id", id);
     li.setAttribute("data-status", text(summary.status, ""));
 
     li.appendChild(candle());
+    if (sv.value === "NOT_PROTECTED") {
+      // Cracked stone: decorative, in the arch zone and at the foot, above and below every line of text.
+      li.appendChild(decoration("grave-crack"));
+      li.appendChild(decoration("grave-crack-low"));
+    }
     var head = el("div", "grave-head");
     head.appendChild(statusChip(sv));
-    var title = el("h3", "grave-title");
-    var link = el("a", "grave-open", "Grave " + text(summary.event_id, ""));
-    link.setAttribute("href", "#/grave/" + encodeURIComponent(text(summary.event_id, "")));
-    title.appendChild(link);
-    head.appendChild(title);
     li.appendChild(head);
 
-    li.appendChild(el("code", "grave-command", text(summary.command)));
+    var full = text(summary.command);
+    var short = shortCommandOf(summary);
+    var title = el("h3", "grave-title");
+    var link = el("a", "grave-open grave-command", short);
+    link.setAttribute("href", "#/grave/" + encodeURIComponent(id));
+    link.setAttribute("title", full);
+    var name = short + ". " + text(sv.label, "unknown") + ".";
+    if (full !== short) name += " Full command: " + full;
+    link.setAttribute("aria-label", name);
+    title.appendChild(link);
+    li.appendChild(title);
+    li.appendChild(el("p", "grave-event digest", "Event " + id));
 
     var meta = el("dl", "grave-meta");
     meta.appendChild(metaItem("Created", timeValue(summary.created_at)));
@@ -186,6 +265,8 @@
     if (sv.candle_text) li.appendChild(el("p", "candle-text", sv.candle_text));
     var line = epitaphNode(summary.epitaph);
     if (line) li.appendChild(line);
+    li.appendChild(decoration("grave-weeds"));
+    li.appendChild(decoration("grave-fog"));
     return li;
   }
 
@@ -345,14 +426,59 @@
     });
   }
 
+  /* Outcome glyphs: one shape per outcome in the page sprite. The accessible name of the
+     glyph is its outcome text. */
+  var GLYPH_KEYS = [
+    "can_raise", "refused_exists", "not_captured", "restored_verified",
+    "restored_not_verified", "failed", "unknown"
+  ];
+
+  function glyphClass(key) {
+    return "glyph-" + (GLYPH_KEYS.indexOf(key) >= 0 ? key : "unknown").replace(/_/g, "-");
+  }
+
+  function glyphNode(key, label) {
+    var sprite = document.querySelector("svg.sprite");
+    if (!sprite) return null;
+    var ns = sprite.namespaceURI;
+    var name = glyphClass(key);
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "icon glyph " + name);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", label);
+    svg.setAttribute("focusable", "false");
+    var use = document.createElementNS(ns, "use");
+    use.setAttribute("href", "#" + name);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  var DIGEST_SHOWN = 12;
+
+  function shortDigest(digest) {
+    var value = text(digest);
+    return value.length > DIGEST_SHOWN ? value.slice(0, DIGEST_SHOWN) + "..." : value;
+  }
+
   function renderCaptured(listNode, files) {
     clear(listNode);
     asList(files).forEach(function (file) {
       var f = isObject(file) ? file : {};
-      var li = fileItem();
-      li.appendChild(el("code", "file-path", text(f.path)));
-      li.appendChild(el("span", "file-meta", typeof f.size === "number" ? f.size + " bytes" : "size not recorded"));
-      li.appendChild(el("code", "digest", "SHA-256 " + text(f.digest)));
+      var key = GLYPH_KEYS.indexOf(f.glyph) >= 0 ? f.glyph : "unknown";
+      var outcome = text(f.glyph_text, "Not checked");
+      var li = el("li", "file-item file-row");
+      var mark = glyphNode(key, outcome);
+      if (mark) li.appendChild(mark);
+
+      var main = el("div", "file-main");
+      main.appendChild(el("code", "file-path", text(f.path)));
+      main.appendChild(el("span", "file-meta", typeof f.size === "number" ? f.size + " bytes" : "size not recorded"));
+      var digest = el("code", "digest", "SHA-256 " + shortDigest(f.digest));
+      digest.setAttribute("title", text(f.digest));
+      main.appendChild(digest);
+      li.appendChild(main);
+
+      li.appendChild(el("span", "glyph-text " + glyphClass(key), outcome));
       if (typeof f.stored_copy_label === "string") {
         li.appendChild(el("span", "file-note", f.stored_copy_label));
       }
@@ -491,15 +617,31 @@
     node.hidden = !shown;
   }
 
+  /* The short command is engraved at the top of the vault. The full command stays in the
+     Details list below it. */
   function renderDetailHeading(heading, d) {
     clear(heading);
-    heading.appendChild(document.createTextNode("Grave " + text(d.event_id, "") + " "));
-    heading.appendChild(el("span", "plain-term", "(destructive command)"));
+    heading.appendChild(el("span", "engraving", shortCommandOf(d)));
+    heading.appendChild(el("span", "plain-term", "Grave (destructive command)"));
+  }
+
+  /* The vault takes the Status class, so the candles beside it show the same flame state as
+     the headstone. The candles are decorative and hold no text. */
+  function renderVault(d) {
+    var vault = byId("detail-vault");
+    var sv = isObject(d.status) ? d.status : {};
+    vault.className = joinClass("vault", sv.css_class);
+    Array.prototype.slice.call(byId("vault-candles").childNodes).forEach(function (slot) {
+      if (slot.nodeType !== 1) return;
+      clear(slot);
+      slot.appendChild(candle());
+    });
   }
 
   /* Fill every container of the detail view. The Raise control is handled by
      renderRaiseControl so that the caller can keep its own focus and state. */
   function renderDetail(d) {
+    renderVault(d);
     renderDetailHeading(byId("detail-heading"), d);
     renderEpitaph(byId("detail-epitaph"), d.epitaph);
     renderStatusPanel(byId("detail-status"), d);
@@ -645,6 +787,9 @@
     statusChip: statusChip,
     graveCard: graveCard,
     renderGraveList: renderGraveList,
+    renderHero: renderHero,
+    stoneHeightClass: stoneHeightClass,
+    shortCommandOf: shortCommandOf,
     renderListErrors: renderListErrors,
     renderLoadErrors: renderLoadErrors,
     renderExportBanner: renderExportBanner,

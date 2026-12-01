@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "redaction-check",
+      "description": "After a file write, warns on em dash, en dash or U+2212 in prose files and on likely secrets in any written file. Warnings go to stderr. Always exits 0.",
+      "trigger": "PostToolUse",
+      "matcher": "write",
+      "action": {
+        "type": "command",
+        "command": "python3 tools/hooks/redaction_check.py"
+      },
+      "timeout": 10
+    }
+  ]
+}

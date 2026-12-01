@@ -1,0 +1,110 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+I'll start by checking the repo layout, the existing hook example in `eval/run_trials.py`, and any local Kiro hook docs.
+[tool] Inspect repo layout and existing hook example
+[tool] Check tooling and locate local Kiro hook docs
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Read hook config writer, gitignore and existing agent config
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Search local docs and kiro-cli binary for hook names
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The existing agent config uses lowercase `preToolUse` inside an `agents` block, which differs from the `PreToolUse` the brief asks for. I'll check the official hook docs and the CLI's own help to settle the schema.
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] Check kiro-cli help for hook and chat options
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+The docs moved to `/docs/hooks/`. I'll fetch that page.
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+The overview is useful, but I still need the trigger list, tool names, and stdin payload fields. Those are on the Triggers and Actions pages.
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Failed: Fetch URL
+The Actions page confirms exit-code behavior. Next I need the trigger page. The Triggers URL 404'd, so I'll try the other likely slugs.
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Failed: Fetch URL
+The docs give the trigger names and the stdin shape for PreToolUse. I still need the exact V3 write tool name and the PostToolUse payload fields. The eval results from earlier real trials may have recorded these, so I'll check them and the project's hook parser.
+[tool] Find recorded tool names and hook payload fields
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] Look for write tool names in logs and binary
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+The binary contains `fs_write` and `fs_read`. I'll check the session and log files for the tool names V3 actually emitted during real runs.
+[tool] Count tool names recorded in kiro session logs
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Write tools seen in real sessions are `fs_write`, `fs_append` and `str_replace`. The docs' `write` category covers all built-in write tools. Next I need PostToolUse's stdin field names, so I'll look for recorded payloads.
+[tool] Find recorded PostToolUse payload field names
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+No recorded PostToolUse payload exists, so I'll confirm the stdin shapes with a live kiro-cli trial after the scripts are written. Before that, I'll check the parser contract in `hook.py`, the pytest setup, and which test files exist.
+[tool] Check pytest config, tests dir and hook input parsing
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I have what I need to design the hooks. Here is what the docs and the local data confirm:
+
+- Hook files live at `.kiro/hooks/<name>.json` with `version: "v1"`, `hooks[]`, `trigger`, `matcher`, `action`, and `timeout` in seconds. Command actions run in the project root and receive JSON on stdin.
+- Triggers are `PreToolUse`, `PostToolUse`, and `Stop`. The `Stop` name comes from the docs' own example, not from a table row.
+- The docs list `write` and `shell` as built-in categories. Real V3 logs show `fs_write`, `fs_append` and `str_replace` as write tools.
+- The PostToolUse payload field names are not in the docs or logs, so I'll confirm them in a live trial.
+
+I'll start with the shared helper module.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+Next, the dogfood hook. It forwards the same stdin to Reliquary's own hook, run from the git root of the payload cwd.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+Now the redaction check. Dash characters are written as `\u` escapes so this source file contains none of them.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+Next is the fast-tests Stop hook. It hashes `src/` and skips the run when the hash matches the last run.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+I added a `scope` field to the log line that adds nothing, so I'll remove it.
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+Next is the usage ledger. It sets the nested guard before it calls kiro-cli and rate-limits attempts to one per 10 minutes.
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+Next, the four hook definition files. Each one is a single hook in its own file.
+[tool] Write four hook definition files and validate JSON
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The JSON files parse. The system `python3` has no pytest, so the fast-tests hook will take the `uv run` path. Next I'll gitignore the two state files.
+[tool] Gitignore hook state files and confirm
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

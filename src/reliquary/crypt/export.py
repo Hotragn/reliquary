@@ -264,6 +264,9 @@ def _list_data(manifests: list, export_time: str, redacted: bool, skipped: int) 
         listing["count_text"] = ""
     # Store paths of unreadable files stay out of the export. The count is kept.
     listing["errors"] = []
+    # The page filters an export on the client, so it also needs the figures of each Status.
+    # They come from the same view.py function, over every Manifest of that Status.
+    listing["hero_by_status"] = view.hero_by_status(manifests)
     return {
         "export_time": export_time,
         "redacted": redacted,

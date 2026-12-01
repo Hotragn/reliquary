@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "reliquary-dogfood",
+      "description": "Runs Reliquary's own PreToolUse capture hook on this repo before each shell command. Output is discarded and the script always exits 0.",
+      "trigger": "PreToolUse",
+      "matcher": "execute_bash",
+      "action": {
+        "type": "command",
+        "command": "python3 tools/hooks/dogfood.py"
+      },
+      "timeout": 5
+    }
+  ]
+}

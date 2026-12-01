@@ -114,6 +114,7 @@ __all__ = [
     "GLYPH_TEXTS",
     "outcome_glyph",
     "hero_figures",
+    "hero_by_status",
     "NOTHING_WOULD_BE_RESTORED_TEXT",
     "RAISE_DISABLED_TEXT",
     "NOT_RECORDED_WARNING",
@@ -928,6 +929,18 @@ def hero_figures(matching: Iterable[Manifest]) -> dict:
             f"{raised} raised and SHA-256 verified",
             f"{not_protected} NOT PROTECTED",
         ],
+    }
+
+
+def hero_by_status(manifests: Iterable[object]) -> dict:
+    """Return ``hero_figures`` for each Status value, over the readable Manifests given.
+
+    Used by the Export_Builder: an export page filters on the client, so each
+    Status needs its own figures, computed here and not in JavaScript.
+    """
+    readable = [m for m in manifests if isinstance(m, Manifest)]
+    return {
+        status.value: hero_figures(m for m in readable if _value(m.status) == status.value) for status in Status
     }
 
 
