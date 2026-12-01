@@ -95,6 +95,18 @@
     "7.14 Write property test for unknown Event_Id": {
       "status": "passed",
       "lastRunTimestamp": 1796080309611
+    },
+    "11.3 Write property test for no file contents in any output": {
+      "status": "passed",
+      "lastRunTimestamp": 1796085801565
+    },
+    "11.5 Write property test that only prune shrinks the Store": {
+      "status": "passed",
+      "lastRunTimestamp": 1796085802082
+    },
+    "10.15 Write property test for restore exit codes": {
+      "status": "passed",
+      "lastRunTimestamp": 1796085802571
     }
   },
   "executionHistory": {
@@ -1430,6 +1442,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209472
+      },
+      {
+        "executionId": "c47789f0-0d17-4e93-89dd-4e7a607801b1",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796085568460
       }
     ],
     "9.8 Write property test for tool failures": [
@@ -1458,6 +1475,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209484
+      },
+      {
+        "executionId": "c47789f0-0d17-4e93-89dd-4e7a607801b1",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796085568475
       }
     ],
     "10.1 Implement the CLI skeleton and shared helpers": [
@@ -1623,6 +1645,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209535
+      },
+      {
+        "executionId": "c47789f0-0d17-4e93-89dd-4e7a607801b1",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796085569206
       }
     ],
     "10.16 Write property test for `prune`": [
@@ -1671,6 +1698,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209550
+      },
+      {
+        "executionId": "c47789f0-0d17-4e93-89dd-4e7a607801b1",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796085568495
       }
     ],
     "11.4 Write property test for NOTHING_AT_RISK wording": [
@@ -1685,6 +1717,11 @@
         "executionId": "8e8ac374-3159-4091-a432-f9bc86ed21d2",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796076209556
+      },
+      {
+        "executionId": "c47789f0-0d17-4e93-89dd-4e7a607801b1",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796085569116
       }
     ],
     "11.6 Write the import-boundary tests": [

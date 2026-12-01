@@ -7,11 +7,14 @@ store.write_blob and manifest.write, without the hook.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 import reliquary
 from reliquary import cli, manifest, restore, store
@@ -420,3 +423,95 @@ def test_prune_keeps_unparsable_manifest_and_reports_path(env, capsys):
     assert code == 0
     assert f"kept, could not be parsed: {bad}" in out
     assert bad.exists() and store.blob_path(m.captured_files[0].digest).exists()
+
+
+# --- property test: exit codes reflect restore outcomes ------------------
+
+_P65_COUNTER = itertools.count()
+_P65_KINDS = ["ok", "exists", "corrupt", "missing_blob", "skipped", "outside"]
+# Kinds that make the exit code non-zero when selected: a real restore reports a hash
+# mismatch for a corrupted blob, a preview does not read the blob so it cannot predict one.
+_P65_BAD_REAL = {"corrupt", "missing_blob", "outside"}
+_P65_BAD_PREVIEW = {"missing_blob", "outside"}
+
+
+# Feature: reliquary-core, Property 65: CLI exit codes reflect restore outcomes honestly
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    kinds=st.lists(st.sampled_from(_P65_KINDS), min_size=1, max_size=5),
+    picks=st.lists(st.booleans(), min_size=5, max_size=5),
+    ask_unknown=st.booleans(),
+    preview=st.booleans(),
+    recorded_false=st.booleans(),
+    nothing_at_risk=st.booleans(),
+)
+def test_property_65_cli_exit_codes_reflect_restore_outcomes(
+    env, capsys, monkeypatch, kinds, picks, ask_unknown, preview, recorded_false, nothing_at_risk
+):
+    """**Validates: Requirements 26.6, 26.7, 26.8**"""
+    n = next(_P65_COUNTER)
+    ws = env / f"ex{n}"
+    ws.mkdir()
+    event_id = f"20260101T{n:015d}Z-aaaaaaaa"
+    argv = ["restore", event_id]
+    if preview:
+        argv.append("--preview")
+
+    def patched_run():
+        with pytest.MonkeyPatch.context() as mp:
+            if recorded_false:
+                mp.setattr(manifest, "append_restore_record", lambda *a, **k: False)
+            return run(capsys, *argv)
+
+    if nothing_at_risk:
+        make_grave(ws, event_id, status=Status.NOTHING_AT_RISK)
+        code, out, _ = patched_run()
+        assert code == 0
+        assert out.strip() == manifest.NOTHING_TO_RESTORE_TEXT
+        assert manifest.read(event_id).restore_records == []
+        return
+
+    names = [f"f{i}.txt" for i in range(len(kinds))]
+    files: dict[str, bytes] = {}
+    skipped: dict[str, ReasonCode] = {}
+    for name, kind in zip(names, kinds):
+        content = f"synthetic-{n}-{name}".encode()
+        if kind == "skipped":
+            skipped[name] = ReasonCode.TOO_LARGE
+        elif kind == "outside":
+            files[f"../escape-{n}-{name}"] = content
+        else:
+            files[name] = content
+    m = make_grave(ws, event_id, files, status=Status.PARTIAL if skipped else Status.PROTECTED, skipped=skipped)
+    by_path = {c.path: c for c in m.captured_files}
+    for name, kind in zip(names, kinds):
+        if kind == "exists":
+            (ws / name).write_bytes(b"mine")
+        elif kind == "corrupt":
+            store.blob_path(by_path[name].digest).write_bytes(b"corrupted")
+        elif kind == "missing_blob":
+            store.blob_path(by_path[name].digest).unlink()
+
+    chosen = [name for name, pick in zip(names, picks) if pick]
+    requested = chosen + (["ghost.txt"] if ask_unknown else [])
+    selected = set(chosen) if requested else set(names)
+    argv += requested
+
+    bad = _P65_BAD_PREVIEW if preview else _P65_BAD_REAL
+    expect_nonzero = (
+        any(kind in bad for name, kind in zip(names, kinds) if name in selected)
+        or ask_unknown
+        or (recorded_false and not preview)
+    )
+    before = sorted(p.name for p in ws.iterdir())
+    code, out, err = patched_run()
+
+    assert (code != 0) == expect_nonzero, (kinds, requested, preview, recorded_false, code, out, err)
+    if recorded_false and not preview:
+        assert "not recorded" in err
+    if preview:
+        assert sorted(p.name for p in ws.iterdir()) == before
+        assert manifest.read(event_id).restore_records == []
+    if not preview and "corrupt" in {k for nm, k in zip(names, kinds) if nm in selected}:
+        assert "restored_hash_mismatch" in out
+        assert not any((ws / nm).exists() for nm, k in zip(names, kinds) if k == "corrupt")

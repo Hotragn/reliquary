@@ -431,7 +431,7 @@ Conventions that apply to every task:
     - **Property 51: Notifications draw no response**
     - **Validates: Requirements 21.7**
 
-  - [~] 9.7 Write property test for stdout purity
+  - [-] 9.7 Write property test for stdout purity
     - **Property 52: stdout carries only JSON-RPC**
     - **Validates: Requirements 21.1, 21.8**
 
@@ -447,7 +447,7 @@ Conventions that apply to every task:
     - **Property 55: MCP tools surface the lower layers unchanged**
     - **Validates: Requirements 22.3, 22.4, 22.5**
 
-  - [~] 9.11 Write property test for no deletion through MCP
+  - [-] 9.11 Write property test for no deletion through MCP
     - **Property 56: No MCP tool call ever deletes a Manifest or a Blob**
     - **Validates: Requirements 22.6**
 
@@ -513,7 +513,7 @@ Conventions that apply to every task:
     - **Property 64: `restore` CLI output matches the engine result**
     - **Validates: Requirements 26.1, 26.2, 26.3, 26.4, 26.5**
 
-  - [~] 10.15 Write property test for restore exit codes
+  - [-] 10.15 Write property test for restore exit codes
     - **Property 65: CLI exit codes reflect restore outcomes honestly**
     - **Validates: Requirements 26.6, 26.7, 26.8**
 
@@ -530,7 +530,7 @@ Conventions that apply to every task:
     - In `tests/test_integration.py`: in a temp git repo, run `python -m reliquary.hook` as a subprocess with a `git clean -fd` payload, list and preview and restore through `python -m reliquary.mcp_server` over stdio, then confirm byte-identical files, `verified: true`, and the same result through `reliquary restore`
     - _Requirements: 1.2, 13.1, 19.1, 21.1, 22.5, 26.1_
 
-  - [~] 11.3 Write property test for no file contents in any output
+  - [-] 11.3 Write property test for no file contents in any output
     - **Property 67: No file contents ever appear in any output surface**
     - **Validates: Requirements 2.7, 12.2, 14.1, 14.2**
 
@@ -538,7 +538,7 @@ Conventions that apply to every task:
     - **Property 68: NOTHING_AT_RISK is never described as protection**
     - **Validates: Requirements 13.9, 26.8**
 
-  - [~] 11.5 Write property test that only prune shrinks the Store
+  - [-] 11.5 Write property test that only prune shrinks the Store
     - **Property 69: Only `prune` ever shrinks the Store**
     - **Validates: Requirements 22.6, 27.5**
 

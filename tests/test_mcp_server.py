@@ -5,6 +5,7 @@ All data is synthetic and RELIQUARY_HOME points at a tmp path.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -13,6 +14,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 import reliquary
 from reliquary import manifest, mcp_server, store
@@ -351,3 +354,172 @@ def test_stdio_subprocess_smoke(tmp_path: Path):
     assert [r["id"] for r in responses] == [1, None, 2]
     assert responses[1]["error"]["code"] == -32700
     assert [t["name"] for t in responses[2]["result"]["tools"]] == TOOL_NAMES
+
+
+# --- property tests: stdout purity and no deletion -----------------------
+
+_P_EID = "20260101T000000000000001Z-aaaaaaaa"
+_P_EID_NOTHING = "20260101T000000000000002Z-bbbbbbbb"
+_STRAY = "STRAY-STDOUT-LEAK-MARKER"
+_ARG_KEYS = ["event_id", "paths", "overwrite", "replace_committed", "workspace", "limit", "status", "bogus"]
+
+_tool_args = st.dictionaries(
+    st.sampled_from(_ARG_KEYS),
+    st.one_of(
+        st.sampled_from([_P_EID, _P_EID_NOTHING, "nope", ""]),
+        st.booleans(),
+        st.integers(-2, 3),
+        st.none(),
+        st.text(max_size=5),
+        st.lists(st.sampled_from(["a.txt", "b.txt", "c.txt", "../x", "/etc/passwd", "nope"]), max_size=3),
+    ),
+    max_size=4,
+)
+_req_id = st.one_of(st.integers(0, 99), st.text(max_size=4))
+_tool_name = st.sampled_from([*TOOL_NAMES, "bogus"])
+
+
+def _tools_call(name, args, rid=None, notification=False) -> dict:
+    msg = {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": name, "arguments": args}}
+    if not notification:
+        msg["id"] = rid
+    return msg
+
+
+_stdio_message = st.one_of(
+    # tool calls with arbitrary (often invalid) arguments
+    st.builds(_tools_call, _tool_name, _tool_args, _req_id),
+    # the same as notifications, which get no reply
+    st.builds(lambda n, a: _tools_call(n, a, notification=True), _tool_name, _tool_args),
+    # other valid and unknown methods, with and without ids
+    st.builds(
+        lambda method, rid, params: {"jsonrpc": "2.0", "id": rid, "method": method, "params": params},
+        st.sampled_from(["initialize", "ping", "tools/list", "tools/call", "no/such"]),
+        _req_id,
+        st.one_of(st.none(), st.just({}), st.just({"protocolVersion": "2025-03-26"})),
+    ),
+    st.just({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+    # invalid JSON and JSON that is not a request object
+    st.text(alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\n"), max_size=30),
+    st.one_of(st.none(), st.integers(), st.text(max_size=5), st.lists(st.integers(), max_size=3)).map(json.dumps),
+)
+
+
+def _serve_on_real_stdout(lines: list[str]) -> str:
+    """Run the loop with sys.stdout swapped for a sentinel and return what reached it."""
+    real_out = io.StringIO()
+    with contextlib.redirect_stdout(real_out):
+        mcp_server.serve(io.StringIO("".join(line + "\n" for line in lines)), sys.stdout)
+    return real_out.getvalue()
+
+
+# Feature: reliquary-core, Property 52: stdout carries only JSON-RPC
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    messages=st.lists(_stdio_message, min_size=1, max_size=8),
+    handler_mode=st.sampled_from(["plain", "print", "raise", "print_and_raise"]),
+)
+def test_property_52_stdout_carries_only_json_rpc(workspace, messages, handler_mode):
+    """**Validates: Requirements 21.1, 21.8**"""
+    make_grave(workspace, {"a.txt": b"one", "b.txt": b"two"}, _P_EID)
+    make_grave(workspace, {}, _P_EID_NOTHING, status=manifest.Status.NOTHING_AT_RISK)
+    lines = [m if isinstance(m, str) else json.dumps(m) for m in messages]
+
+    real_preview, real_restore = mcp_server.restore.preview, mcp_server.restore.restore
+    real_list = mcp_server.manifest.list_graves_and_errors
+
+    def noisy(real, fails):
+        def wrapper(*args, **kwargs):
+            if "print" in handler_mode:
+                print(_STRAY)
+            if fails:
+                raise RuntimeError("synthetic handler failure")
+            return real(*args, **kwargs)
+
+        return wrapper
+
+    fails = "raise" in handler_mode
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(mcp_server.restore, "preview", noisy(real_preview, fails))
+        mp.setattr(mcp_server.restore, "restore", noisy(real_restore, fails))
+        mp.setattr(mcp_server.manifest, "list_graves_and_errors", noisy(real_list, fails))
+        out = _serve_on_real_stdout(lines)
+
+    assert _STRAY not in out
+    for line in out.split("\n")[:-1] if out else []:
+        msg = json.loads(line)  # every stdout line is JSON
+        assert isinstance(msg, dict) and msg["jsonrpc"] == "2.0" and "id" in msg
+        assert ("result" in msg) != ("error" in msg)
+        if "error" in msg:
+            assert isinstance(msg["error"]["code"], int) and isinstance(msg["error"]["message"], str)
+    assert out == "" or out.endswith("\n")
+
+
+def _store_snapshot() -> tuple[dict[str, bytes], dict[str, dict]]:
+    blobs = {str(p): p.read_bytes() for p in store.blobs_dir().rglob("*") if p.is_file()}
+    manifests = {p.name: json.loads(p.read_text("utf-8")) for p in store.manifests_dir().glob("*.json")}
+    return blobs, manifests
+
+
+def _assert_store_never_shrinks(before, after) -> None:
+    blobs_before, manifests_before = before
+    blobs_after, manifests_after = after
+    for path, data in blobs_before.items():
+        assert blobs_after.get(path) == data, f"blob lost or changed: {path}"
+    for name, old in manifests_before.items():
+        new = manifests_after[name]  # KeyError means the manifest was deleted
+        old_records = old.get("restore_records", [])
+        assert new.get("restore_records", [])[: len(old_records)] == old_records
+        assert {k: v for k, v in new.items() if k != "restore_records"} == {
+            k: v for k, v in old.items() if k != "restore_records"
+        }
+
+
+# Feature: reliquary-core, Property 56: No MCP tool call ever deletes a Manifest or a Blob
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    calls=st.lists(
+        st.tuples(
+            _tool_name,
+            st.sampled_from([_P_EID, _P_EID_NOTHING, "nope", ""]),
+            _tool_args,
+        ),
+        min_size=1,
+        max_size=6,
+    )
+)
+def test_property_56_no_mcp_tool_call_deletes_manifest_or_blob(git_repo, calls):
+    """**Validates: Requirements 22.6**"""
+    repo = git_repo.path
+    if not git_repo.git("ls-files").strip():
+        git_repo.commit_files({"a.txt": b"committed a\n", "c.txt": b"committed c\n"})
+    (repo / "a.txt").write_bytes(b"committed a\n")  # identical to HEAD
+    (repo / "c.txt").write_bytes(b"uncommitted c\n")  # differs from HEAD
+    if (repo / "b.txt").exists():
+        (repo / "b.txt").unlink()  # absent, restorable
+    make_grave(repo, {"a.txt": b"edit a\n", "b.txt": b"edit b\n", "c.txt": b"edit c\n"}, _P_EID)
+    make_grave(repo, {}, _P_EID_NOTHING, status=manifest.Status.NOTHING_AT_RISK)
+
+    for name, event_id, args in calls:
+        args = {"event_id": event_id, **args} if "event_id" not in args else args
+        before = _store_snapshot()
+        resp = call(name, args)
+        assert "result" in resp or "error" in resp
+        _assert_store_never_shrinks(before, _store_snapshot())
+
+
+def test_property_56_overwrite_and_replace_committed_only_add_files(git_repo):
+    """A fixed sequence that really replaces files: blobs and records are added, none removed."""
+    repo = git_repo.path
+    git_repo.commit_files({"a.txt": b"committed a\n", "c.txt": b"committed c\n"})
+    (repo / "c.txt").write_bytes(b"uncommitted c\n")
+    make_grave(repo, {"a.txt": b"edit a\n", "c.txt": b"edit c\n"}, _P_EID)
+    before = _store_snapshot()
+    tool_payload(call("restore", {"event_id": _P_EID, "replace_committed": True}))
+    mid = _store_snapshot()
+    tool_payload(call("restore", {"event_id": _P_EID, "overwrite": True}))
+    after = _store_snapshot()
+    _assert_store_never_shrinks(before, mid)
+    _assert_store_never_shrinks(mid, after)
+    assert len(mid[0]) > len(before[0])  # the displaced bytes were stored as a blob
+    assert len(after[1][f"{_P_EID}.json"]["restore_records"]) == 2
