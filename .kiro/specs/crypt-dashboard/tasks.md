@@ -407,6 +407,15 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py` or `cli.py`
     - _Requirements: 14.1, 14.6, 15.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 21.7, 22.1, 22.4, 22.5, 22.10, 23.1, 23.2, 23.4, 23.5, 24.1, 24.2, 24.3, 24.4, 24.5, 24.8, 24.9, 24.10, 24.11_
 
+- [-] 13. Graveyard hero, headstone grid and opened-crypt detail
+  - In `view.py`: add `hero` figures to the Grave list response (commands recorded, files captured, raised and SHA-256 verified, NOT PROTECTED) computed over all Manifests matching the filter and scope, add `short_command` to the Grave summary and detail following Requirement 25.10, and add a per-file outcome glyph key and text to the detail file list data; in `export.py`: write the figures into `data/graves.json`; keep every raw timestamp and the full command unchanged
+  - In `static/`: moonlit hero with an inline SVG wrought-iron gate and the figures as real text on a solid plaque; drifting fog across the top and between rows; a responsive headstone grid on a ground line with deterministic height variation from the Event_Id; short command as the engraving and the Event_Id as a small muted line; the detail view as an opened crypt with a file list and shape-distinct outcome glyphs; the legend collapsed by default; a cracked, unlit, red headstone for NOT_PROTECTED that keeps its icon, border, label and notice; every animation inside `prefers-reduced-motion: no-preference`; AA contrast; no external asset, no `data:` URI, system fonts only
+  - Add tests (Properties 80 and up, each new Hypothesis test at least 100 examples, tag comment `# Feature: crypt-dashboard, Property N: <title>`): figures equal an independent tally over all matching Manifests and are not limited by the page limit, `short_command` rules, full command still present, glyph totality and distinctness, export data carries the figures, structural checks for the hero, the grid, the collapsed legend and the reduced-motion guard, palette contrast for new colors, no dashes, no external URL or `data:` URI, assets under 1 MiB
+  - Look at `docs/assets/crypt.png` and `/tmp/crypt-full.png` first; if a headless browser is available render the new export and look at it before finishing
+  - Run all crypt test files together and fix failures caused by this work
+  - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+  - _Requirements: 25.1, 25.2, 25.3, 25.4, 25.5, 25.6, 25.7, 25.8, 25.9, 25.10, 25.11, 25.12, 25.13, 25.14, 25.15, 25.16_
+
 ## Notes
 
 - Tasks marked with `*` are optional test tasks and can be skipped for a faster MVP. Core implementation tasks are never optional.
@@ -446,7 +455,8 @@ Key decisions carried from the design:
     { "id": 22, "tasks": ["10.1", "10.2"] },
     { "id": 23, "tasks": ["11"] },
     { "id": 24, "tasks": ["12.1"] },
-    { "id": 25, "tasks": ["12.2"] }
+    { "id": 25, "tasks": ["12.2"] },
+    { "id": 26, "tasks": ["13"] }
   ]
 }
 ```

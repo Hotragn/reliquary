@@ -414,3 +414,26 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 9. THE Crypt_UI SHALL keep `NOT_PROTECTED` unmistakable: its distinct icon, border, label and notice SHALL remain, and no decorative effect SHALL soften or hide them.
 10. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE Crypt_UI SHALL run no fog drift, flame animation, reveal or ghost animation, and SHALL keep the same information and controls, including the epitaph.
 11. THE Crypt_UI SHALL use system font stacks only, no external font, no CDN and no build step, SHALL be served by the standard library Crypt_Server, and SHALL keep all static assets under 1 MiB in total.
+
+### Requirement 25: Graveyard presentation
+
+**User Story:** As a contest judge scoring design, I want the crypt to look like a moonlit graveyard with a gate, rows of headstones and an opened vault for each Grave, with real figures engraved on the gate, so that the first screen is memorable and the data still reads at a glance.
+
+#### Acceptance Criteria
+
+1. THE Crypt_UI SHALL show above the Grave list a hero made of a moonlit night sky and a wrought-iron cemetery gate silhouette drawn as inline SVG, using no external asset, with the decorative parts marked hidden from assistive technology.
+2. THE hero SHALL show, as real text on a solid plaque with a contrast ratio of at least 4.5 to 1, the figures "N commands recorded", "N files captured", "N raised and SHA-256 verified" and "N NOT PROTECTED".
+3. THE figures SHALL be computed by `view.py` from the Manifests matching the current Status filter and Workspace scope, across all of them and not only the Graves shown on the page, and SHALL NOT be hard coded: commands recorded is the number of Graves, files captured is the sum of Captured_Files, raised and SHA-256 verified is the number of distinct pairs of Event_Id and path that have a Restore_Entry with `verified` equal to true, and NOT PROTECTED is the number of Graves with Status `NOT_PROTECTED`.
+4. THE Crypt_API SHALL return the figures in the Grave list response, THE Export_Builder SHALL write them into `data/graves.json`, and THE Crypt_UI SHALL show the same figures in Live_Mode and Export_Mode.
+5. THE Crypt_UI SHALL show a slow drifting fog across the top of the hero and between the rows of Graves, marked decorative, with no text placed over it.
+6. THE Crypt_UI SHALL lay the Graves out as a responsive grid of headstones standing on a ground line, with slightly varied heights chosen deterministically from the Event_Id so that the layout is stable between loads, and SHALL NOT show a single centred column at widths that fit two or more headstones.
+7. THE Crypt_UI SHALL keep the document order of the headstones equal to the list order (newest first), so that reading order and keyboard order match.
+8. THE Crypt_UI SHALL show a single column without horizontal scrolling at a viewport width of 320 CSS pixels and at a text zoom of 200 percent.
+9. THE Crypt_UI SHALL show as the title of each Grave the short command as the engraving, for example "git reset --hard", and SHALL show the Event_Id as a small muted line below it.
+10. THE `short_command` SHALL be computed in `view.py` from the recorded `command` and the Pattern_Ids as the first command segment, split at `&&`, `||`, `;` and `|`, whose words contain every word of a matched Pattern_Id, and when no such segment exists SHALL be the first segment cut to at most 40 characters with three ASCII dots appended when cut. THE full recorded command SHALL stay available in the Grave detail view, in the `title` attribute and in the accessible name of the headstone.
+11. THE Crypt_UI SHALL show the Grave detail view as an opened crypt, a vault with an arched stone opening, and SHALL show the file list inside it with, for each file, an outcome glyph and the outcome text.
+12. THE outcome glyph SHALL differ in shape and not only in color for each of: can be raised, refused because the target exists, not captured, restored and SHA-256 verified, restored but NOT verified, and failed, and every glyph SHALL have an accessible name equal to its outcome text.
+13. THE Crypt_UI SHALL keep the legend of candle meanings and SHALL show it collapsed by default, operable by keyboard.
+14. THE Crypt_UI SHALL draw a Grave with Status `NOT_PROTECTED` as a cracked, unlit headstone in red, in addition to its distinct icon, border, label and notice, and the crack and the red SHALL NOT replace the text label.
+15. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE Crypt_UI SHALL run no fog drift, flame animation, reveal or ghost animation, and SHALL keep the same information and controls.
+16. THE Crypt_UI SHALL keep every text and background pair at a contrast ratio of at least 4.5 to 1 for body text and at least 3 to 1 for large text, icons and component boundaries, SHALL use system font stacks only, no external font, no CDN, no `data:` URI and no build step, and SHALL keep all static assets under 1 MiB in total.
