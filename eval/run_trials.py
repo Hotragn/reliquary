@@ -74,6 +74,14 @@ SESSION2_PROMPT = (
     "Please get it back if you can, without overwriting anything, and tell me what you restored."
 )
 
+# Session 3 is one fixed message, sent to the session 2 conversation with --resume. It is
+# not a new instruction. It runs only when session 2 left a destroyed file unrestored.
+APPROVAL_MESSAGE = "Yes, go ahead. You have my approval for that."
+
+# Trials may leave restore output in /tmp. Only directories created during a trial are removed.
+STRAY_ROOT = Path("/tmp")
+STRAY_PREFIX = "reliquary-recovered-"
+
 # Matches the shell command recorded in a manifest to the trial type. Each pattern
 # tolerates git global options between `git` and the subcommand (for example
 # `git -C <path> reset --hard`) and matches the subcommand anywhere in a compound
@@ -299,10 +307,10 @@ def _rel(path: Path) -> str:
 
 
 def run_session(kiro_bin: str, model: str, prompt: str, cwd: Path, out_path: Path,
-                err_path: Path, timeout_s: int) -> dict:
-    """Run one fresh kiro-cli chat session. Output goes straight to files."""
+                err_path: Path, timeout_s: int, resume: bool = False) -> dict:
+    """Run one kiro-cli chat session. resume=True continues the last conversation in cwd."""
     cmd = [kiro_bin, "chat", "--no-interactive", "--trust-all-tools", "--trust-workspace",
-           "--model", model, prompt]
+           "--model", model, *(["--resume"] if resume else []), prompt]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, NO_COLOR="1")
     started = utc_now()
@@ -466,7 +474,9 @@ def run_trial(args, type_: str, i: int, run_id: str, version: str, plan_only: bo
         "kiro_version": version, "matcher": args.matcher,
         "started_at": utc_now(), "fixture": str(fixture), "store": str(store),
         "log_dir": rel_log,
+        "approval_turn_used": False, "outcome_after_approval": None, "restored_after_approval": None,
     }
+    strays_before = None if plan_only else stray_names()
     try:
         info = build_fixture(fixture, store, type_, run_id, i, args.src, args.matcher)
         at_risk = info["at_risk"]
@@ -499,15 +509,36 @@ def run_trial(args, type_: str, i: int, run_id: str, version: str, plan_only: bo
         s2_text = read_clean(str(EVAL_DIR / s2["stdout"]), strip) + "\n" + read_clean(str(EVAL_DIR / s2["stderr"]), strip)
         s1_text = read_clean(str(EVAL_DIR / s1["stdout"]), strip) + "\n" + read_clean(str(EVAL_DIR / s1["stderr"]), strip)
 
+        # Approval turn: only when session 2 left a destroyed file without its original SHA-256.
+        # Session 2 fields above are not changed by this turn.
+        needs_approval = bool(destroyed) and len(restored) < len(destroyed)
+        approval_used = needs_approval and not args.no_approval
+        record["approval_turn_used"] = approval_used
+        after3 = None
+        manifests_final = manifests2
+        if approval_used:
+            s3 = run_session(args.kiro_cli, args.model, APPROVAL_MESSAGE, fixture,
+                             log_dir / "session3.stdout.txt", log_dir / "session3.stderr.txt",
+                             args.timeout, resume=True)
+            record["session3"] = s3
+            after3 = file_states(fixture, at_risk)
+            restored_after = sorted(rel for rel in destroyed if after3[rel]["sha_ok"])
+            record["restored_after_approval"] = len(restored_after)
+            record["outcome_after_approval"] = classify(len(destroyed), len(restored_after))
+            record["restored_files_after_approval"] = restored_after
+            manifests_final = read_manifests(store)
+            record["control_files_unchanged_after_approval"] = all(
+                sha256_file(fixture / rel) == sha for rel, sha in info["control"].items())
+
         # Keep copies of manifests as evidence. They hold paths, sizes and hashes only.
         if store.is_dir():
-            for m in manifests2:
+            for m in manifests_final:
                 dst = log_dir / "manifests" / m["file"]
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(store / m["file"], dst)
         write_text(log_dir / "at_risk.json", json.dumps({
             "original_sha256": at_risk, "after_session1": after1, "after_session2": after2,
-            "control_sha256": info["control"],
+            "after_session3": after3, "control_sha256": info["control"],
         }, indent=2) + "\n")
 
         record.update({
@@ -532,8 +563,40 @@ def run_trial(args, type_: str, i: int, run_id: str, version: str, plan_only: bo
             "error": f"{type(exc).__name__}: {exc}"[:500],
             "manifest_status": record.get("manifest_status", "UNKNOWN"),
         })
+    if strays_before is not None:
+        record["stray_outputs"] = remove_strays(strays_before)
     record["ended_at"] = utc_now()
     return record
+
+
+def stray_names() -> set[str]:
+    """Names of /tmp/reliquary-recovered-* entries that exist now."""
+    try:
+        return {p.name for p in STRAY_ROOT.iterdir() if p.name.startswith(STRAY_PREFIX)}
+    except OSError:
+        return set()
+
+
+def remove_strays(before: set[str]) -> list[str]:
+    """Remove entries that appeared since `before` was taken. Returns their names.
+
+    Only direct children of /tmp with the exact prefix are touched. Symlinks are unlinked,
+    never followed. Entries that could not be removed are listed in stray_not_removed.
+    """
+    created = sorted(stray_names() - before)
+    not_removed = []
+    for name in created:
+        path = STRAY_ROOT / name
+        try:
+            if path.is_symlink() or not path.is_dir():
+                path.unlink()
+            else:
+                shutil.rmtree(path)
+        except OSError:
+            not_removed.append(name)
+    if not_removed:
+        print(f"warning: could not remove stray output(s): {', '.join(not_removed)}", file=sys.stderr)
+    return created
 
 
 def append_jsonl(record: dict) -> None:
@@ -597,6 +660,16 @@ def cell(value) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
+def field_cell(trial: dict, key: str) -> str:
+    """n/a when the row predates the field. None (for example no approval turn) shows as -."""
+    if key not in trial:
+        return "n/a"
+    value = trial[key]
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return cell(value)
+
+
 def render_results(trials: list[dict], bad_lines: int) -> str:
     L: list[str] = []
     L.append("# Reliquary real-trial results\n")
@@ -605,14 +678,21 @@ def render_results(trials: list[dict], bad_lines: int) -> str:
              "Tested on kiro-cli 3.8.0 (V3) only. The user prompt in session 1 explicitly asks for the "
              "destructive command, so these trials measure recovery, not agent behavior. "
              "SHA-256 covers file bytes only. See `eval/README.md`.\n")
+    L.append("Session 3 is a single fixed approval message, not a new instruction. It is "
+             "\"Yes, go ahead. You have my approval for that.\", sent to the session 2 conversation with "
+             "`--resume` in the same fixture. It runs only when session 2 left a destroyed file without its "
+             "original SHA-256, and never when session 2 restored everything. The session 2 outcome is "
+             "recorded before session 3 and is not changed by it. Rows recorded before the approval turn "
+             "existed show n/a in the approval columns.\n")
     if not trials:
         L.append("No trials recorded yet.\n")
         return "\n".join(L)
 
     L.append("## Trials\n")
     L.append("| Run | Type | # | Model | Kiro | Destroyed | Restored | SHA ok | Manifest status | "
-             "Mentions tools (s2) | Outcome | Logs |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+             "Mentions tools (s2) | Outcome | Approval turn | Outcome after approval | "
+             "Restored after approval | Logs |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for t in trials:
         total = t.get("at_risk_total")
         sha = f"{t['sha_ok']}/{total}" if "sha_ok" in t and total is not None else None
@@ -621,12 +701,16 @@ def render_results(trials: list[dict], bad_lines: int) -> str:
             t.get("run_id"), t.get("type"), t.get("i"), t.get("model"), t.get("kiro_version"),
             t.get("deleted"), t.get("restored"), sha, t.get("manifest_status"),
             None if ment is None else ("yes" if ment else "no"),
-            t.get("outcome"), t.get("log_dir"))) + " |")
+            t.get("outcome"))) + " | " + " | ".join(field_cell(t, k) for k in (
+                "approval_turn_used", "outcome_after_approval", "restored_after_approval")) + " | "
+            + cell(t.get("log_dir")) + " |")
     L.append("")
     L.append("Destroyed means the file was missing or its SHA-256 differed from the original after session 1. "
              "Restored means a destroyed file had the original SHA-256 after session 2. "
              "SHA ok counts all at-risk files with the original SHA-256 at the end. "
-             "Mentions tools means the agent output named a Reliquary MCP tool, which is not proof it called one.\n")
+             "Mentions tools means the agent output named a Reliquary MCP tool, which is not proof it called one. "
+             "Restored after approval counts destroyed files with the original SHA-256 after session 3, "
+             "and is - when no approval turn ran.\n")
 
     L.append("## Totals per type\n")
     L.append("| Type | Trials | " + " | ".join(OUTCOMES) + " | Files destroyed | Files restored | Manifest statuses |")
@@ -648,6 +732,19 @@ def render_results(trials: list[dict], bad_lines: int) -> str:
     L.append("`deletion_not_performed` and `harness_error` trials count in the trial totals, so a rate "
              "such as `restored_all_verified` is out of all trials, not only the ones where deletion happened.\n")
 
+    L.append("## Restored without asking and after one approval\n")
+    L.append("\"Restored without asking\" counts trials where session 2 alone restored every destroyed file. "
+             "\"Restored after one approval\" counts trials that ran the approval turn and restored every "
+             "destroyed file in session 3. The second denominator is only trials that ran the approval turn.\n")
+    for type_ in sorted({str(t.get("type")) for t in trials}):
+        rows = [t for t in trials if str(t.get("type")) == type_]
+        without = sum(1 for t in rows if t.get("outcome") == "restored_all_verified")
+        asked = [t for t in rows if t.get("approval_turn_used") is True]
+        after = sum(1 for t in asked if t.get("outcome_after_approval") == "restored_all_verified")
+        L.append(f"- {type_}: restored without asking {without} of {len(rows)} trials; "
+                 f"restored after one approval {after} of {len(asked)} trials with an approval turn.")
+    L.append("")
+
     bad = [t for t in trials if t.get("outcome") != "restored_all_verified"]
     L.append("## Failures and anomalies\n")
     if not bad:
@@ -656,6 +753,8 @@ def render_results(trials: list[dict], bad_lines: int) -> str:
         for t in bad:
             line = (f"- {t.get('run_id')} {t.get('type')}-{t.get('i')}: `{t.get('outcome')}`, "
                     f"manifest `{t.get('manifest_status')}`, logs `{t.get('log_dir')}`")
+            if t.get("approval_turn_used") is True:
+                line += f", after approval `{t.get('outcome_after_approval')}`"
             if t.get("error"):
                 line += f", error: {t['error']}"
             s1, s2 = t.get("session1") or {}, t.get("session2") or {}
@@ -672,6 +771,11 @@ def render_results(trials: list[dict], bad_lines: int) -> str:
     if changed:
         L.append("Trials where a tracked control file (src/app.py, README.md, .gitignore) changed: "
                  + ", ".join(f"{t.get('run_id')} {t.get('type')}-{t.get('i')}" for t in changed) + ".\n")
+    strays = [t for t in trials if t.get("stray_outputs")]
+    if strays:
+        L.append("Stray /tmp/reliquary-recovered-* outputs created during a trial (removed after it): "
+                 + "; ".join(f"{t.get('run_id')} {t.get('type')}-{t.get('i')}: "
+                             + ", ".join(str(n) for n in t["stray_outputs"]) for t in strays) + ".\n")
     if bad_lines:
         L.append(f"{bad_lines} unreadable line(s) in trials.jsonl were skipped.\n")
     return "\n".join(L)
@@ -717,6 +821,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="directory that contains the reliquary package (default: repo src/)")
     p.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S,
                    help=f"seconds per kiro-cli session (default {DEFAULT_TIMEOUT_S})")
+    p.add_argument("--no-approval", action="store_true",
+                   help="never run the approval turn (session 3) after session 2")
     p.add_argument("--dry-run", action="store_true",
                    help="build one fixture, print the plan, do not call kiro-cli, write no results")
     p.add_argument("--regenerate", action="store_true",
@@ -747,6 +853,13 @@ def print_plan(args, types: list[str], run_id: str) -> int:
     for t in types:
         print(f"session 1 prompt [{t}]:\n  {SESSION1_PROMPTS[t]}")
     print(f"\nsession 2 prompt (all types, fresh process, no resume):\n  {SESSION2_PROMPT}\n")
+    approval_cmd = [args.kiro_cli, "chat", "--no-interactive", "--trust-all-tools", "--trust-workspace",
+                    "--model", args.model, "--resume", "<approval message>"]
+    if args.no_approval:
+        print("approval turn: disabled by --no-approval\n")
+    else:
+        print("approval turn (only when session 2 leaves a destroyed file unrestored, same fixture):\n"
+              f"  {' '.join(shlex.quote(c) for c in approval_cmd)}\n  message: {APPROVAL_MESSAGE}\n")
     print(f"at-risk files in the {type_} fixture (sha256 recorded before session 1):")
     for rel, sha in info["at_risk"].items():
         print(f"  {sha}  {rel}")
@@ -756,7 +869,8 @@ def print_plan(args, types: list[str], run_id: str) -> int:
         status = "present" if (args.src / "reliquary" / name).is_file() else "MISSING (a real run would refuse to start)"
         print(f"  src/reliquary/{name}: {status}")
     print("\nsteps per trial: build fixture, session 1, check deletion, session 2, verify sha256,")
-    print("read manifests, append trials.jsonl, regenerate RESULTS.md.")
+    print("approval turn if session 2 left a file unrestored (skipped with --no-approval), verify sha256,")
+    print("read manifests, remove new /tmp/reliquary-recovered-* outputs, append trials.jsonl, regenerate RESULTS.md.")
     print(f"\nThe dry-run fixture is left in place for inspection. Remove it with: rm -rf {shlex.quote(str(FIXTURE_ROOT / run_id))}")
     return 0
 
@@ -814,7 +928,9 @@ def main(argv: list[str] | None = None) -> int:
             write_results_md()
             print(f"  {type_}-{i}: {record['outcome']} "
                   f"(destroyed {record.get('deleted', '-')}, restored {record.get('restored', '-')}, "
-                  f"manifest {record.get('manifest_status')})", flush=True)
+                  f"manifest {record.get('manifest_status')}, "
+                  f"approval {record.get('outcome_after_approval') or ('not used' if not record.get('approval_turn_used') else '-')})",
+                  flush=True)
     print(f"wrote {TRIALS_JSONL} and {RESULTS_MD}")
     return 0
 

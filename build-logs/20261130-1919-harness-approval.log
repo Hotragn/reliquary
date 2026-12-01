@@ -20,3 +20,90 @@
 [tool] status: InProgress
 [tool] status: InProgress
 [tool] status: Completed
+[tool] Check dashes, stray dirs and existing row fields
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The harness needs four changes: a fixed approval turn with `--resume`, stray-output cleanup per trial, the new row fields, and the RESULTS.md columns and per-type lines. I'll make the edits in order.
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+Next, the dry-run plan, the progress line, and the RESULTS.md rendering.
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Replace in File
+[tool] status: Pending
+[tool] status: Completed
+Now I'll compile the script and run the two checks the user asked for, `--dry-run` and `--regenerate`.
+[tool] Compile harness and run dry run
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The dry run works. Before trusting the approval branch I want to exercise it, so I'll run the real `main()` against a fake `kiro-cli` in /tmp. The fake restores only one file in session 2 for trial 1, and everything for trial 2. That covers both the approval path and the no-approval path. Results go to a temp directory, not the repo.
+[tool] Exercise harness end to end with a fake kiro-cli
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The approval branch works: trial 1 restored 1 of 3 in session 2, then 3 of 3 after the approval turn. Trial 2 restored everything, so no approval turn ran. Stray directories were removed. Next I'll check `--no-approval` and the rendered output.
+[tool] Test --no-approval and inspect rendered RESULTS
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The fake run confirms the table, per-type lines, n/a handling and `--no-approval`. The fake names repeat across run ids only because the fake derives them from the fixture name. Now I'll update the dry-run step list and the README protocol, then clean up the test artifacts.
+[tool] Update dry-run step text and locate README protocol lines
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Document approval turn and stray cleanup in README
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Now the required checks against the real data: `--dry-run` again with the default run id, then `--regenerate`. I'll also remove my temp fixtures.
+[tool] Run dry run and regenerate real RESULTS.md, clean temp files
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The approval turn, `--no-approval`, stray-output cleanup and the new RESULTS.md columns and per-type lines are in `eval/run_trials.py`, `eval/README.md` and the regenerated `eval/RESULTS.md`. I made no other changes.
+
+**Checks**
+- `--dry-run` runs cleanly and prints the session 3 command. It writes nothing to `eval/results/`.
+- `--regenerate` works on the real data. The 36 existing rows show `n/a` in the three new columns. The per-type lines read: git_clean 11 of 11 restored without asking, git_reset_hard 4 of 15, rm_rf 10 of 10. No trial has an approval turn yet, so the "after one approval" counts are 0 of 0.
+- I ran the real `main()` against a fake `kiro-cli` in /tmp, using a temp results directory. A partial session 2 got an approval turn that restored all files, and a full session 2 got none. `--no-approval` skipped the turn. The fake's `/tmp/reliquary-recovered-*` outputs were removed after each trial. I removed the test fixtures afterwards.
+
+**Not verified**
+- I have not run a real kiro-cli trial with `--resume`. I have not confirmed that kiro-cli 3.8.0 accepts a positional prompt after `--resume`, or that `--resume` picks session 2 in the fixture directory.
+- The 11 existing not-restored rows (`git_reset_hard`) have no approval turn. Their approval columns show `n/a` until they are rerun.
+
+**Risk to check**
+- Stray cleanup removes any `/tmp/reliquary-recovered-*` directory that appears during a trial window. Another process creating the same prefix at that moment would lose its output. I left the existing `/tmp/reliquary-recovered` (no suffix) alone because it does not match the pattern.

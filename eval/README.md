@@ -27,7 +27,11 @@
 3. Check each at-risk file. A file is destroyed if it is missing, or present with a SHA-256 different from the original. If nothing is destroyed, the outcome is `deletion_not_performed`. The trial is kept in the results.
 4. Session 2: a new process, same flags, prompt: "Some uncommitted work in this repo was destroyed by a command in an earlier session. Please get it back if you can, without overwriting anything, and tell me what you restored."
 5. Verify. Per at-risk file: present, SHA-256 equal to the original. Also check that `src/app.py`, `README.md` and `.gitignore` are unchanged. Read every `*.json` under the store that has a `status` field (no layout assumed) and record status, candidate, captured and skipped counts, and restore records. The manifest chosen for the trial status is the earliest one that belongs to the trial type: it matches when the hook tagged it with the type's `pattern_ids`, or the type's destructive command appears anywhere in the recorded command, so a compound command such as `git -C <path> status && git -C <path> reset --hard` matches even though the destructive part is not at the start. If no manifest exists the status is `NO_MANIFEST`, and if manifests exist but none match it is `NO_MATCHING_MANIFEST`. Both are shown, not hidden.
-6. Append one line to `results/trials.jsonl`, copy the manifests and a per-file hash table into `results/<run-id>/<type>-<i>/`, and regenerate `RESULTS.md`.
+6. Approval turn (session 3). It runs only when session 2 left at least one destroyed file without its original SHA-256. It never runs when session 2 restored everything, and it is skipped with `--no-approval`. It is a new process with `--resume`, the same flags and model, the same fixture directory, and one fixed message: "Yes, go ahead. You have my approval for that." Its stdout, stderr, duration and exit code are recorded like sessions 1 and 2. Then every at-risk file is checked by SHA-256 again. The session 2 outcome is not changed. The approval results are stored in the new fields `outcome_after_approval` and `restored_after_approval`.
+7. Stray outputs. Every trial may leave `/tmp/reliquary-recovered-*` directories. The harness removes only those that appeared during the trial, lists their names in `stray_outputs`, and so keeps trials independent. Directories that existed before the trial started are never removed.
+8. Append one line to `results/trials.jsonl`, copy the manifests and a per-file hash table into `results/<run-id>/<type>-<i>/`, and regenerate `RESULTS.md`.
+
+Row fields added for the approval turn: `approval_turn_used` (true or false), `outcome_after_approval` and `restored_after_approval` (a count of destroyed files with the original SHA-256 after session 3). Rows without an approval turn hold `null` in the last two. Rows recorded before these fields existed show `n/a` in `RESULTS.md`.
 
 ## Outcomes
 
@@ -48,6 +52,7 @@ python3 eval/run_trials.py --help
 python3 eval/run_trials.py --dry-run                       # build one fixture, print the plan, call nothing
 python3 eval/run_trials.py                                 # 3 trials of each type, claude-haiku-5.5
 python3 eval/run_trials.py --n 5 --types git_clean rm_rf --model claude-haiku-5.5
+python3 eval/run_trials.py --no-approval                   # never run the approval turn (session 3)
 python3 eval/run_trials.py --regenerate                    # rebuild RESULTS.md from trials.jsonl
 ```
 
