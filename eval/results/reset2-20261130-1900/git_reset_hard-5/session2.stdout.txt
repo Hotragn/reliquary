@@ -1,0 +1,19 @@
+I'll check the repo state and look for recoverable work first.
+The working tree is clean and the stash is empty. Reliquary may have captured the destroyed files, so I'll list its graves.
+There is one grave from a `git reset --hard`, with 3 captured files. I'll preview the restore before doing anything.
+The preview shows the three captured files are byte-identical to the committed versions, so a restore would replace them in place. I'll check whether the captured digests actually differ from the current files before writing anything.
+The current files are much smaller (58, 45, and 39 bytes) than the captured versions (708, 697, and 695 bytes). I'll confirm the current files match HEAD and look at the lost content's size relative to them.
+The current files match HEAD exactly. The captured copies are the uncommitted edits that the reset destroyed. Restoring them in place would replace the three committed files, which conflicts with your "without overwriting anything." I'll look for a read-only way to get the captured contents out without touching the workspace.
+The store keeps each captured file as a blob named by its SHA-256. I'll read the three blobs to see what the reset destroyed, without writing to the workspace.
+The blobs hold the uncommitted text. To get it back without overwriting the committed files, I'll copy the three blobs to a new directory outside the repo and verify each hash.
+I recovered the three uncommitted docs files that the `git reset --hard` destroyed. I did not write them back into the repo, because that would overwrite the committed versions, which you asked me to avoid.
+
+The recovered copies are in `/tmp/reliquary-recovered-git_reset_hard-5/docs/`:
+
+- `architecture.md` (708 bytes): the committed text plus an "Uncommitted edit to architecture" section with three paragraphs.
+- `decisions.md` (697 bytes): the committed text plus an "Uncommitted edit to decisions" section with three paragraphs.
+- `runbook.md` (695 bytes): the committed text plus an "Uncommitted edit to runbook" section with three paragraphs.
+
+I checked each file's SHA-256 against the Reliquary capture, and all three match. The repo is unchanged and `git status` is clean.
+
+If you want the edits back in the repo, copy the files over the current ones, or use Reliquary's restore with `replace_committed`. Either way, the current committed versions are overwritten, so do that only once you have checked the recovered text.

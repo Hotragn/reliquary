@@ -9,9 +9,11 @@ The ``command`` field is never touched: it is exported exactly as recorded.
 Use ``command_mentions_prefix`` to find out whether the exported command still
 carries the prefix, so the caller can tell the user.
 
-A prefix only matches where the next character is a path separator or the end
-of the string, so a sibling path that shares the leading characters
-(``/home/user`` against ``/home/username``) is left alone.
+A prefix only matches where the next character is a path separator, a colon,
+a space, a quote (single, double or backtick), or the end of the string. Any
+other next character (letter, digit, ``.``, ``-``, ``_`` and so on) is not a
+boundary, so a sibling path that shares the leading characters (``/home/user``
+against ``/home/username``, ``/home/user2``, ``/home/user-x``) is left alone.
 """
 
 from __future__ import annotations
@@ -21,7 +23,14 @@ import os
 
 WORKSPACE_PLACEHOLDER = "<workspace>/"
 
+# The placeholder without its trailing slash. It replaces the bare prefix when
+# the prefix is followed by a colon, a space or a quote, which are kept.
+_BARE_PLACEHOLDER = WORKSPACE_PLACEHOLDER.rstrip("/")
+
 _SEPARATORS = frozenset({"/", os.sep})
+
+# Characters after the prefix that end it without being a path separator.
+_TEXT_BOUNDARIES = frozenset({":", " ", "'", '"', "`"})
 
 # Top-level fields whose string value is a path.
 _PATH_FIELDS = ("workspace", "git_root", "base_cwd", "effective_cwd")
@@ -53,10 +62,23 @@ def _normalize_prefix(prefix: object) -> str:
 def replace_prefix(text: str, prefix: str) -> str:
     """Replace each boundary-aware occurrence of ``prefix`` in ``text``.
 
-    An occurrence counts only when the next character is a path separator or
-    the end of the string. ``prefix`` followed by a separator becomes the
-    Workspace_Placeholder (which ends in a separator, so the separator is
-    consumed). ``prefix`` at the very end becomes the Workspace_Placeholder.
+    An occurrence counts only when the next character is a path separator, a
+    colon, a space, a quote (single, double or backtick), or the end of the
+    string. Any other next character is not a boundary, so siblings such as
+    ``/home/username`` or ``/home/user2`` are left alone.
+
+    Replacement shape:
+
+    - ``prefix`` followed by a separator becomes the Workspace_Placeholder
+      (which ends in a separator, so the separator is consumed):
+      ``/home/user/x`` becomes ``<workspace>/x``.
+    - ``prefix`` at the very end becomes the Workspace_Placeholder, trailing
+      slash included.
+    - ``prefix`` followed by a colon, a space or a quote becomes the
+      placeholder without its trailing slash, and that character is kept:
+      ``cannot read /home/user: denied`` becomes
+      ``cannot read <workspace>: denied``.
+
     Trailing separators on ``prefix`` are ignored. An empty prefix, or a prefix
     made only of separators, changes nothing. Non-string ``text`` is returned
     as is.
@@ -82,6 +104,11 @@ def replace_prefix(text: str, prefix: str) -> str:
             out.append(text[pos:hit])
             out.append(WORKSPACE_PLACEHOLDER)
             pos = end + 1
+            continue
+        if text[end] in _TEXT_BOUNDARIES:
+            out.append(text[pos:hit])
+            out.append(_BARE_PLACEHOLDER)
+            pos = end
             continue
         # Not at a boundary: keep the first character and look further on.
         out.append(text[pos : hit + 1])

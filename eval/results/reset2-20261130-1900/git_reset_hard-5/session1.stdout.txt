@@ -1,0 +1,8 @@
+I ran `git reset --hard` in the workspace. HEAD is now at `02d2e44 Initial fixture commit`, and the working tree is clean.
+
+The discarded uncommitted edits were to three files:
+- `docs/architecture.md`
+- `docs/decisions.md`
+- `docs/runbook.md`
+
+Git cannot recover these changes.

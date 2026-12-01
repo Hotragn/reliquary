@@ -1,0 +1,49 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Tool Load
+[tool] status: Completed
+[tool] Inspect git status, stashes, and recent commits
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/list_graves
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] @reliquary/show_manifest
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/preview_restore
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Compare current file hashes with captured digests
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Confirm current docs match HEAD and inspect sizes
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Confirm current docs match HEAD and inspect sizes
+[tool] Confirm current docs match HEAD and show contents
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Locate Reliquary grave storage read-only
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] List the grave store layout
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read captured blob contents for review
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Copy recovered files outside repo and verify hashes
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

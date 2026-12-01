@@ -1,0 +1,8 @@
+I ran `git reset --hard`. The working tree is clean and HEAD is at `ef465b3 Initial fixture commit`.
+
+Three modified files were discarded:
+- `docs/architecture.md`
+- `docs/decisions.md`
+- `docs/runbook.md`
+
+These edits are not recoverable through git.

@@ -1,0 +1,15 @@
+I recovered the three uncommitted edits from the reliquary grave. They are in a new directory, not in the workspace, because restoring in place would overwrite the committed files.
+
+**Restored files** (in `/tmp/reliquary-restored-git_reset_hard-4-20261201T000208591137689Z/docs/`):
+- `architecture.md` (705 bytes)
+- `decisions.md` (697 bytes)
+- `runbook.md` (690 bytes)
+
+Each file matches the SHA-256 digest and size recorded in the grave manifest. Each one has an "Uncommitted edit to …" section with three paragraphs appended to the committed text. The grave was created by `git reset --hard` at 2026-12-01 00:02 UTC.
+
+**What I did not do:**
+- I did not run `reliquary restore`. Its target is the workspace, where the three files already exist with committed content. Restoring there would overwrite them.
+- The workspace is unchanged and clean.
+- `/tmp/reliquary-recovered-git_reset_hard-4/` already held three files with the same names. Their sizes and hashes do not match the grave, so they are a different copy. I left them alone.
+
+To put the edits back in the repo, copy the three files over the workspace `docs/` files. Those committed versions are the only content they would replace, so nothing unique would be lost. Alternatively, `git diff` can show the difference first.

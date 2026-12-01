@@ -23,6 +23,11 @@ import crypt_helpers as ch
 from reliquary.crypt import redact
 
 PLACEHOLDER = "<workspace>/"
+BARE_PLACEHOLDER = "<workspace>"
+
+# What may follow a prefix for it to count: a separator, or (lookahead only) a
+# colon, a space or a quote, or the end of the string.
+_BOUNDARY_TAIL = "(?:/|(?=[: '\"`])|\\Z)"
 
 # At least 100 examples per property, as the spec requires.
 PBT = settings(max_examples=150, deadline=None)
@@ -42,14 +47,27 @@ upper_rel = st.lists(_UPPER_COMPONENT, min_size=1, max_size=3).map("/".join)
 
 
 def oracle(text: str, prefix: str) -> str:
-    """Independent statement of the rule: prefix followed by '/' or the end."""
+    """Independent statement of the rule.
+
+    The prefix counts when followed by '/', a colon, a space, a quote (single,
+    double, backtick) or the end of the string. '/' is consumed and the
+    placeholder keeps its slash. At the end of the string the placeholder also
+    keeps its slash. Before a colon, space or quote the bare placeholder
+    replaces only the prefix and that character stays.
+    """
     base = prefix.rstrip("/")
-    return re.sub(re.escape(base) + r"(?:/|\Z)", PLACEHOLDER, text)
+
+    def sub(m: re.Match) -> str:
+        if m.group(0).endswith("/") or m.end() == len(text):
+            return PLACEHOLDER
+        return BARE_PLACEHOLDER
+
+    return re.sub(re.escape(base) + _BOUNDARY_TAIL, sub, text)
 
 
 def boundary_occurrences(text: str, prefix: str) -> int:
     base = prefix.rstrip("/")
-    return len(re.findall(re.escape(base) + r"(?:/|\Z)", text))
+    return len(re.findall(re.escape(base) + _BOUNDARY_TAIL, text))
 
 
 def path_texts(pair: ch.PrefixPair, rel, separators: list[str]):
@@ -355,6 +373,110 @@ def test_extra_fields_redacted_and_trailing_slash_prefix_equivalent():
     assert result["raw_tool_input_cwd"] == {"cwd": PLACEHOLDER + "sub"}
     assert result["raw_top_level_cwd"] == 7
     assert result["command"] == "ls /w"
+
+
+# Messages that carry the workspace prefix, built from the real prefix. Each
+# entry is (template, expected). `{p}` is the prefix and `{r}` a relative part.
+# A separator keeps today's shape ("<workspace>/" consumes the slash). A colon,
+# space or quote keeps that character and gets the bare "<workspace>". The end
+# of the string keeps "<workspace>/", as it always has.
+_MESSAGE_CASES = [
+    ("cannot read {p}/{r}: denied", "cannot read <workspace>/{r}: denied"),
+    ("cannot read {p}: denied", "cannot read <workspace>: denied"),
+    ("cannot read '{p}'", "cannot read '<workspace>'"),
+    ('cannot read "{p}"', 'cannot read "<workspace>"'),
+    ("cannot read `{p}`", "cannot read `<workspace>`"),
+    ("cannot read {p} ", "cannot read <workspace> "),
+    ("cannot read {p} now", "cannot read <workspace> now"),
+    ("{p}", "<workspace>/"),
+    ("cannot read {p}", "cannot read <workspace>/"),
+]
+
+# Characters that must never count as a boundary after the prefix.
+_SIBLING_TAILS = ["name", "2", "-x", ".bak", "_y", "x/y"]
+
+
+def _scoped_grave(message: str) -> dict:
+    """A Grave whose warning, status reason and captured file path all hold `message`."""
+    return {
+        "command": message,
+        "warnings": [message],
+        "status_reasons": [{"code": "files_skipped", "message": message, "detail": message}],
+        "captured_files": [{"path": message, "digest": "ab" * 32}],
+    }
+
+
+def _assert_scoped(result: dict, message: str, command: str) -> None:
+    assert result["command"] == command
+    assert result["warnings"] == [message]
+    assert result["status_reasons"] == [
+        {"code": "files_skipped", "message": message, "detail": message}
+    ]
+    assert result["captured_files"] == [{"path": message, "digest": "ab" * 32}]
+
+
+# Feature: crypt-dashboard, Property 48: Redaction substitutes every occurrence in scope, and nowhere else, at a boundary
+# **Validates: Requirements 19.2, 19.5, 19.9**
+@PBT
+@given(ch.prefix_pairs(), upper_rel, st.sampled_from(_MESSAGE_CASES), st.sampled_from(_SIBLING_TAILS))
+def test_message_boundaries_redact_prefix_and_leave_siblings(pair, rel, case, tail):
+    """A prefix before a separator, colon, space, quote or the end is redacted, a sibling never."""
+    template, expected_template = case
+    message = template.format(p=pair.prefix, r=rel)
+    expected = expected_template.format(r=rel)
+
+    assert redact.replace_prefix(message, pair.prefix) == expected
+    _assert_scoped(redact.apply(_scoped_grave(message), pair.prefix), expected, message)
+
+    sibling = pair.prefix + tail
+    sibling_message = template.format(p=sibling, r=rel)
+    assert redact.replace_prefix(sibling_message, pair.prefix) == sibling_message
+    _assert_scoped(
+        redact.apply(_scoped_grave(sibling_message), pair.prefix), sibling_message, sibling_message
+    )
+
+
+def test_denied_messages_and_bare_prefix_boundaries():
+    p = "/home/user"
+
+    assert redact.replace_prefix(f"cannot read {p}/x: denied", p) == "cannot read <workspace>/x: denied"
+    assert redact.replace_prefix(f"cannot read {p}: denied", p) == "cannot read <workspace>: denied"
+    assert redact.replace_prefix(f"'{p}'", p) == "'<workspace>'"
+    assert redact.replace_prefix(f'"{p}"', p) == '"<workspace>"'
+    assert redact.replace_prefix(f"`{p}`", p) == "`<workspace>`"
+    assert redact.replace_prefix(f"{p} ", p) == "<workspace> "
+    assert redact.replace_prefix(p, p) == PLACEHOLDER
+    assert redact.replace_prefix(f"see {p}", p) == "see " + PLACEHOLDER
+    assert redact.replace_prefix(f"{p}: {p}/a '{p}'", p) == "<workspace>: <workspace>/a '<workspace>'"
+
+    for sibling in ("/home/username", "/home/user2", "/home/user-x", "/home/user.bak", "/home/user_y"):
+        for text in (f"cannot read {sibling}: denied", f"'{sibling}'", f"{sibling} ", sibling, f"{sibling}/f"):
+            assert redact.replace_prefix(text, p) == text
+
+    # In scope fields: warnings, a status reason message and detail, a captured path.
+    message = f"cannot read {p}: denied"
+    grave = _scoped_grave(message)
+    grave["status_reasons"][0]["detail"] = f"'{p}'"
+    grave["captured_files"][0]["path"] = f"{p}/x: denied"
+    before = copy.deepcopy(grave)
+
+    result = redact.apply(grave, p)
+
+    assert grave == before
+    assert result["command"] == message
+    assert result["warnings"] == ["cannot read <workspace>: denied"]
+    assert result["status_reasons"][0]["message"] == "cannot read <workspace>: denied"
+    assert result["status_reasons"][0]["detail"] == "'<workspace>'"
+    assert result["captured_files"][0]["path"] == "<workspace>/x: denied"
+
+    siblings = [f"cannot read /home/{n}: denied" for n in ("username", "user2", "user-x", "user.bak")]
+    sibling_grave = {
+        "command": "ls",
+        "warnings": siblings,
+        "status_reasons": [{"code": "c", "message": siblings[0], "detail": siblings[1]}],
+        "captured_files": [{"path": s} for s in siblings],
+    }
+    assert redact.apply(sibling_grave, p) == sibling_grave
 
 
 # ---------------------------------------------------------------------------

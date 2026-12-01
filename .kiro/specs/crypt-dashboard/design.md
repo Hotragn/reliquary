@@ -237,7 +237,8 @@ WORKSPACE_PLACEHOLDER = "<workspace>/"
 def apply(grave: dict, workspace_prefix: str) -> dict:
     """Returns a new dict with every string value in the fields listed in
     Requirement 19.2 run through replace_prefix; `command` is left untouched.
-    Replacement only matches at a path separator boundary, so a sibling path
+    Replacement only matches at a boundary (path separator, colon, space,
+    quote or end of string), so a sibling path
     sharing a prefix's leading characters (e.g. workspace '/home/user' and
     sibling '/home/username') is not altered."""
 
@@ -245,7 +246,7 @@ def replace_prefix(text: str, prefix: str) -> str: ...
 def command_mentions_prefix(command: str, prefix: str) -> bool: ...
 ```
 
-`replace_prefix` is implemented as a boundary-aware substring replace: it finds every occurrence of `prefix`, keeps it only when the character immediately after it is `os.sep` or the string ends there, and substitutes `WORKSPACE_PLACEHOLDER` only at those positions. This single function backs Properties 49, 50 and 53.
+`replace_prefix` is implemented as a boundary-aware substring replace: it finds every occurrence of `prefix`, keeps it only when the character immediately after it is `os.sep`, a colon, a space, a single, double or backtick quote, or the string ends there, and substitutes `WORKSPACE_PLACEHOLDER` only at those positions (without its trailing slash when the boundary is a colon, space or quote, which is kept). This single function backs Properties 49, 50 and 53.
 
 ### `export.py`
 

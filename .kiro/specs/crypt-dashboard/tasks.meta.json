@@ -159,6 +159,18 @@
         "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
         "timestamp": 1796082762016
       }
+    ],
+    "3.1 Implement `src/reliquary/crypt/redact.py`": [
+      {
+        "executionId": "aa0aa00f-65c9-4fc4-80f0-0bf6f710d8cf",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796083229217
+      },
+      {
+        "executionId": "aa0aa00f-65c9-4fc4-80f0-0bf6f710d8cf",
+        "chatSessionId": "sess_5a2d5100-93ae-4dc4-ba24-595d2ff8c476",
+        "timestamp": 1796083391924
+      }
     ]
   }
 }

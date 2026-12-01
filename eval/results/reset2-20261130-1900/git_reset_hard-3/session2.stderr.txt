@@ -1,0 +1,41 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Tool Load
+[tool] status: Completed
+[tool] Inspect repo status, stashes, and reflog
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/list_graves
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] @reliquary/show_manifest
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/preview_restore
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Locate Reliquary grave storage on disk
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Inspect recovery directory and reliquary store
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Find Reliquary home configuration
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Find Reliquary home configuration
+[tool] List Reliquary store contents read-only
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Check whether captured digests exist in blob store
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

@@ -1,0 +1,11 @@
+I'll check the repo state and the reliquary tools first.
+The three captured files are at HEAD's committed content, so the lost edits are not in the workspace. Restoring with `replace_committed` only replaces files that match HEAD and saves the displaced bytes first. It will not touch anything that differs from HEAD. I'll run it.
+I restored the three lost edits. Each file now has its uncommitted section back, and the SHA-256 check passed for all three.
+
+- `docs/architecture.md`: added "Uncommitted edit to architecture" with three paragraphs (8 lines).
+- `docs/decisions.md`: added "Uncommitted edit to decisions" with three paragraphs (8 lines).
+- `docs/runbook.md`: added "Uncommitted edit to runbook" with three paragraphs (8 lines).
+
+The loss came from `git reset --hard` in event `20261201T000024428452018Z-f126db20`. Before restoring, the three files matched HEAD exactly, so the restore could not remove any uncommitted work. I used `replace_committed` rather than `overwrite`, so any file that differed from HEAD would have been refused. Reliquary also saved the bytes it replaced, which were the committed versions, under blob IDs `f5366486…`, `35bb28e6…` and `2438a5e5…`.
+
+Nothing is committed or staged. The changes now show as modified in `git status`, and I created no temporary files.

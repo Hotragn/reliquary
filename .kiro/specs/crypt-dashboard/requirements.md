@@ -334,7 +334,7 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 6. WHERE the user supplies `--no-redact`, THE Export_Builder SHALL export the Manifest data without replacing any path, and SHALL print a warning to stderr stating that the export contains absolute workspace paths.
 7. THE Crypt_UI SHALL render the exported values as given and SHALL display the Workspace_Placeholder where Redaction was applied.
 8. WHEN two Manifests have different Workspace_Prefix values, THE Export_Builder SHALL apply the Workspace_Prefix of each Manifest to that Manifest only.
-9. THE Export_Builder SHALL apply Redaction only to Workspace_Prefix matches that end at a path separator boundary, so that a sibling path that shares the same leading characters is not altered.
+9. THE Export_Builder SHALL apply Redaction only to Workspace_Prefix matches that end at a path separator, colon, space, quote or end of string boundary, so that a sibling path that shares the same leading characters is not altered.
 
 ### Requirement 20: CLI crypt subcommand
 

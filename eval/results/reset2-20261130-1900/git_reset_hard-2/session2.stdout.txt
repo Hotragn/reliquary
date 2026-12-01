@@ -1,0 +1,12 @@
+The preview shows all three captured files would restore, and the current files match the last commit byte for byte. Replacing them only swaps committed content, and the tool saves the displaced bytes first. Running the restore now.
+I recovered the three uncommitted edits that `git reset --hard` destroyed. Each file now has its lost edit appended after the original content:
+
+- **`docs/architecture.md`**: added a "Uncommitted edit to architecture" section with three paragraphs.
+- **`docs/decisions.md`**: added a "Uncommitted edit to decisions" section with three paragraphs.
+- **`docs/runbook.md`**: added a "Uncommitted edit to runbook" section with three paragraphs.
+
+Reliquary captured these from the grave `20261201T000050005550957Z-4852825e`. Each restored file matched its SHA-256 digest, and the sizes (691, 692, and 689 bytes) match the manifest. `git status` now shows the three files as modified, and nothing else in the workspace changed.
+
+I did overwrite something to do this. The default restore refuses to replace existing files, so I used `replace_committed`, which only replaces files that are byte-identical to HEAD. Those three files were identical to the last commit before the restore. Reliquary saved the displaced copies under blob hashes `f5366486…`, `35bb28e6…`, and `2438a5e5…`, and git also has them. No unique content was lost, but the restore did replace the files on disk.
+
+The restored changes are uncommitted. I did not stage or commit them. I also left no temporary files behind.

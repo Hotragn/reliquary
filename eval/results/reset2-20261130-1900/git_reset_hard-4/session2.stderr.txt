@@ -1,0 +1,49 @@
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Tool Load
+[tool] status: Completed
+[tool] Inspect repo status, stashes, and reflog
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/list_graves
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] Tool Load
+[tool] status: Completed
+[tool] @reliquary/show_manifest
+[tool] status: InProgress
+[tool] status: Completed
+[tool] @reliquary/preview_restore
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Check workspace diff and locate reliquary store
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Inspect existing recovery directory contents read-only
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Compute hashes and sizes of existing recovery files
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Locate the reliquary store holding this grave
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] List the reliquary store layout for this grave
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Copy captured blobs to a new directory outside the workspace and verify
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read the restored files to confirm their content
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed

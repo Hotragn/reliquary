@@ -1,0 +1,22 @@
+The preview shows the three lost files were captured, and the workspace copies currently match HEAD. Restoring with `replace_committed` would overwrite those files, which you asked me to avoid. I'll look for the captured content so I can recover it to a separate location.
+I did not restore the files. The only recovery path I found would overwrite the three files you asked me to keep intact, so I stopped before running it.
+
+**What exists:** Reliquary has one grave for this workspace, from `git reset --hard` at 2026-12-01T00:01:21Z (event `20261201T000121697713185Z-e94c67db`). It captured three files, all status PROTECTED:
+
+- `docs/architecture.md` (716 bytes)
+- `docs/decisions.md` (698 bytes)
+- `docs/runbook.md` (686 bytes)
+
+**Current state:** All three files exist and are byte-identical to the last commit (`3b1fba5`). The preview confirms that restoring them would replace that committed content with the captured pre-reset versions. The tool keeps a displaced copy of what it replaces, but replacing the files still conflicts with "without overwriting anything." The tool's default mode refuses to write over existing files, so it cannot restore these without the overwrite.
+
+**Other things I checked:**
+- The blob digests for these three files are not in `RELIQUARY_HOME` (`/tmp/rqsmoke-store`). Reliquary's own server must hold them somewhere else, so I could not extract the bytes myself.
+- `/tmp/reliquary-recovered-git_reset_hard-4/` holds three files from an earlier grave in a different workspace. Their sizes (698, 691, 688 bytes) do not match this grave's manifest, so I did not use them.
+- The preview call was recorded in the grave's history, according to the tool output.
+- I made no changes to the workspace. `git status` is still clean.
+
+**Options:**
+1. Approve the restore with `replace_committed`. This replaces the three committed files with the captured versions. The tool keeps the displaced content in its store.
+2. Copy the workspace somewhere else and restore there, if the tool supports a different target. I could not confirm that it does.
+
+Tell me which you want.
