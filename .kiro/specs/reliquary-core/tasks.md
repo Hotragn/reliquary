@@ -556,15 +556,16 @@ Conventions that apply to every task:
     - Tests: unit tests in `tests/test_restore.py`, `tests/test_mcp_server.py` and `tests/test_cli.py`, an end-to-end check that mirrors the failed trials, and exactly one property test (Property 70) in `tests/test_restore.py` on temp git repos with isolated git config. Run the three test files
     - _Requirements: 29.1, 29.2, 29.3, 29.4, 29.5, 29.6, 29.7, 29.8, 29.9, 29.10, 29.11, 29.12, 29.13, 29.14, 29.15, 29.16, 29.17, 15.4, 16.1, 16.2, 17.1, 17.2, 17.3, 19.1, 19.10, 21.3, 22.4, 22.5, 26.1_
 
-- [ ] 14. Rename the `matches_head` preview field so it cannot be misread
-  - [-] 14.1 Rename to `current_file_matches_head`, keep `matches_head` as a deprecated alias, and reword the preview message
+- [x] 14. Rename the `matches_head` preview field so it cannot be misread
+  - [x] 14.1 Rename to `current_file_matches_head`, keep `matches_head` as a deprecated alias, and reword the preview message
     - Motivation, from `eval/results/reset3-*/git_reset_hard-2/session2.stdout.txt`: a fresh agent read `matches_head` as describing the captured bytes, not the file on disk, and refused to restore
     - Update `requirements.md` (Requirement 29, the glossary and the affected MCP and CLI criteria), `design.md` (data model, MCP, CLI, Property 70 wording) and this task list before changing code. No em dashes and no en dashes
     - Rename the per-file preview field to `current_file_matches_head` (true, false or null, null meaning not checked or not applicable). Keep `matches_head` as a deprecated alias with the same value in RestoreEntry output, `RestoreResult.to_dict()`, the Manifest JSON, MCP results and CLI `--json` style output for one version. Say in the docs that the alias is deprecated and will be removed in the next version. Older Manifests that only have `matches_head` must still parse, and the new name wins when both are present
     - The per-file preview message, when the file on disk is identical to HEAD, reads exactly: "The file on disk now is identical to the last commit. The captured copy holds your uncommitted version. Restoring with replace_committed swaps them, and the committed version stays in git."
     - Update the MCP tool descriptions and schemas for `restore` and `preview_restore` so they use the new field name, describe it as being about the file currently on disk and not the captured copy, and mention the alias. Update the CLI output lines to use the new name
     - Update the affected tests in `tests/test_restore.py`, `tests/test_mcp_server.py` and `tests/test_cli.py` (and any other test that asserts the old name or the old note text, for example `tests/test_manifest.py`). Run the three test files
-    - _Requirements: 29 (amended), 15.4, 22.4, 22.5, 26.4_
+    - Decisions: the alias `matches_head` is written to disk next to `current_file_matches_head` (same value), the parser reads either key and prefers the new one, and `RestoreEntry.matches_head` is a property over the new field. `identical_to_head` and `head_note` keep their names. Property 70 wording is amended, no new property
+    - _Requirements: 29.9, 29.10, 29.12, 29.13, 29.14, 29.15, 29.16, 29.18, 15.4, 22.4, 22.5, 26.4_
 
 - [~] 12. Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.

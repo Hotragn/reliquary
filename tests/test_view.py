@@ -1803,7 +1803,7 @@ def test_raise_response_has_the_documented_keys() -> None:
     assert set(response) == {
         "event_id", "entries", "summary", "all_selected_verified", "recorded", "note",
         "warnings", "not_recorded_warning", "hash_mismatch_warning", "nothing_to_restore_text",
-        "announcement", "reload", "verification_scope_note", "honest_statement",
+        "announcement", "reload", "ghost", "verification_scope_note", "honest_statement",
     }
 
 
@@ -2075,7 +2075,11 @@ EXPECTED_PAIRINGS = {
     "Crypt": "recorded commands",
 }
 INDEX_HTML = Path(view.__file__).parent / "static" / "index.html"
-LATER_USES = (view.EXPORT_RAISE_DISABLED_NOTE, view.LABEL_NOT_IN_GRAVE)
+# EXPORT_BANNER_TEXT is a third fixed text of this kind. Requirement 23.1 fixes its
+# wording exactly ("Raise is disabled here"), so it names Raise without a pairing.
+# It sits above the page heading in Export_Mode, so unlike the other two it is not
+# strictly a later use. The Crypt_UI pairs the terms in the header right below it.
+LATER_USES = (view.EXPORT_RAISE_DISABLED_NOTE, view.LABEL_NOT_IN_GRAVE, view.EXPORT_BANNER_TEXT)
 _TERM = re.compile(r"\b(Grave|Raise|Crypt)")
 
 
@@ -2569,3 +2573,569 @@ def test_the_scanner_detects_leaked_bytes_in_every_form_and_place(
     else:
         leaky["status"] = {**leaky["status"], piece: "x"}
     assert find_leaks(leaky, secrets, allowed) != []
+
+
+# ---------------------------------------------------------------------------
+# 22. Task 12.1: restore fields, comparison with the last commit, epitaph,
+#     ghost flag and export banner text (Properties 54 to 60)
+# ---------------------------------------------------------------------------
+
+import dataclasses  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+DASHES = ("\u2014", "\u2013")
+ABSENT = object()
+flag_or_absent = st.sampled_from([True, False, None, ABSENT])
+head_flags = st.sampled_from([True, False, None])
+HEAD_LABELS = {
+    True: "Identical to the last commit",
+    False: "Differs from the last commit",
+    None: "Not compared with the last commit",
+}
+
+
+def _compare_entry(path: str, new: Any = ABSENT, old: Any = ABSENT, *, shape: str = "dict") -> Any:
+    """A preview-shaped entry carrying either, both or neither comparison field name."""
+    d: dict[str, Any] = {
+        "path": path,
+        "outcome": "refused_exists",
+        "outcome_reason": "target_exists",
+        "skip_reason_code": None,
+    }
+    if new is not ABSENT:
+        d["current_file_matches_head"] = new
+    if old is not ABSENT:
+        d["matches_head"] = old
+    return d if shape == "dict" else SimpleNamespace(**d)
+
+
+def _expected_comparison(new: Any, old: Any) -> bool | None:
+    if isinstance(new, bool):
+        return new
+    if isinstance(old, bool):
+        return old
+    return None
+
+
+def test_new_fixed_texts_are_exact_and_dash_free() -> None:
+    # Feature: crypt-dashboard, Property 54: Comparison values are read under either field name and labelled exactly
+    # **Validates: Requirements 22.1, 22.4, 22.5, 22.10, 23.1, 23.5**
+    assert view.EXPORT_BANNER_TEXT == (
+        "Static snapshot of real Reliquary trial manifests. Raise is disabled here. "
+        "Run reliquary crypt locally to restore files."
+    )
+    assert view.LABEL_REPLACED_COMMITTED == "Replaced a file that was identical to the last commit"
+    assert view.HEAD_LABEL_IDENTICAL == HEAD_LABELS[True]
+    assert view.HEAD_LABEL_DIFFERS == HEAD_LABELS[False]
+    assert view.HEAD_LABEL_NOT_COMPARED == HEAD_LABELS[None]
+    for text in (
+        view.EXPORT_BANNER_TEXT,
+        view.LABEL_REPLACED_COMMITTED,
+        view.HEAD_EXPLANATION,
+        view.HEAD_NOTE_EXPORT,
+        *view.OUTCOME_REASON_LABELS.values(),
+    ):
+        assert not any(d in text for d in DASHES), text
+
+
+@PBT
+@given(flag_or_absent, flag_or_absent, st.sampled_from(["dict", "object"]))
+def test_comparison_reads_the_new_name_then_the_old_name(new: Any, old: Any, shape: str) -> None:
+    # Feature: crypt-dashboard, Property 54: Comparison values are read under either field name and labelled exactly
+    # **Validates: Requirements 22.3, 22.4**
+    entry = _compare_entry("synthetic/a.txt", new, old, shape=shape)
+    expected = _expected_comparison(new, old)
+    assert view.head_comparison(entry) is expected
+    assert view.head_label(expected) == HEAD_LABELS[expected]
+
+    preview = view.to_raise_preview({"event_id": "synthetic-event", "entries": [entry]}, captured_count=1)
+    shown = preview["entries"][0]
+    assert shown["current_file_matches_head"] is expected
+    assert shown["head_label"] == HEAD_LABELS[expected]
+    # The comparison never changes the predicted Outcome or reason.
+    assert (shown["outcome"], shown["outcome_reason"]) == ("refused_exists", "target_exists")
+    assert preview["identical_to_head_count"] == (1 if expected is True else 0)
+
+
+@PBT
+@given(
+    st.one_of(
+        st.integers(),
+        st.text(max_size=8),
+        st.lists(st.integers(), max_size=2),
+        st.sampled_from([0, 1, "true", "false"]),
+    ),
+    st.sampled_from(["current_file_matches_head", "matches_head"]),
+)
+def test_a_comparison_value_that_is_not_a_bool_is_never_identical(value: Any, name: str) -> None:
+    # Feature: crypt-dashboard, Property 54: Comparison values are read under either field name and labelled exactly
+    # **Validates: Requirements 22.4**
+    entry = {"path": "a", "outcome": "refused_exists", "outcome_reason": "target_exists", name: value}
+    assert view.head_comparison(entry) is None
+    assert view.head_label(view.head_comparison(entry)) == HEAD_LABELS[None]
+    assert view.to_raise_preview({"entries": [entry]})["head_explanation"] is None
+
+
+@PBT
+@given(head_flags, st.booleans())
+def test_restore_entry_objects_and_their_dicts_give_the_same_comparison(flag: Any, as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 54: Comparison values are read under either field name and labelled exactly
+    # **Validates: Requirements 22.3, 22.4**
+    entry = RestoreEntry(
+        path="synthetic/b.txt",
+        outcome=Outcome.REFUSED_EXISTS,
+        outcome_reason=OutcomeReason.TARGET_EXISTS,
+        current_file_matches_head=flag,
+    )
+    as_object = view.to_raise_preview(
+        restore.RestoreResult(event_id="e", is_preview=True, entries=[entry]), captured_count=1
+    )
+    as_mapping = view.to_raise_preview(
+        restore.RestoreResult(event_id="e", is_preview=True, entries=[entry]).to_dict(), captured_count=1
+    )
+    assert as_object == as_mapping
+    assert as_object["entries"][0]["current_file_matches_head"] is flag
+    # The deprecated alias on the object reads the same value.
+    assert view.head_comparison(entry) is flag
+
+
+# --- Property 55: the explanation appears if and only if some entry is identical
+
+
+@st.composite
+def compared_entries(draw: Any) -> list[dict]:
+    n = draw(st.integers(min_value=0, max_value=8))
+    entries = []
+    for i in range(n):
+        outcome, reason = draw(_outcome_and_reason)
+        entries.append(
+            {
+                "path": f"synthetic/c{i}.txt",
+                "outcome": outcome,
+                "outcome_reason": reason,
+                "skip_reason_code": None,
+                "current_file_matches_head": draw(head_flags),
+            }
+        )
+    return entries
+
+
+@PBT
+@given(compared_entries())
+def test_explanation_is_shown_if_and_only_if_some_entry_is_identical(entries: list[dict]) -> None:
+    # Feature: crypt-dashboard, Property 55: The identical-to-commit explanation is shown if and only if an entry is identical
+    # **Validates: Requirements 22.4, 22.5**
+    preview = view.to_raise_preview({"event_id": "e", "entries": entries})
+    identical = sum(1 for e in entries if e["current_file_matches_head"] is True)
+    assert preview["identical_to_head_count"] == identical
+    if identical:
+        assert preview["head_explanation"] == view.HEAD_EXPLANATION
+    else:
+        assert preview["head_explanation"] is None
+    # The flags change nothing but their own fields.
+    without = view.to_raise_preview(
+        {"event_id": "e", "entries": [{k: v for k, v in e.items() if k != "current_file_matches_head"} for e in entries]}
+    )
+    for with_flag, bare in zip(preview["entries"], without["entries"]):
+        for key in ("path", "outcome", "outcome_reason", "label", "selectable", "selected_by_default"):
+            assert with_flag[key] == bare[key], key
+    for key in ("restorable_count", "refused_count", "default_selected", "confirm_enabled"):
+        assert preview[key] == without[key], key
+    # No key anywhere offers an overwrite.
+    assert not [k for k in _all_keys(preview) if "overwrite" in k.lower()]
+
+
+def test_explanation_says_what_the_spec_requires() -> None:
+    # Feature: crypt-dashboard, Property 55: The identical-to-commit explanation is shown if and only if an entry is identical
+    # **Validates: Requirements 22.5**
+    text = view.HEAD_EXPLANATION
+    assert "identical to the last commit" in text
+    assert "git can bring it back" in text
+    assert "never overwrites an existing file" in text
+    assert "stays untouched" in text
+    assert "reliquary CLI or MCP server" in text
+    assert "replace_committed" in text
+    # It pairs the metaphor term at its use and offers no control.
+    assert "Raise (restore files)" in text
+    assert unpaired_uses(text) == []
+
+
+@PBT
+@given(compared_entries())
+def test_the_explanation_keeps_the_metaphor_pairing_rules(entries: list[dict]) -> None:
+    # Feature: crypt-dashboard, Property 55: The identical-to-commit explanation is shown if and only if an entry is identical
+    # **Validates: Requirements 22.5, 15.2**
+    preview = view.to_raise_preview({"event_id": "e", "entries": entries})
+    authored = _strings(preview)
+    assert first_use_problems(rendered_view_text(authored)) == []
+    for text in authored:
+        assert unpaired_uses(_without_later_uses(text)) == [], text
+
+
+# --- Property 56: replaced label
+
+@st.composite
+def manifests_with_used_flags(draw: Any) -> Manifest:
+    m = draw(ch.manifest_objects())
+    for record in m.restore_records:
+        for entry in record.entries:
+            entry.replace_committed_used = draw(head_flags)
+            entry.current_file_matches_head = draw(head_flags)
+    return m
+
+
+@PBT
+@given(manifests_with_used_flags())
+def test_the_replaced_label_is_shown_exactly_for_entries_that_replaced_a_committed_file(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 56: The replaced label follows replace_committed_used exactly
+    # **Validates: Requirements 22.1, 22.3**
+    detail = view.to_grave_detail(m)
+    shown = [e for r in detail["restore_records"] for e in r["entries"]]
+    recorded = [e for r in m.restore_records for e in r.entries]
+    assert len(shown) == len(recorded)
+    ordered = [e for r in view._restore_records_newest_first(m.restore_records) for e in r.entries]
+    for got, want in zip(shown, ordered):
+        assert got["replace_committed_used"] is want.replace_committed_used
+        if want.replace_committed_used is True:
+            assert got["replace_committed_label"] == "Replaced a file that was identical to the last commit"
+        else:
+            assert got["replace_committed_label"] is None
+        # The badge is still the entry's own verified badge.
+        assert got["badge"] == view.verified_badge(want.verified).to_dict()
+        assert got["current_file_matches_head"] is want.current_file_matches_head
+        assert got["head_label"] == HEAD_LABELS[want.current_file_matches_head]
+
+
+@PBT
+@given(
+    st.lists(st.tuples(head_flags, st.sampled_from([True, False, None])), max_size=6),
+    st.booleans(),
+)
+def test_the_raise_response_carries_the_replaced_label(items: list[tuple[Any, Any]], as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 56: The replaced label follows replace_committed_used exactly
+    # **Validates: Requirements 22.1**
+    entries = [
+        RestoreEntry(
+            path=f"synthetic/r{i}.txt",
+            outcome=Outcome.RESTORED_VERIFIED,
+            verified=verified,
+            replace_committed_used=used,
+        )
+        for i, (used, verified) in enumerate(items)
+    ]
+    result = restore.RestoreResult(event_id="e", is_preview=False, entries=entries)
+    response = view.to_raise_response(result.to_dict() if as_dict else result)
+    for got, (used, verified) in zip(response["entries"], items):
+        assert got["replace_committed_used"] is used
+        assert got["replace_committed_label"] == (view.LABEL_REPLACED_COMMITTED if used is True else None)
+        assert got["verified"] is verified
+        assert got["badge"] == view.verified_badge(verified).to_dict()
+
+
+# --- Property 57: every Outcome_Reason has a plain label
+
+def test_every_outcome_reason_has_a_distinct_plain_label_not_the_raw_code() -> None:
+    # Feature: crypt-dashboard, Property 57: Every Outcome_Reason has a plain label
+    # **Validates: Requirements 22.2**
+    assert set(view.OUTCOME_REASON_LABELS) == {r.value for r in OutcomeReason}
+    assert OutcomeReason.NOT_IN_HEAD.value in view.OUTCOME_REASON_LABELS
+    assert OutcomeReason.HEAD_UNAVAILABLE.value in view.OUTCOME_REASON_LABELS
+    labels = [view.outcome_reason_label(r) for r in OutcomeReason]
+    assert len(set(labels)) == len(OutcomeReason)
+    for reason, label in zip(OutcomeReason, labels):
+        assert label and label.strip()
+        assert label != reason.value
+        assert "_" not in label  # never a raw code
+        assert not FAVORABLE.search(label)
+        assert view.outcome_reason_label(reason.value) == label
+    assert "last commit" in view.outcome_reason_label(OutcomeReason.NOT_IN_HEAD)
+    assert "last commit" in view.outcome_reason_label(OutcomeReason.HEAD_UNAVAILABLE)
+    assert view.outcome_reason_label(None) is None
+
+
+@PBT
+@given(outcomes, outcome_reasons, reason_codes)
+def test_outcome_reason_label_travels_with_every_view_that_shows_a_reason(
+    outcome: Outcome, reason: OutcomeReason | None, code: ReasonCode | None
+) -> None:
+    # Feature: crypt-dashboard, Property 57: Every Outcome_Reason has a plain label
+    # **Validates: Requirements 22.2**
+    expected = None if reason is None else view.OUTCOME_REASON_LABELS[reason.value]
+    assert view.recoverability_view(outcome, reason, code)["outcome_reason_label"] == expected
+    entry = {
+        "path": "a",
+        "outcome": outcome.value,
+        "outcome_reason": None if reason is None else reason.value,
+        "skip_reason_code": None if code is None else code.value,
+    }
+    assert view.to_raise_preview({"entries": [entry]})["entries"][0]["outcome_reason_label"] == expected
+    restored = RestoreEntry(path="a", outcome=outcome, outcome_reason=reason, skip_reason_code=code)
+    response = view.to_raise_response(restore.RestoreResult(event_id="e", is_preview=False, entries=[restored]))
+    assert response["entries"][0]["outcome_reason_label"] == expected
+
+
+@PBT
+@given(st.one_of(st.text(max_size=12), st.integers(), st.lists(st.integers(), max_size=2)))
+def test_outcome_reason_label_is_total_on_unknown_values(value: Any) -> None:
+    # Feature: crypt-dashboard, Property 57: Every Outcome_Reason has a plain label
+    # **Validates: Requirements 22.2**
+    label = view.outcome_reason_label(value)
+    assert isinstance(label, str) and label.strip()
+    if value not in view.OUTCOME_REASON_LABELS:
+        assert label == view._UNKNOWN_OUTCOME_REASON_LABEL
+
+
+@PBT
+@given(ch.manifest_objects())
+def test_recorded_restore_entries_show_a_plain_reason_label(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 57: Every Outcome_Reason has a plain label
+    # **Validates: Requirements 22.2**
+    detail = view.to_grave_detail(m)
+    for record in detail["restore_records"]:
+        for entry in record["entries"]:
+            if entry["outcome_reason"] is None:
+                assert entry["outcome_reason_label"] is None
+            else:
+                assert entry["outcome_reason_label"] == view.OUTCOME_REASON_LABELS[entry["outcome_reason"]]
+
+
+# --- Property 58: epitaph
+
+_EPITAPH_VERIFIED = re.compile(r"Here lie (\d+) (files?), raised and verified")
+_EPITAPH_CAPTURED = re.compile(
+    r"Here lie (\d+) (files?), captured(?: and waiting to be raised|, but no stored copy can be relied on)"
+    r"(?:, (\d+) skipped)?"
+)
+
+
+def _check_epitaph(m: Manifest, text: str) -> None:
+    verified = {
+        e.path for r in m.restore_records for e in r.entries if e.verified is True
+    }
+    captured, skipped = len(m.captured_files), len(m.skipped_files)
+    assert isinstance(text, str) and text.strip()
+    assert "Here lie 1 files" not in text
+    assert not any(d in text for d in DASHES)
+    if verified:
+        found = _EPITAPH_VERIFIED.fullmatch(text)
+        assert found, text
+        assert int(found.group(1)) == len(verified)
+        assert found.group(2) == ("file" if len(verified) == 1 else "files")
+    elif captured:
+        found = _EPITAPH_CAPTURED.fullmatch(text)
+        assert found, text
+        assert int(found.group(1)) == captured
+        assert found.group(2) == ("file" if captured == 1 else "files")
+        assert (found.group(3) is not None) == (skipped > 0)
+        if skipped:
+            assert int(found.group(3)) == skipped
+        if m.status is Status.NOT_PROTECTED:
+            assert "no stored copy can be relied on" in text
+            assert "waiting to be raised" not in text
+        else:
+            assert "waiting to be raised" in text
+    elif m.status is Status.NOT_PROTECTED:
+        assert "No stored copy exists" in text
+    elif m.status is Status.NOTHING_AT_RISK:
+        assert "No files were at risk" in text
+    # Favorable words are reserved for the status label, never in an epitaph.
+    assert not FAVORABLE.search(text), text
+    assert "waiting to be raised" not in text or m.status is not Status.NOT_PROTECTED
+
+
+@PBT
+@given(ch.manifest_objects())
+def test_epitaph_states_only_what_is_recorded_in_every_view(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 58: The epitaph states only what is recorded
+    # **Validates: Requirements 24.6**
+    summary = view.to_grave_summary(m).to_dict()
+    detail = view.to_grave_detail(m)
+    exported = view.to_grave_detail(m, None, blob_present={})
+    listing = view.to_grave_list([m])
+    assert summary["epitaph"] == detail["epitaph"] == exported["epitaph"] == listing["graves"][0]["epitaph"] == view.epitaph(m)
+    _check_epitaph(m, summary["epitaph"])
+
+
+@PBT
+@given(st.integers(min_value=1, max_value=6), st.integers(min_value=0, max_value=3), statuses)
+def test_epitaph_counts_distinct_verified_paths_and_singular_wording(n: int, extra_records: int, status: Status) -> None:
+    # Feature: crypt-dashboard, Property 58: The epitaph states only what is recorded
+    # **Validates: Requirements 24.6**
+    paths = [f"synthetic/v{i}.txt" for i in range(n)]
+    entries = [
+        RestoreEntry(path=p, outcome=Outcome.RESTORED_VERIFIED, verified=True) for p in paths
+    ] + [RestoreEntry(path="synthetic/other.txt", outcome=Outcome.RESTORED_HASH_MISMATCH, verified=False)]
+    records = [
+        manifest_mod.RestoreRecord(
+            restore_id=f"r{i}", created_at="2026-01-01T00:00:00Z", overwrite=False,
+            requested_paths=None, summary={}, entries=list(entries),
+        )
+        for i in range(1 + extra_records)
+    ]
+    m = Manifest(
+        event_id="synthetic-event", created_at="2026-01-01T00:00:00Z", command="rm x",
+        workspace="/synthetic/ws", status=status, restore_records=records,
+    )
+    text = view.epitaph(m)
+    assert text == (f"Here lie 1 file, raised and verified" if n == 1 else f"Here lie {n} files, raised and verified")
+
+
+def test_epitaph_examples_for_each_status() -> None:
+    # Feature: crypt-dashboard, Property 58: The epitaph states only what is recorded
+    # **Validates: Requirements 24.6**
+    def grave(status: Status, captured: int, skipped: int) -> Manifest:
+        return Manifest(
+            event_id="synthetic-event", created_at="2026-01-01T00:00:00Z", command="rm x",
+            workspace="/synthetic/ws", status=status,
+            captured_files=[
+                manifest_mod.CapturedFile(path=f"c{i}", digest="0" * 64, size=1, mode=0o644, mtime="2026-01-01T00:00:00Z")
+                for i in range(captured)
+            ],
+            skipped_files=[
+                manifest_mod.SkippedFile(path=f"s{i}", reason_code=ReasonCode.IGNORED) for i in range(skipped)
+            ],
+        )
+
+    assert view.epitaph(grave(Status.PROTECTED, 3, 0)) == "Here lie 3 files, captured and waiting to be raised"
+    assert view.epitaph(grave(Status.PROTECTED, 1, 0)) == "Here lie 1 file, captured and waiting to be raised"
+    assert view.epitaph(grave(Status.PARTIAL, 3, 2)) == "Here lie 3 files, captured and waiting to be raised, 2 skipped"
+    assert view.epitaph(grave(Status.NOT_PROTECTED, 0, 2)) == "No stored copy exists for this command"
+    assert view.epitaph(grave(Status.NOTHING_AT_RISK, 0, 0)) == "No files were at risk"
+    # A failed capture that stored some files never reads as waiting to be raised.
+    assert "relied on" in view.epitaph(grave(Status.NOT_PROTECTED, 2, 1))
+
+
+# --- Property 59: ghost flag
+
+def _spec_for_ghost(entries: list[dict], all_verified: bool) -> dict:
+    return {
+        "entries": entries,
+        "summary": _summary_of(entries),
+        "all_selected_verified": all_verified,
+        "recorded": True,
+        "note": None,
+        "overwrite": False,
+    }
+
+
+@PBT
+@given(raise_results(), st.booleans())
+def test_ghost_is_true_only_for_all_verified_with_a_restored_entry(spec: dict, as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 59: The ghost flag follows the verified restore exactly
+    # **Validates: Requirements 24.7**
+    response = view.to_raise_response(_build_raise_result(spec, as_dict=as_dict))
+    expected = spec["all_selected_verified"] is True and any(
+        e["outcome"] == Outcome.RESTORED_VERIFIED.value for e in spec["entries"]
+    )
+    assert response["ghost"] is expected
+    # The ARIA text still carries the same facts: announced from the summary.
+    assert response["announcement"].startswith("Restore finished:")
+
+
+@PBT
+@given(st.lists(st.sampled_from([o.value for o in Outcome]), max_size=6), st.booleans(), st.booleans())
+def test_a_preview_result_never_sets_the_ghost(outcome_values: list[str], all_verified: bool, as_dict: bool) -> None:
+    # Feature: crypt-dashboard, Property 59: The ghost flag follows the verified restore exactly
+    # **Validates: Requirements 24.7**
+    entries = [
+        RestoreEntry(path=f"synthetic/p{i}.txt", outcome=Outcome(o), verified=None)
+        for i, o in enumerate(outcome_values)
+    ]
+    result = restore.RestoreResult(
+        event_id="e", is_preview=True, entries=entries, all_selected_verified=all_verified
+    )
+    response = view.to_raise_response(result.to_dict() if as_dict else result)
+    assert response["ghost"] is False
+    assert "ghost" not in view.to_raise_preview(result)
+
+
+def test_ghost_examples() -> None:
+    # Feature: crypt-dashboard, Property 59: The ghost flag follows the verified restore exactly
+    # **Validates: Requirements 24.7**
+    ok = RestoreEntry(path="a", outcome=Outcome.RESTORED_VERIFIED, verified=True)
+    refused = RestoreEntry(path="b", outcome=Outcome.REFUSED_EXISTS, outcome_reason=OutcomeReason.TARGET_EXISTS)
+
+    def ghost(entries: list[RestoreEntry], all_verified: bool) -> bool:
+        result = restore.RestoreResult(
+            event_id="e", is_preview=False, entries=entries, all_selected_verified=all_verified
+        )
+        return view.to_raise_response(result)["ghost"]
+
+    assert ghost([ok], True) is True
+    assert ghost([ok, refused], True) is True
+    assert ghost([ok], False) is False
+    assert ghost([refused], True) is False  # nothing was restored
+    assert ghost([], True) is False
+
+
+# --- Property 60: export banner text
+
+@PBT
+@given(ch.manifest_objects(), st.data())
+def test_the_banner_text_is_in_no_live_view_output(m: Manifest, data: st.DataObject) -> None:
+    # Feature: crypt-dashboard, Property 60: The export banner text is defined once and absent from live views
+    # **Validates: Requirements 23.1, 23.3, 23.4**
+    preview = data.draw(preview_results(m))
+    outputs = [
+        view.to_grave_list([m]),
+        view.to_grave_detail(m, preview),
+        view.to_raise_preview(preview),
+        view.to_raise_response(_build_raise_result(data.draw(raise_results()), as_dict=True)),
+    ]
+    for out in outputs:
+        assert view.EXPORT_BANNER_TEXT not in json.dumps(out)
+        assert "banner_text" not in out
+
+
+@PBT
+@given(ch.manifest_objects())
+def test_export_detail_shows_recorded_comparisons_only_with_the_no_live_note(m: Manifest) -> None:
+    # Feature: crypt-dashboard, Property 60: The export banner text is defined once and absent from live views
+    # **Validates: Requirements 22.10**
+    exported = view.to_grave_detail(m, None, blob_present={})
+    live = view.to_grave_detail(m, None)
+    assert exported["head_note_export"] == view.HEAD_NOTE_EXPORT
+    assert "No live comparison was made" in exported["head_note_export"]
+    assert live["head_note_export"] is None
+    # No live preview exists in an export, so no recoverability entry carries a comparison.
+    assert exported["recoverability"] == [] and exported["recoverability_checked"] is False
+    recorded = [e for r in m.restore_records for e in r.entries]
+    shown = [e for r in exported["restore_records"] for e in r["entries"]]
+    assert sorted(str(e["current_file_matches_head"]) for e in shown) == sorted(
+        str(e.current_file_matches_head) for e in recorded
+    )
+
+
+@PBT
+@given(ch.manifest_objects(), st.data())
+def test_new_view_strings_hold_no_file_content_and_no_dashes(m: Manifest, data: st.DataObject) -> None:
+    # Feature: crypt-dashboard, Property 61: New view strings carry no dash and no file content
+    # **Validates: Requirements 22.2, 23.5, 24.6**
+    preview = data.draw(preview_results(m))
+    outputs = [
+        view.to_grave_summary(m).to_dict(),
+        view.to_grave_detail(m, preview),
+        view.to_grave_detail(m, None, blob_present={}),
+        view.to_raise_preview(preview),
+    ]
+    new_keys = {
+        "epitaph", "head_note_export", "head_label", "head_explanation", "replace_committed_label",
+        "outcome_reason_label",
+    }
+
+    def walk(obj: Any) -> list[str]:
+        found: list[str] = []
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if k in new_keys and isinstance(v, str):
+                    found.append(v)
+                found.extend(walk(v))
+        elif isinstance(obj, list):
+            for v in obj:
+                found.extend(walk(v))
+        return found
+
+    for out in outputs:
+        for text in walk(out):
+            assert not any(d in text for d in DASHES), text
+            assert len(text) < 400  # a sentence, never a payload

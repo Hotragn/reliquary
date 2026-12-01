@@ -96,7 +96,7 @@ class RestoreResult:
     files that would be replaced because they are identical to HEAD.
 
     ``replace_committed`` echoes the requested option. ``identical_to_head``
-    lists the paths whose entry has ``matches_head`` true. ``head_note`` is the
+    lists the paths whose entry has ``current_file_matches_head`` true. ``head_note`` is the
     plain-words text ``manifest.IDENTICAL_TO_HEAD_NOTE``, set only when the
     option was requested and ``identical_to_head`` is not empty.
     """
@@ -125,7 +125,9 @@ class RestoreResult:
         contents. Keys: ``event_id``, ``is_preview``, ``overwrite``,
         ``requested_paths``, ``entries`` (each with ``path``, ``outcome``,
         ``outcome_reason``, ``verified``, ``error_class``, ``skip_reason_code``,
-        ``displaced_blob``, ``leftover_temp_path``, ``matches_head``,
+        ``displaced_blob``, ``leftover_temp_path``, ``current_file_matches_head``,
+        ``matches_head`` (a deprecated alias of ``current_file_matches_head``
+        with the same value, removed in the next version) and
         ``replace_committed_used``), ``summary`` (a count for every Outcome),
         ``all_selected_verified``, ``note``, ``recorded``, ``message``,
         ``would_displace``, ``verification_scope_note``, ``replace_committed``,
@@ -481,17 +483,17 @@ def _plan_one(
             if replace_committed and probe is not None:
                 reason = _HEAD_REFUSAL_REASON[probe.why]
             refused = _entry(path, Outcome.REFUSED_EXISTS, reason)
-            refused.matches_head = None if probe is None else probe.matches
+            refused.current_file_matches_head = None if probe is None else probe.matches
             return refused, None
 
     matches_head = None if probe is None else probe.matches
     if not store.blob_exists(captured.digest):
         failed = _entry(path, Outcome.FAILED, OutcomeReason.BLOB_MISSING)
-        failed.matches_head = matches_head
+        failed.current_file_matches_head = matches_head
         return failed, None
 
     entry = _entry(path, Outcome.RESTORED_VERIFIED, None)
-    entry.matches_head = matches_head
+    entry.current_file_matches_head = matches_head
     entry.replace_committed_used = True if head_authorized else None
     pending = _PendingFile(
         entry_index=-1,  # set by the caller once the entry has a position
@@ -534,7 +536,7 @@ def _build_plan(
     pending: list[_PendingFile] = []
     would_displace: list[str] = []
     known: set[str] = set()
-    # A preview always probes existing regular files so it can report matches_head.
+    # A preview always probes existing regular files so it can report current_file_matches_head.
     # A real restore probes only when replace_committed is set, so a plain restore
     # runs no git command.
     prober = _HeadProber(m.workspace) if (not execute or replace_committed) else None
@@ -612,7 +614,7 @@ def _build_result(plan: _Plan, is_preview: bool) -> RestoreResult:
         all_selected_verified=_all_selected_verified(plan),
         would_displace=list(plan.would_displace) if is_preview else [],
         replace_committed=plan.replace_committed,
-        identical_to_head=[e.path for e in plan.entries if e.matches_head is True],
+        identical_to_head=[e.path for e in plan.entries if e.current_file_matches_head is True],
     )
     if plan.replace_committed and result.identical_to_head:
         result.head_note = manifest.IDENTICAL_TO_HEAD_NOTE
@@ -822,7 +824,7 @@ def _restore_one(plan: _Plan, pending: _PendingFile) -> None:
         if pending.head_authorized and entry.displaced_blob != pending.head_sha256:
             # The file changed after the HEAD check. Without the Overwrite_Flag
             # the replacement was authorized only by that check, so refuse.
-            entry.matches_head = False
+            entry.current_file_matches_head = False
             entry.replace_committed_used = None
             if not plan.overwrite:
                 entry.displaced_blob = None
@@ -990,8 +992,9 @@ def preview(
     selects every Captured_File. ``overwrite`` predicts the Overwrite_Flag case
     and ``replace_committed`` predicts the Replace_Committed_Flag case.
 
-    For every existing regular-file target the preview reports ``matches_head``
-    (true or false when git answered, None otherwise), whether or not
+    For every existing regular-file target the preview reports
+    ``current_file_matches_head`` (true or false when git answered, None
+    otherwise, about the file on disk and not the captured copy), whether or not
     ``replace_committed`` is set, because the answer helps the caller decide. It
     is acted on only when ``replace_committed`` is true. This costs read-only git
     calls and writes nothing.

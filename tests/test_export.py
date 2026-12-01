@@ -1060,3 +1060,114 @@ def test_enabled_redaction_never_prints_the_no_redact_warning(tmp_path, capsys, 
         err = capsys.readouterr().err
         assert summary.ok and summary.redacted is True
         assert _NO_REDACT_WARNING not in err
+
+
+# ---------------------------------------------------------------------------
+# Task 12.1: banner text, epitaph, recorded comparison, raw timestamps
+# (Properties 66 to 68)
+# ---------------------------------------------------------------------------
+
+_BANNER = (
+    "Static snapshot of real Reliquary trial manifests. Raise is disabled here. "
+    "Run reliquary crypt locally to restore files."
+)
+
+
+def _export_manifests(tmp_path, manifests, redact_enabled):
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        dest = synth.root / "export"
+        summary = export.build(dest, redact_enabled=redact_enabled)
+        assert summary.ok
+        return files_under(dest)
+
+
+# Feature: crypt-dashboard, Property 66: The export banner text is written once, from view.py, into graves.json
+@EXPORT_SETTINGS
+@given(
+    manifests=helpers.manifest_lists(max_size=3),
+    redact_enabled=st.booleans(),
+)
+def test_graves_json_carries_the_exact_banner_text(tmp_path, capsys, manifests, redact_enabled):
+    """**Validates: Requirements 23.1, 23.3, 23.5**"""
+    written = _export_manifests(tmp_path, manifests, redact_enabled)
+    listing = json.loads(written["data/graves.json"])
+    assert view.EXPORT_BANNER_TEXT == _BANNER
+    assert listing["banner_text"] == _BANNER
+    assert "\u2014" not in listing["banner_text"] and "\u2013" not in listing["banner_text"]
+    # The export time and the redaction statement stay in the same data, for the same banner.
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|\+00:00)", listing["export_time"])
+    assert listing["redacted"] is redact_enabled
+    # The text is defined once: no grave file repeats it, and no static asset hard-codes it
+    # (the front end renders it from data).
+    for rel, data in written.items():
+        if rel != "data/graves.json":
+            assert _BANNER.encode() not in data, rel
+
+
+# Feature: crypt-dashboard, Property 67: Exported epitaph, recorded comparison and raw timestamps are faithful
+@EXPORT_SETTINGS
+@given(
+    manifests=helpers.manifest_lists(max_size=3),
+    redact_enabled=st.booleans(),
+    data=st.data(),
+)
+def test_exported_graves_carry_epitaph_recorded_comparison_and_raw_times(
+    tmp_path, capsys, manifests, redact_enabled, data
+):
+    """**Validates: Requirements 22.1, 22.10, 24.6**"""
+    for m in manifests:
+        for record in m.restore_records:
+            for entry in record.entries:
+                entry.replace_committed_used = data.draw(st.sampled_from([True, False, None]))
+                entry.current_file_matches_head = data.draw(st.sampled_from([True, False, None]))
+    written = _export_manifests(tmp_path, manifests, redact_enabled)
+    listing = json.loads(written["data/graves.json"])
+    rows = {g["event_id"]: g for g in listing["graves"]}
+    for m in manifests:
+        detail = json.loads(written[f"data/graves/{m.event_id}.json"])
+        assert detail["epitaph"] == view.epitaph(m) == rows[m.event_id]["epitaph"]
+        assert detail["head_note_export"] == view.HEAD_NOTE_EXPORT
+        assert "No live comparison was made" in detail["head_note_export"]
+        # Times are the raw UTC values as recorded, never reformatted.
+        assert detail["created_at"] == m.created_at == rows[m.event_id]["created_at"]
+        recorded = [e for r in view._restore_records_newest_first(m.restore_records) for e in r.entries]
+        shown = [e for r in detail["restore_records"] for e in r["entries"]]
+        assert [r["created_at"] for r in detail["restore_records"]] == [
+            r.created_at for r in view._restore_records_newest_first(m.restore_records)
+        ]
+        assert len(shown) == len(recorded)
+        for got, want in zip(shown, recorded):
+            # Only the recorded values are shown, as written in the Manifest.
+            assert got["replace_committed_used"] is want.replace_committed_used
+            assert got["replace_committed_label"] == (
+                "Replaced a file that was identical to the last commit"
+                if want.replace_committed_used is True
+                else None
+            )
+            assert got["current_file_matches_head"] is want.current_file_matches_head
+            assert got["head_label"] == view.head_label(want.current_file_matches_head)
+    # No preview exists in an export, so no comparison is made live.
+    for rel, raw in written.items():
+        if rel.startswith("data/graves/"):
+            assert json.loads(raw)["recoverability"] == []
+
+
+# Feature: crypt-dashboard, Property 68: Exported text holds no dash and no file content
+@EXPORT_SETTINGS
+@given(contents=st.lists(_SECRET_BYTES, min_size=1, max_size=3, unique=True))
+def test_export_with_new_fields_holds_no_file_content_and_no_dash(tmp_path, capsys, contents):
+    """**Validates: Requirements 8.4, 23.5, 24.6**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        synth.add_grave({f"c/f{i}.bin": data for i, data in enumerate(contents)})
+        dest = synth.root / "export"
+        assert export.build(dest).ok
+        written = files_under(dest)
+    for rel, raw in written.items():
+        if not rel.startswith("data/"):
+            continue
+        for data in contents:
+            assert data not in raw, rel
+        text = raw.decode("utf-8")
+        assert "\u2014" not in text and "\u2013" not in text, rel

@@ -22,6 +22,11 @@ Sections:
    ``to_raise_response``). They accept a ``restore.RestoreResult`` or its
    ``to_dict()`` form and offer no overwrite field.
 
+8. Local-time companions (task 12.1): outcome reason labels, comparison with
+   the last commit (``head_comparison``, ``head_label``), the epitaph per
+   Grave, the ``ghost`` flag and the export banner text. Timestamps are never
+   reformatted here: every ``created_at`` stays the raw UTC value as recorded.
+
 CSS classes and icon ids match ``static/index.html`` and ``static/css/theme.css``.
 The closed sets come from ``reliquary.manifest``. The tables here are keyed by
 the enum values, and tests iterate the real enums, so a new member without a
@@ -56,6 +61,18 @@ __all__ = [
     "IGNORED_FILES_STATEMENT",
     "EXPORT_RAISE_DISABLED_NOTE",
     "EXPORT_TARGET_NOT_CHECKED",
+    "EXPORT_BANNER_TEXT",
+    "LABEL_REPLACED_COMMITTED",
+    "HEAD_LABEL_IDENTICAL",
+    "HEAD_LABEL_DIFFERS",
+    "HEAD_LABEL_NOT_COMPARED",
+    "HEAD_EXPLANATION",
+    "HEAD_NOTE_EXPORT",
+    "OUTCOME_REASON_LABELS",
+    "outcome_reason_label",
+    "head_comparison",
+    "head_label",
+    "epitaph",
     "METAPHOR_PAIRINGS",
     "metaphor_phrase",
     "StatusView",
@@ -131,6 +148,37 @@ EXPORT_RAISE_DISABLED_NOTE = (
 #: Shown with the per-file stored copy labels in Export_Mode (Requirement 18.4).
 EXPORT_TARGET_NOT_CHECKED = (
     "The target location was not checked, so this does not show that a file can be raised."
+)
+
+#: Banner shown at the top of every view in Export_Mode (Requirement 23.1). It is
+#: defined once, here, and written into ``data/graves.json`` by the Export_Builder.
+EXPORT_BANNER_TEXT = (
+    "Static snapshot of real Reliquary trial manifests. Raise is disabled here. "
+    "Run reliquary crypt locally to restore files."
+)
+
+#: Shown next to the Outcome of a Restore_Entry that replaced a file identical to
+#: the last commit (Requirement 22.1).
+LABEL_REPLACED_COMMITTED = "Replaced a file that was identical to the last commit"
+
+#: Comparison of the file on disk with the last commit (Requirement 22.4).
+HEAD_LABEL_IDENTICAL = "Identical to the last commit"
+HEAD_LABEL_DIFFERS = "Differs from the last commit"
+HEAD_LABEL_NOT_COMPARED = "Not compared with the last commit"
+
+#: Shown in a Raise preview when at least one entry is identical to the last
+#: commit (Requirement 22.5). It offers no control: replacing needs the CLI or MCP.
+HEAD_EXPLANATION = (
+    "The file on disk is identical to the last commit, so git can bring it back. "
+    "Raise (restore files) in the crypt never overwrites an existing file, so this file stays untouched. "
+    "Replacing it is possible only through the reliquary CLI or MCP server "
+    "with the replace_committed option."
+)
+
+#: Shown in Export_Mode next to recorded comparison values (Requirement 22.10).
+HEAD_NOTE_EXPORT = (
+    "Comparison with the last commit is shown only as recorded when a file was restored. "
+    "No live comparison was made for this export."
 )
 
 #: Metaphor term to its plain-language meaning (Requirement 15.2).
@@ -437,7 +485,8 @@ def recoverability_view(
     """Return the label, css class and supporting codes of one file as a dict.
 
     Keys: ``label``, ``css_class``, ``outcome``, ``outcome_reason``,
-    ``reason_code`` and ``reason_label``. ``reason_code`` and ``reason_label``
+    ``outcome_reason_label`` (plain words for the Outcome_Reason, None without
+    one), ``reason_code`` and ``reason_label``. ``reason_code`` and ``reason_label``
     are set only when the label is "Not captured". Values are closed-set strings
     and never file content.
     """
@@ -449,9 +498,77 @@ def recoverability_view(
         "css_class": css_class,
         "outcome": _value(outcome),
         "outcome_reason": _value(outcome_reason),
+        "outcome_reason_label": outcome_reason_label(outcome_reason),
         "reason_code": code,
         "reason_label": reason_code_label(code) if code is not None else None,
     }
+
+
+# ---------------------------------------------------------------------------
+# 5b. Outcome_Reason labels and the comparison with the last commit
+# ---------------------------------------------------------------------------
+
+#: Plain-language text per Outcome_Reason, so no reason is shown as raw code
+#: only (Requirement 22.2). Keyed by the enum values. Tests iterate the enum, so
+#: a new member without a label is caught there.
+OUTCOME_REASON_LABELS: dict[str, str] = {
+    OutcomeReason.TARGET_EXISTS.value: "A file already exists at the target",
+    OutcomeReason.TARGET_IS_SYMLINK.value: "The target is a symbolic link",
+    OutcomeReason.TARGET_IS_DIRECTORY.value: "The target is a directory",
+    OutcomeReason.TARGET_NOT_REGULAR.value: "The target is not a regular file",
+    OutcomeReason.OUTSIDE_WORKSPACE.value: "The target is outside the recorded workspace",
+    OutcomeReason.BLOB_MISSING.value: "The stored copy is missing",
+    OutcomeReason.WRITE_FAILED.value: "The file could not be written",
+    OutcomeReason.OVERWRITE_CAPTURE_FAILED.value: "The existing file could not be saved before it was replaced",
+    OutcomeReason.HASH_MISMATCH.value: "The restored bytes did not match the recorded digest",
+    OutcomeReason.NOT_SELECTED.value: "Not selected for this restore",
+    OutcomeReason.NOT_CAPTURED.value: "Not captured",
+    OutcomeReason.NOT_IN_GRAVE.value: "Not part of this destructive command",
+    OutcomeReason.NOT_IN_HEAD.value: "A file exists and the last commit has no regular file at this path",
+    OutcomeReason.HEAD_UNAVAILABLE.value: "A file exists and git could not compare it with the last commit",
+}
+
+_UNKNOWN_OUTCOME_REASON_LABEL = "Not restored for a reason this version does not recognize"
+
+
+def outcome_reason_label(outcome_reason: OutcomeReason | str | None) -> str | None:
+    """Return the plain-language text of an Outcome_Reason, or None when there is none.
+
+    Total: a value outside the closed set gets a generic, non-empty text, so a
+    reason is never shown as raw code only. The recorded code is still sent
+    beside it as ``outcome_reason``.
+    """
+    if outcome_reason is None:
+        return None
+    try:
+        return OUTCOME_REASON_LABELS.get(_value(outcome_reason), _UNKNOWN_OUTCOME_REASON_LABEL)  # type: ignore[arg-type]
+    except TypeError:  # unhashable value
+        return _UNKNOWN_OUTCOME_REASON_LABEL
+
+
+def head_comparison(entry: object) -> bool | None:
+    """Return the comparison of a file with the last commit for a Restore_Entry or preview entry.
+
+    Reads ``current_file_matches_head`` first and the older name
+    ``matches_head`` when the first is absent or None, from an object or a
+    mapping. Only the JSON values true and false count, anything else is None.
+    The crypt runs no git command: this only reads what the Restore_Engine
+    reported.
+    """
+    for name in ("current_file_matches_head", "matches_head"):
+        value = _field(entry, name)
+        if isinstance(value, bool):
+            return value
+    return None
+
+
+def head_label(value: object) -> str:
+    """Return the label of a comparison value: true, false, or null and anything else."""
+    if value is True:
+        return HEAD_LABEL_IDENTICAL
+    if value is False:
+        return HEAD_LABEL_DIFFERS
+    return HEAD_LABEL_NOT_COMPARED
 
 
 # ---------------------------------------------------------------------------
@@ -521,6 +638,53 @@ def _counts(m: Manifest) -> tuple[int, int, int]:
     return captured + skipped, captured, skipped
 
 
+def _files_phrase(count: int) -> str:
+    return "1 file" if count == 1 else f"{count} files"
+
+
+def epitaph(m: Manifest) -> str:
+    """Return the one-line epitaph of a Manifest (Requirement 24.6).
+
+    It states only what is recorded, in this order:
+
+    1. At least one Restore_Entry with ``verified`` true: "Here lie N files,
+       raised and verified", N being the number of distinct paths with such an
+       entry ("file" when N is 1).
+    2. Otherwise Captured_Files exist: the captured count, and the skipped count
+       when files were skipped. For a ``NOT_PROTECTED`` Grave that has captured
+       files (a failed capture after some files were stored), the text also says
+       that no stored copy can be relied on, instead of "waiting to be raised".
+    3. ``NOT_PROTECTED``: no stored copy exists.
+    4. ``NOTHING_AT_RISK``: no files were at risk.
+    5. Anything else (a Manifest with no captured file and a favorable Status,
+       which the hook never writes): that no captured files are recorded.
+
+    The words "protected" and "safety net" are never used.
+    """
+    verified_paths = {
+        getattr(e, "path", None)
+        for record in m.restore_records
+        for e in record.entries
+        if getattr(e, "verified", None) is True
+    }
+    if verified_paths:
+        return f"Here lie {_files_phrase(len(verified_paths))}, raised and verified"
+
+    captured = len(m.captured_files)
+    skipped = len(m.skipped_files)
+    status = _value(m.status)
+    if captured > 0:
+        tail = f", {skipped} skipped" if skipped > 0 else ""
+        if status == Status.NOT_PROTECTED.value:
+            return f"Here lie {_files_phrase(captured)}, captured, but no stored copy can be relied on{tail}"
+        return f"Here lie {_files_phrase(captured)}, captured and waiting to be raised{tail}"
+    if status == Status.NOT_PROTECTED.value:
+        return "No stored copy exists for this command"
+    if status == Status.NOTHING_AT_RISK.value:
+        return "No files were at risk"
+    return "No captured files are recorded for this command"
+
+
 @dataclass(frozen=True)
 class GraveSummary:
     """One row of the Grave list."""
@@ -534,6 +698,7 @@ class GraveSummary:
     candidate_count: int
     captured_count: int
     skipped_count: int
+    epitaph: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -546,6 +711,7 @@ class GraveSummary:
             "candidate_count": self.candidate_count,
             "captured_count": self.captured_count,
             "skipped_count": self.skipped_count,
+            "epitaph": self.epitaph,
         }
 
 
@@ -567,6 +733,7 @@ def to_grave_summary(m: Manifest) -> GraveSummary:
         candidate_count=candidates,
         captured_count=captured,
         skipped_count=skipped,
+        epitaph=epitaph(m),
     )
 
 
@@ -686,10 +853,19 @@ def _skipped_view(skipped: object) -> dict:
 def _restore_entry_view(entry: object) -> dict:
     """One Restore_Entry as recorded, with its badge. No file bytes exist on it."""
     verified = getattr(entry, "verified", None)
+    used = getattr(entry, "replace_committed_used", None)
+    used = used if isinstance(used, bool) else None
+    compared = head_comparison(entry)
+    reason = _value(getattr(entry, "outcome_reason", None))
     return {
         "path": entry.path,  # type: ignore[attr-defined]
         "outcome": _value(entry.outcome),  # type: ignore[attr-defined]
-        "outcome_reason": _value(getattr(entry, "outcome_reason", None)),
+        "outcome_reason": reason,
+        "outcome_reason_label": outcome_reason_label(reason),  # type: ignore[arg-type]
+        "replace_committed_used": used,
+        "replace_committed_label": LABEL_REPLACED_COMMITTED if used is True else None,
+        "current_file_matches_head": compared,
+        "head_label": head_label(compared),
         "verified": verified if isinstance(verified, bool) else None,
         "badge": verified_badge(verified).to_dict(),
         "error_class": getattr(entry, "error_class", None),
@@ -770,6 +946,14 @@ def to_grave_detail(
     never file bytes. Field names follow the Manifest JSON, so ``redact.apply``
     works on it.
 
+    Added in task 12.1: ``epitaph`` (one line, see ``epitaph``), and
+    ``head_note_export`` (set in Export_Mode only: the comparison values of
+    restore entries are the recorded ones and no live comparison was made).
+    Every Restore_Entry carries ``replace_committed_used`` (true, false or
+    None), ``replace_committed_label`` (set only when it is true),
+    ``outcome_reason_label``, ``current_file_matches_head`` (true, false or
+    None) and ``head_label``. Timestamps stay as recorded.
+
     Raises ``ValueError`` for a Status outside the closed set.
     """
     candidates, captured, skipped = _counts(m)
@@ -809,6 +993,8 @@ def to_grave_detail(
         "skipped_files": [_skipped_view(s) for s in m.skipped_files],
         "restore_records": [_restore_record_view(r) for r in _restore_records_newest_first(m.restore_records)],
         "restore_empty_text": None if m.restore_records else NO_RESTORE_TEXT,
+        "epitaph": epitaph(m),
+        "head_note_export": HEAD_NOTE_EXPORT if exporting else None,
         "recoverability": entries,
         "recoverability_checked": checked,
         "can_be_raised_count": can_raise,
@@ -913,10 +1099,14 @@ def _raise_preview_entry(entry: object) -> dict:
         _field(entry, "outcome_reason"),  # type: ignore[arg-type]
         _field(entry, "skip_reason_code"),  # type: ignore[arg-type]
     )
+    compared = head_comparison(entry)
     return {
         "path": _field(entry, "path"),
         "outcome": view["outcome"],
         "outcome_reason": view["outcome_reason"],
+        "outcome_reason_label": view["outcome_reason_label"],
+        "current_file_matches_head": compared,
+        "head_label": head_label(compared),
         "label": view["label"],
         "css_class": view["css_class"],
         "reason_code": view["reason_code"],
@@ -946,8 +1136,17 @@ def to_raise_preview(result: object, captured_count: int | None = None) -> dict:
     exactly the ``restored_verified`` entries), ``confirm_enabled``,
     ``nothing_text``, ``raise_disabled``, ``raise_disabled_text``,
     ``verification_scope_note`` and ``honest_statement``.
+
+    Added in task 12.1: every entry also has ``outcome_reason_label``,
+    ``current_file_matches_head`` (true, false or None, read from
+    ``current_file_matches_head`` and else ``matches_head``) and ``head_label``.
+    The preview has ``identical_to_head_count`` (entries whose comparison is
+    true) and ``head_explanation`` (``HEAD_EXPLANATION``, or None unless that
+    count is above zero). Outcomes and reasons are never derived from the
+    comparison.
     """
     entries = [_raise_preview_entry(e) for e in _preview_entries(result)]
+    identical = sum(1 for e in entries if e["current_file_matches_head"] is True)
     restorable = sum(1 for e in entries if e["selected_by_default"])
     refused = sum(
         1
@@ -969,6 +1168,8 @@ def to_raise_preview(result: object, captured_count: int | None = None) -> dict:
         "restorable_count": restorable,
         "refused_count": refused,
         "counts_text": f"{restorable} would be restored, {refused} would not be restored.",
+        "identical_to_head_count": identical,
+        "head_explanation": HEAD_EXPLANATION if identical > 0 else None,
         "default_selected": default_selected,
         "confirm_enabled": enabled,
         "nothing_text": None if enabled else NOTHING_WOULD_BE_RESTORED_TEXT,
@@ -982,10 +1183,16 @@ def to_raise_preview(result: object, captured_count: int | None = None) -> dict:
 def _raise_response_entry(entry: object) -> dict:
     """One restored entry, values unchanged, with its badge. No file bytes exist on it."""
     verified = _field(entry, "verified")
+    used = _field(entry, "replace_committed_used")
+    used = used if isinstance(used, bool) else None
+    reason = _value(_field(entry, "outcome_reason"))
     return {
         "path": _field(entry, "path"),
         "outcome": _value(_field(entry, "outcome")),
-        "outcome_reason": _value(_field(entry, "outcome_reason")),
+        "outcome_reason": reason,
+        "outcome_reason_label": outcome_reason_label(reason),  # type: ignore[arg-type]
+        "replace_committed_used": used,
+        "replace_committed_label": LABEL_REPLACED_COMMITTED if used is True else None,
         "verified": verified,
         "badge": verified_badge(verified).to_dict(),  # type: ignore[arg-type]
         "error_class": _field(entry, "error_class"),
@@ -1026,9 +1233,20 @@ def to_raise_response(result: object) -> dict:
     ``nothing_to_restore_text`` (set when the note is ``nothing_to_restore``),
     ``announcement`` (the ARIA live region text, derived from ``summary``),
     ``reload`` (always True: the client reloads the Grave once after a Raise),
-    ``verification_scope_note`` and ``honest_statement``.
+    ``ghost``, ``verification_scope_note`` and ``honest_statement``.
+
+    ``ghost`` is True only when ``all_selected_verified`` is True and at least
+    one entry has the Outcome ``restored_verified`` (Requirement 24.7). A
+    preview result never sets it. Each entry also carries
+    ``outcome_reason_label``, ``replace_committed_used`` and
+    ``replace_committed_label``.
     """
     entries = [_raise_response_entry(e) for e in _preview_entries(result)]
+    ghost = (
+        _field(result, "is_preview") is not True
+        and _field(result, "all_selected_verified") is True
+        and any(e["outcome"] == Outcome.RESTORED_VERIFIED.value for e in entries)
+    )
     summary = _field(result, "summary")
     note = _field(result, "note")
     recorded = _field(result, "recorded")
@@ -1066,6 +1284,7 @@ def to_raise_response(result: object) -> dict:
         "nothing_to_restore_text": nothing,
         "announcement": announcement,
         "reload": True,
+        "ghost": ghost,
         "verification_scope_note": VERIFICATION_SCOPE_NOTE,
         "honest_statement": HONEST_STATEMENT,
     }

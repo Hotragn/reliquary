@@ -360,8 +360,8 @@ def _entry_text(e: manifest.RestoreEntry) -> str:
         text += f" displaced_blob={e.displaced_blob}"
     if e.leftover_temp_path:
         text += f" leftover_temp={_safe(e.leftover_temp_path)}"
-    if e.matches_head is not None:
-        text += f" matches_head={_verified_text(e.matches_head)}"
+    if e.current_file_matches_head is not None:
+        text += f" current_file_matches_head={_verified_text(e.current_file_matches_head)}"
     if e.replace_committed_used:
         text += " replace_committed_used=true"
     return text

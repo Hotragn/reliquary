@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import json
 import os
 import stat
 import tempfile
@@ -2022,6 +2023,12 @@ def _reset_like_grave(g: GitEnv, rel: str = "a.txt"):
     return make_grave(g.env, {rel: EDIT_BYTES})
 
 
+EXACT_HEAD_NOTE = (
+    "The file on disk now is identical to the last commit. The captured copy holds your uncommitted version. "
+    "Restoring with replace_committed swaps them, and the committed version stays in git."
+)
+
+
 def test_replace_committed_replaces_file_identical_to_head(genv):
     grave = _reset_like_grave(genv)
     target = genv.env.workspace / "a.txt"
@@ -2032,7 +2039,7 @@ def test_replace_committed_replaces_file_identical_to_head(genv):
     assert entry.outcome == Outcome.RESTORED_VERIFIED
     assert entry.outcome_reason is None
     assert entry.verified is True
-    assert entry.matches_head is True
+    assert entry.current_file_matches_head is True
     assert entry.replace_committed_used is True
     assert target.read_bytes() == EDIT_BYTES
     # The current (committed) bytes were saved first and can be read back.
@@ -2047,10 +2054,10 @@ def test_replace_committed_replaces_file_identical_to_head(genv):
     record = grave.manifest().restore_records[0]
     assert record.replace_committed is True and record.overwrite is False
     recorded = record.entries[0]
-    assert (recorded.matches_head, recorded.replace_committed_used) == (True, True)
+    assert (recorded.current_file_matches_head, recorded.replace_committed_used) == (True, True)
     assert recorded.displaced_blob == _sha(HEAD_BYTES)
     again = manifest.from_json(manifest.to_json(grave.manifest()))
-    assert again.restore_records[0].entries[0].matches_head is True
+    assert again.restore_records[0].entries[0].current_file_matches_head is True
 
 
 def test_replace_committed_refuses_file_modified_since_head(genv):
@@ -2062,7 +2069,7 @@ def test_replace_committed_refuses_file_modified_since_head(genv):
     entry = entry_for(result, "a.txt")
     assert entry.outcome == Outcome.REFUSED_EXISTS
     assert entry.outcome_reason == OutcomeReason.TARGET_EXISTS
-    assert entry.matches_head is False
+    assert entry.current_file_matches_head is False
     assert entry.replace_committed_used is None
     assert entry.displaced_blob is None
     assert result.head_note is None and result.identical_to_head == []
@@ -2076,7 +2083,7 @@ def test_replace_committed_same_size_modification_is_refused(genv):
 
     entry = entry_for(restore.restore(grave.event_id, replace_committed=True), "a.txt")
 
-    assert entry.outcome_reason == OutcomeReason.TARGET_EXISTS and entry.matches_head is False
+    assert entry.outcome_reason == OutcomeReason.TARGET_EXISTS and entry.current_file_matches_head is False
     assert target.read_bytes() == flipped
 
 
@@ -2093,7 +2100,7 @@ def test_replace_committed_still_refuses_symlink_and_directory(genv):
         link, directory = entry_for(result, "link.txt"), entry_for(result, "dir.txt")
         assert (link.outcome, link.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_IS_SYMLINK)
         assert (directory.outcome, directory.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_IS_DIRECTORY)
-        assert link.matches_head is None and directory.matches_head is None
+        assert link.current_file_matches_head is None and directory.current_file_matches_head is None
     assert (genv.env.workspace / "link.txt").is_symlink()
     assert (genv.env.workspace / "other.txt").read_bytes() == HEAD_BYTES
 
@@ -2108,7 +2115,7 @@ def test_replace_committed_untracked_path_is_not_in_head(genv):
     entry = entry_for(result, "new.txt")
     assert entry.outcome == Outcome.REFUSED_EXISTS
     assert entry.outcome_reason == OutcomeReason.NOT_IN_HEAD
-    assert entry.matches_head is False
+    assert entry.current_file_matches_head is False
     assert target.read_bytes() == b"untracked current bytes\n"
 
 
@@ -2122,7 +2129,7 @@ def test_replace_committed_without_any_commit_is_head_unavailable():
         entry = entry_for(r, "a.txt")
         assert entry.outcome == Outcome.REFUSED_EXISTS
         assert entry.outcome_reason == OutcomeReason.HEAD_UNAVAILABLE
-        assert entry.matches_head is None
+        assert entry.current_file_matches_head is None
     assert target.name == "a.txt"
 
 
@@ -2156,14 +2163,14 @@ def test_default_restore_is_unchanged_and_runs_no_git(genv, monkeypatch):
 
     entry = entry_for(result, "a.txt")
     assert (entry.outcome, entry.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_EXISTS)
-    assert entry.matches_head is None and entry.replace_committed_used is None
+    assert entry.current_file_matches_head is None and entry.replace_committed_used is None
     assert result.replace_committed is False and result.head_note is None
     assert calls == []  # a restore without the option spawns no process
     assert (genv.env.workspace / "a.txt").read_bytes() == HEAD_BYTES
     assert grave.manifest().restore_records[0].replace_committed is False
 
 
-def test_preview_reports_matches_head_and_note_and_writes_nothing(genv):
+def test_preview_reports_current_file_matches_head_and_note_and_writes_nothing(genv):
     genv.commit({"b.txt": HEAD_BYTES})
     grave = make_grave(genv.env, {"a.txt": EDIT_BYTES, "b.txt": EDIT_BYTES, "c.txt": EDIT_BYTES})
     put(genv.env, "a.txt", HEAD_BYTES)  # untracked, differs in path only: not in HEAD
@@ -2174,12 +2181,12 @@ def test_preview_reports_matches_head_and_note_and_writes_nothing(genv):
     plain = restore.preview(grave.event_id)
     flagged = restore.preview(grave.event_id, replace_committed=True)
 
-    # matches_head is reported with or without the option, the note only with it.
-    assert entry_for(plain, "b.txt").matches_head is False
+    # current_file_matches_head is reported with or without the option, the note only with it.
+    assert entry_for(plain, "b.txt").current_file_matches_head is False
     assert plain.head_note is None
     assert (entry_for(plain, "b.txt").outcome_reason) == OutcomeReason.TARGET_EXISTS
     assert entry_for(flagged, "a.txt").outcome_reason == OutcomeReason.NOT_IN_HEAD
-    assert entry_for(flagged, "c.txt").matches_head is None  # absent target, nothing to compare
+    assert entry_for(flagged, "c.txt").current_file_matches_head is None  # absent target, nothing to compare
     assert entry_for(flagged, "c.txt").outcome == Outcome.RESTORED_VERIFIED
     assert flagged.head_note is None  # nothing is identical to HEAD here
 
@@ -2188,12 +2195,11 @@ def test_preview_reports_matches_head_and_note_and_writes_nothing(genv):
     identical = restore.preview(grave.event_id, ["b.txt"], replace_committed=True)
     entry = entry_for(identical, "b.txt")
     assert entry.outcome == Outcome.RESTORED_VERIFIED and entry.verified is None
-    assert entry.matches_head is True and entry.replace_committed_used is True
+    assert entry.current_file_matches_head is True and entry.replace_committed_used is True
     assert identical.identical_to_head == ["b.txt"] and identical.would_displace == ["b.txt"]
-    assert "identical to the last commit" in identical.head_note
-    assert "already committed" in identical.head_note
+    assert identical.head_note == EXACT_HEAD_NOTE
     assert identical.to_dict()["head_note"] == identical.head_note
-    assert [e["matches_head"] for e in identical.to_dict()["entries"] if e["path"] == "b.txt"] == [True]
+    assert [(e["current_file_matches_head"], e["matches_head"]) for e in identical.to_dict()["entries"] if e["path"] == "b.txt"] == [(True, True)]
 
     # Nothing was written: files, blobs and Manifest records are unchanged.
     after_files = {p.name: p.read_bytes() for p in genv.env.workspace.iterdir() if p.is_file()}
@@ -2211,8 +2217,8 @@ def test_both_flags_replace_identical_under_either_and_others_only_under_overwri
 
     same, diff = entry_for(result, "same.txt"), entry_for(result, "diff.txt")
     assert same.outcome == diff.outcome == Outcome.RESTORED_VERIFIED
-    assert (same.matches_head, same.replace_committed_used) == (True, True)
-    assert (diff.matches_head, diff.replace_committed_used) == (False, None)
+    assert (same.current_file_matches_head, same.replace_committed_used) == (True, True)
+    assert (diff.current_file_matches_head, diff.replace_committed_used) == (False, None)
     assert store.read_blob(same.displaced_blob) == HEAD_BYTES
     assert store.read_blob(diff.displaced_blob) == b"changed\n"
     record = grave.manifest().restore_records[0]
@@ -2228,7 +2234,7 @@ def test_overwrite_alone_still_replaces_without_checking_head(genv, monkeypatch)
     entry = entry_for(restore.restore(grave.event_id, overwrite=True), "a.txt")
 
     assert entry.outcome == Outcome.RESTORED_VERIFIED
-    assert entry.matches_head is None and entry.replace_committed_used is None
+    assert entry.current_file_matches_head is None and entry.replace_committed_used is None
     assert calls == []
 
 
@@ -2242,7 +2248,7 @@ def test_git_missing_is_head_unavailable_and_file_untouched(genv, monkeypatch, t
 
     entry = entry_for(result, "a.txt")
     assert (entry.outcome, entry.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.HEAD_UNAVAILABLE)
-    assert entry.matches_head is None
+    assert entry.current_file_matches_head is None
     assert (genv.env.workspace / "a.txt").read_bytes() == HEAD_BYTES
 
 
@@ -2255,7 +2261,7 @@ def test_git_timeout_is_head_unavailable_and_later_files_skip_git(genv, monkeypa
 
     for rel in ("a.txt", "b.txt"):
         entry = entry_for(result, rel)
-        assert entry.outcome_reason == OutcomeReason.HEAD_UNAVAILABLE and entry.matches_head is None
+        assert entry.outcome_reason == OutcomeReason.HEAD_UNAVAILABLE and entry.current_file_matches_head is None
         assert (genv.env.workspace / rel).read_bytes() == HEAD_BYTES
 
 
@@ -2272,7 +2278,7 @@ def test_file_changed_after_the_head_check_is_refused_without_overwrite(genv, mo
 
     entry = entry_for(result, "a.txt")
     assert (entry.outcome, entry.outcome_reason) == (Outcome.REFUSED_EXISTS, OutcomeReason.TARGET_EXISTS)
-    assert entry.matches_head is False and entry.replace_committed_used is None
+    assert entry.current_file_matches_head is False and entry.replace_committed_used is None
     assert entry.displaced_blob is None
     assert target.read_bytes() == b"changed after the check\n"
     assert restore_temp_files(genv.env.workspace) == []
@@ -2293,11 +2299,11 @@ def test_old_manifest_without_new_fields_parses_and_unknown_reason_is_rejected(g
     record = data["restore_records"][0]
     del record["replace_committed"]
     for e in record["entries"]:
-        del e["matches_head"], e["replace_committed_used"]
+        del e["current_file_matches_head"], e["matches_head"], e["replace_committed_used"]
     old = manifest.from_json(__import__("json").dumps(data))
     assert old.schema_version == 1
     assert old.restore_records[0].replace_committed is False
-    assert old.restore_records[0].entries[0].matches_head is None
+    assert old.restore_records[0].entries[0].current_file_matches_head is None
     record["entries"][0]["outcome_reason"] = "not_a_reason"
     with pytest.raises(manifest.ManifestParseError):
         manifest.from_json(__import__("json").dumps(data), "x.json")
@@ -2324,7 +2330,7 @@ def test_end_to_end_git_reset_hard_then_replace_committed(git_repo, reliquary_ho
     assert {e.outcome_reason for e in default.entries} == {OutcomeReason.TARGET_EXISTS}
 
     preview = restore.preview(m.event_id, replace_committed=True)
-    assert all(e.matches_head is True and e.outcome == Outcome.RESTORED_VERIFIED for e in preview.entries)
+    assert all(e.current_file_matches_head is True and e.outcome == Outcome.RESTORED_VERIFIED for e in preview.entries)
     assert sorted(preview.identical_to_head) == sorted(head) and preview.head_note
     assert {rel: (root / rel).read_bytes() for rel in head} == head  # preview wrote nothing
 
@@ -2414,8 +2420,8 @@ def test_property_70_replace_committed_replaces_exactly_files_identical_to_head(
             rel = c["rel"]
             outcome, reason, matches, final = expected[rel]
             e, p = entry_for(result, rel), entry_for(preview, rel)
-            assert (e.outcome, e.outcome_reason, e.matches_head) == (outcome, reason, matches)
-            assert (p.outcome, p.outcome_reason, p.matches_head) == (outcome, reason, matches)  # preview agrees
+            assert (e.outcome, e.outcome_reason, e.current_file_matches_head) == (outcome, reason, matches)
+            assert (p.outcome, p.outcome_reason, p.current_file_matches_head) == (outcome, reason, matches)  # preview agrees
             assert after[rel] == final
             if outcome == Outcome.RESTORED_VERIFIED:
                 assert e.verified is True and _sha(after[rel]) == _sha(c["edit"])
@@ -2432,10 +2438,51 @@ def test_property_70_replace_committed_replaces_exactly_files_identical_to_head(
         assert record.replace_committed is True and len(record.entries) == len(cases)
         for c in cases:  # recorded entries carry the same decision
             rec = next(x for x in record.entries if x.path == c["rel"])
-            assert rec.outcome == expected[c["rel"]][0] and rec.matches_head == expected[c["rel"]][2]
+            assert rec.outcome == expected[c["rel"]][0] and rec.current_file_matches_head == expected[c["rel"]][2]
 
         # Afterwards the default restore refuses every file and leaves the bytes alone.
         settled = tree()
         again = restore.restore(grave.event_id)
         assert {e.outcome for e in again.entries} == {Outcome.REFUSED_EXISTS}
         assert tree() == settled
+
+
+def test_head_note_text_is_exact_and_has_no_dashes():
+    assert manifest.IDENTICAL_TO_HEAD_NOTE == EXACT_HEAD_NOTE
+    assert "\u2014" not in EXACT_HEAD_NOTE and "\u2013" not in EXACT_HEAD_NOTE
+
+
+def test_deprecated_alias_is_present_and_equal_in_every_output(genv):
+    grave = _reset_like_grave(genv)
+    preview = restore.preview(grave.event_id, replace_committed=True)
+    entry = entry_for(preview, "a.txt")
+    assert entry.matches_head is entry.current_file_matches_head is True
+    d = entry_for_dict(preview.to_dict(), "a.txt")
+    assert d["current_file_matches_head"] is True and d["matches_head"] is True
+    restore.restore(grave.event_id, replace_committed=True)
+    on_disk = manifest.manifest_to_dict(grave.manifest())["restore_records"][0]["entries"][0]
+    assert on_disk["current_file_matches_head"] is True and on_disk["matches_head"] is True
+    # Both keys are written and read back to an equivalent Manifest (stable round trip).
+    first = manifest.from_json(manifest.to_json(grave.manifest()))
+    assert manifest.from_json(manifest.to_json(first)) == first
+
+
+def entry_for_dict(result_dict, path):
+    return next(e for e in result_dict["entries"] if e["path"] == path)
+
+
+def test_old_manifest_with_only_matches_head_parses_and_new_name_wins(genv):
+    grave = _reset_like_grave(genv)
+    restore.restore(grave.event_id, replace_committed=True)
+    data = manifest.manifest_to_dict(grave.manifest())
+    e = data["restore_records"][0]["entries"][0]
+
+    del e["current_file_matches_head"]  # older Manifest: only the alias
+    assert e["matches_head"] is True
+    old = manifest.from_json(json.dumps(data))
+    assert old.restore_records[0].entries[0].current_file_matches_head is True
+
+    e["current_file_matches_head"], e["matches_head"] = False, True  # both present: new name wins
+    both = manifest.from_json(json.dumps(data))
+    assert both.restore_records[0].entries[0].current_file_matches_head is False
+    assert both.restore_records[0].entries[0].matches_head is False

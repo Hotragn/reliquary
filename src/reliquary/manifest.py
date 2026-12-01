@@ -34,8 +34,9 @@ NOTHING_AT_RISK_TEXT = "no files were at risk, nothing was captured"
 NOTHING_TO_RESTORE_TEXT = "no files were at risk, nothing to restore"
 VERIFICATION_SCOPE_NOTE = "SHA-256 verifies file bytes only"
 IDENTICAL_TO_HEAD_NOTE = (
-    "this file is identical to the last commit, so replacing it only discards "
-    "content that is already committed"
+    "The file on disk now is identical to the last commit. The captured copy "
+    "holds your uncommitted version. Restoring with replace_committed swaps "
+    "them, and the committed version stays in git."
 )
 
 # Status_Reason code and restore note that go with NOTHING_AT_RISK.
@@ -161,8 +162,19 @@ class RestoreEntry:
     displaced_blob: str | None = None  # sha256 digest, set when an existing file was replaced
     leftover_temp_path: str | None = None  # set when a temp file could not be removed
     # Head_Match (Requirement 29). Both are optional so older Manifests still parse.
-    matches_head: bool | None = None  # true or false when git answered, None otherwise
+    # current_file_matches_head is about the file on disk now, not the captured copy.
+    # true or false when git answered, None when not checked or not applicable.
+    current_file_matches_head: bool | None = None
     replace_committed_used: bool | None = None  # true when replace_committed authorized the replacement
+
+    @property
+    def matches_head(self) -> bool | None:
+        """Deprecated alias of ``current_file_matches_head``, removed in the next version."""
+        return self.current_file_matches_head
+
+    @matches_head.setter
+    def matches_head(self, value: bool | None) -> None:
+        self.current_file_matches_head = value
 
 
 @dataclass
@@ -286,7 +298,9 @@ def _entry_to_dict(e: RestoreEntry) -> dict:
         "skip_reason_code": None if e.skip_reason_code is None else ReasonCode(e.skip_reason_code).value,
         "displaced_blob": e.displaced_blob,
         "leftover_temp_path": e.leftover_temp_path,
-        "matches_head": e.matches_head,
+        "current_file_matches_head": e.current_file_matches_head,
+        # Deprecated alias, same value, removed in the next version (Requirement 29.18).
+        "matches_head": e.current_file_matches_head,
         "replace_committed_used": e.replace_committed_used,
     }
 
@@ -447,6 +461,9 @@ def _parse_entry(ctx: _Ctx, raw: object) -> RestoreEntry:
     reason = None if reason_raw is None else ctx.enum(OutcomeReason, reason_raw, "outcome_reason")
     skip_raw = ctx.get(d, "skip_reason_code", "entries.", required=False, default=None)
     skip = None if skip_raw is None else ctx.enum(ReasonCode, skip_raw, "skip_reason_code")
+    # The new key wins when both are present. An older Manifest holds only the alias.
+    head_key = "current_file_matches_head" if "current_file_matches_head" in d else "matches_head"
+    head_match = ctx.bool_(d, head_key, "entries.", nullable=True, required=False)
     return RestoreEntry(
         path=ctx.str_(d, "path", "entries.") or "",
         outcome=outcome,  # type: ignore[arg-type]
@@ -456,7 +473,7 @@ def _parse_entry(ctx: _Ctx, raw: object) -> RestoreEntry:
         skip_reason_code=skip,  # type: ignore[arg-type]
         displaced_blob=ctx.str_(d, "displaced_blob", "entries.", required=False, nullable=True),
         leftover_temp_path=ctx.str_(d, "leftover_temp_path", "entries.", required=False, nullable=True),
-        matches_head=ctx.bool_(d, "matches_head", "entries.", nullable=True, required=False),
+        current_file_matches_head=head_match,
         replace_committed_used=ctx.bool_(d, "replace_committed_used", "entries.", nullable=True, required=False),
     )
 

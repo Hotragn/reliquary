@@ -348,3 +348,69 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 4. THE `crypt` subcommand SHALL call `server.py` and the Export_Builder only, and SHALL contain no restore logic.
 5. THE `crypt` package SHALL depend only on `restore.py`, `manifest.py` and `store.py`, and no module outside the CLI SHALL import `crypt`.
 6. THE `reliquary crypt --help` output SHALL describe each option in text that contains no em dash and no en dash.
+
+### Requirement 21: Local time display
+
+**User Story:** As a developer reading a Grave, I want every time shown in my own time zone, with the zone named, and the original UTC value one hover away, so that I can match events to my own day without losing the exact recorded value.
+
+#### Acceptance Criteria
+
+1. THE Crypt_UI SHALL show every timestamp it displays, including the Event time, the time of each Restore_Record and the export time, in the viewer's local time zone, followed by the time zone abbreviation as the user agent provides it, for example "2026-03-02 14:05:09 EST".
+2. THE Crypt_UI SHALL keep the raw UTC value exactly as recorded in the `title` attribute of the element that shows the local time, and in the `datetime` attribute of a `time` element.
+3. THE Crypt_UI SHALL expose the raw UTC value to assistive technology as well, because a `title` tooltip is not reliably announced.
+4. THE Crypt_UI SHALL convert timestamps for display only. The Crypt_API and the exported data SHALL keep the UTC values unchanged, and the Crypt_UI SHALL sort and filter on the raw values.
+5. IF a timestamp cannot be parsed, THEN THE Crypt_UI SHALL show the raw value as recorded without a zone abbreviation and SHALL raise no error.
+6. THE Crypt_UI SHALL convert timestamps with the built-in `Date` and `Intl` facilities of the user agent only, and SHALL load no library and make no network request for this purpose.
+7. THE Crypt_UI SHALL behave the same in Live_Mode and Export_Mode.
+
+### Requirement 22: Restore fields for replaced and committed files
+
+**User Story:** As a developer, I want the crypt to show when a file on disk is identical to the last commit and which restores replaced such a file, with a plain explanation that Raise in the crypt never overwrites, so that I do not expect the Raise button to do what only the CLI or MCP server can do.
+
+#### Acceptance Criteria
+
+1. WHEN a Restore_Entry in a Restore_Record has `replace_committed_used` equal to true, THE Crypt_UI SHALL show next to the Outcome the label "Replaced a file that was identical to the last commit" together with the Verified_Badge of that entry.
+2. THE Crypt_UI SHALL show a plain-language label for every Outcome_Reason that the Restore_Engine can report, including `not_in_head` and `head_unavailable`, and no Outcome_Reason SHALL be shown as raw code only.
+3. THE Crypt_UI SHALL read the per-file value `current_file_matches_head` of a preview entry, and SHALL read `matches_head` when `current_file_matches_head` is absent, so that either field name is accepted.
+4. WHEN a Raise_Preview entry has the comparison value true, THE Crypt_UI SHALL show "Identical to the last commit". WHEN it has the value false, THE Crypt_UI SHALL show "Differs from the last commit". WHEN it has the value null or absent, THE Crypt_UI SHALL show "Not compared with the last commit".
+5. WHEN at least one entry in a Raise_Preview has the comparison value true, THE Crypt_UI SHALL show a plain-words explanation stating that the file on disk is identical to the last commit, that git can bring such a file back, that Raise in the crypt never overwrites an existing file so the file stays untouched, and that replacing it is possible only through the reliquary CLI or MCP server with the replace_committed option.
+6. THE Crypt_API SHALL obtain the comparison values by one additional call to `restore.preview` with `replace_committed` true, SHALL use that call only for the comparison values, and SHALL take every predicted Outcome and Outcome_Reason shown in the Raise_Preview from the call with `replace_committed` false, so that the Raise_Preview never predicts a replacement that Raise would refuse.
+7. THE Crypt_API SHALL pass `replace_committed` false to `restore.restore` for every Raise request. IF a Raise_Preview or Raise request body contains a `replace_committed` field with any value other than the JSON value false, THEN THE Crypt_API SHALL respond with status 400 and perform no Restore_Engine call.
+8. IF the call with `replace_committed` true fails or reports the comparison as unavailable, THEN THE Crypt_API SHALL still return the Raise_Preview with the comparison values null.
+9. THE `crypt` package SHALL run no git command and SHALL compute no comparison itself.
+10. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show the comparison value only for Restore_Entries recorded in the exported Manifests and SHALL state that no live comparison was made.
+
+### Requirement 23: Export snapshot banner
+
+**User Story:** As a judge opening the hosted export, I want a clear statement at the top that this is a snapshot and that Raise is off, so that I know what I am looking at and how to try it for real.
+
+#### Acceptance Criteria
+
+1. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show at the top of every view, above the page heading, a banner with the text "Static snapshot of real Reliquary trial manifests. Raise is disabled here. Run reliquary crypt locally to restore files."
+2. THE banner SHALL be persistent, SHALL have no dismiss control, and SHALL keep the export time and the Redaction statement required by Requirement 18.3 in the same banner.
+3. THE Export_Builder SHALL write the banner text into the exported data, so that the Crypt_UI renders it from data and the text is defined once, in `view.py`.
+4. THE Crypt_UI SHALL NOT show this banner in Live_Mode.
+5. THE banner text SHALL contain no em dash and no en dash.
+
+### Requirement 24: Haunted polish
+
+**User Story:** As a contest judge scoring design, I want the crypt to feel truly haunted and finished, with a look that carries meaning, while every word stays easy to read, so that the dashboard is memorable and usable.
+
+#### Acceptance Criteria
+
+1. THE Crypt_UI SHALL draw a fog layer behind the content that drifts slowly, marked decorative to assistive technology, with no text placed over it.
+2. THE Crypt_UI SHALL show on each Grave a candle whose flame state follows the Status: steady for `PROTECTED`, guttering for `PARTIAL`, extinguished for `NOT_PROTECTED`, unlit for `NOTHING_AT_RISK`, and each state SHALL also be stated as text.
+3. THE Crypt_UI SHALL shape each Grave card as a headstone with an arched top and SHALL show the command as engraved text that keeps the contrast required by Requirement 14.1.
+4. THE Crypt_UI SHALL show a moonlit header.
+5. THE Crypt_UI SHALL show a subtle grain texture drawn from CSS or from a file under `static/`, and SHALL NOT use `data:` URIs, because the Content-Security-Policy of the Crypt_Server allows only same-origin images.
+6. THE Crypt_UI SHALL show one epitaph line per Grave, computed in `view.py` from the Manifest and shown in both modes, and the epitaph SHALL state only what is recorded:
+   1. WHEN the Manifest has at least one Restore_Entry with `verified` equal to true, the epitaph SHALL read "Here lie N files, raised and verified", where N is the number of distinct paths with such an entry, with "file" in the singular when N is 1.
+   2. OTHERWISE WHEN the Grave has Captured_Files, the epitaph SHALL state the number of captured files and, when files were skipped, the number skipped.
+   3. WHEN the Status is `NOT_PROTECTED`, the epitaph SHALL state that no stored copy exists.
+   4. WHEN the Status is `NOTHING_AT_RISK`, the epitaph SHALL state that no files were at risk.
+   5. The epitaph SHALL use the words "protected" and "safety net" for no Status other than `PROTECTED`.
+7. WHEN a Raise completes with `all_selected_verified` true and at least one entry with Outcome `restored_verified`, THE Crypt_UI SHALL show a ghost that rises over the Grave. THE ghost SHALL be decorative, SHALL be marked hidden from assistive technology, SHALL be shown in no other case, and the ARIA announcement of Requirement 11.9 SHALL carry the same information.
+8. THE Crypt_UI SHALL keep every text and background pair at a contrast ratio of at least 4.5 to 1 for body text and at least 3 to 1 for large text, icons and component boundaries, including text on Grave cards, with fog, grain and ghost never placed behind text.
+9. THE Crypt_UI SHALL keep `NOT_PROTECTED` unmistakable: its distinct icon, border, label and notice SHALL remain, and no decorative effect SHALL soften or hide them.
+10. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE Crypt_UI SHALL run no fog drift, flame animation, reveal or ghost animation, and SHALL keep the same information and controls, including the epitaph.
+11. THE Crypt_UI SHALL use system font stacks only, no external font, no CDN and no build step, SHALL be served by the standard library Crypt_Server, and SHALL keep all static assets under 1 MiB in total.

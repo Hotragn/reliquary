@@ -176,14 +176,17 @@ class CryptRequestHandler(BaseHTTPRequestHandler):
         """POST /api/graves/{event_id}/preview.
 
         Same gating as the raise route. Calls `restore.preview` with overwrite
-        false and returns `view.to_raise_preview`. Writes nothing.
+        and replace_committed false and returns `view.to_raise_preview`, with
+        comparison values from one extra preview call (see
+        `_with_head_comparison`). Writes nothing. A `replace_committed` body
+        field other than JSON false is a 400.
         """
         self._handle_post_restore(event_id, execute=False)
 
     def handle_raise(self, event_id: str) -> None:
         """POST /api/graves/{event_id}/raise.
 
-        Calls `restore.restore` with overwrite false and returns
+        Calls `restore.restore` with overwrite and replace_committed false and returns
         `view.to_raise_response`. The only Store write is the Restore_Record
         that the restore engine appends.
         """
@@ -213,6 +216,9 @@ class CryptRequestHandler(BaseHTTPRequestHandler):
         if "overwrite" in body and body["overwrite"] is not False:
             self.send_json_error(400, "overwrite must be false or omitted")
             return
+        if "replace_committed" in body and body["replace_committed"] is not False:
+            self.send_json_error(400, "replace_committed must be false or omitted")
+            return
 
         # 3. Event_Id format, then lookup. The engine is never called for an
         # unknown Event_Id.
@@ -221,11 +227,12 @@ class CryptRequestHandler(BaseHTTPRequestHandler):
             return
         try:
             captured_count = len(manifest.read(event_id).captured_files)
-            # overwrite is the literal False here, whatever the body said.
+            # overwrite and replace_committed are the literal False here,
+            # whatever the body said (a body value other than false was a 400).
             if execute:
-                result = restore.restore(event_id, paths, False)
+                result = restore.restore(event_id, paths, False, replace_committed=False)
             else:
-                result = restore.preview(event_id, paths, False)
+                result = restore.preview(event_id, paths, False, replace_committed=False)
         except manifest.ManifestNotFoundError:
             self._send_grave_not_found(event_id)
             return
@@ -242,7 +249,36 @@ class CryptRequestHandler(BaseHTTPRequestHandler):
         if execute:
             self.send_json(200, view.to_raise_response(result))
         else:
-            self.send_json(200, view.to_raise_preview(result, captured_count))
+            merged = self._with_head_comparison(result, event_id, paths)
+            self.send_json(200, view.to_raise_preview(merged, captured_count))
+
+    def _with_head_comparison(self, result: Any, event_id: str, paths: list[str] | None) -> dict:
+        """Return the preview as a dict, with comparison values from one extra call.
+
+        Every Outcome and Outcome_Reason stays as the call with
+        ``replace_committed`` false reported it, so the preview never predicts a
+        replacement that Raise would refuse. One extra ``restore.preview`` call
+        with ``replace_committed`` true is made only to read, per path, whether
+        the file on disk is identical to the last commit. If that call fails, or
+        does not answer for a path, the value for that path is null. This module
+        runs no git command and compares nothing itself.
+        """
+        from .. import restore
+        from . import view
+
+        merged = result.to_dict()
+        flags: dict[str, bool | None] = {}
+        try:
+            extra = restore.preview(event_id, paths, False, replace_committed=True)
+            for entry in extra.entries:
+                flags[entry.path] = view.head_comparison(entry)
+        except Exception:
+            flags = {}
+        for entry in merged["entries"]:
+            value = flags.get(entry.get("path"))
+            entry["current_file_matches_head"] = value
+            entry["matches_head"] = value
+        return merged
 
     # ------------------------------------------------------------------
     # Helpers available to hook implementations.

@@ -1770,6 +1770,18 @@
         "executionId": "949dc4b9-a053-4efd-bc5e-487c20a4de16",
         "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
         "timestamp": 1796084365205
+      },
+      {
+        "executionId": "949dc4b9-a053-4efd-bc5e-487c20a4de16",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796084537953
+      }
+    ],
+    "14. Rename the `matches_head` preview field so it cannot be misread": [
+      {
+        "executionId": "949dc4b9-a053-4efd-bc5e-487c20a4de16",
+        "chatSessionId": "sess_7c53823b-914f-4295-b673-b3706f3ca73b",
+        "timestamp": 1796084537957
       }
     ]
   }

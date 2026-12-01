@@ -1577,13 +1577,19 @@ def test_property_17_raise_always_forces_overwrite_false(
         )
     if overwrite_is_false_or_absent(body):
         assert status == 200
-        # Exactly one engine call, for the requested route, never overwriting.
-        assert len(calls) == 1
-        call = calls[0]
-        assert call["fn"] == ("restore" if route == "raise" else "preview")
-        assert call["event_id"] == event_id
-        assert call["paths"] == body.get(PATHS_KEY)
-        assert call["overwrite"] is False
+        # The raise route makes exactly one restore call. The preview route makes
+        # the authoritative preview call and one extra call that only reads the
+        # comparison with the last commit. Nothing ever overwrites.
+        if route == "raise":
+            assert [c["fn"] for c in calls] == ["restore"]
+        else:
+            assert [c["fn"] for c in calls] == ["preview", "preview"]
+            assert [c["replace_committed"] for c in calls] == [False, True]
+        for call in calls:
+            assert call["event_id"] == event_id
+            assert call["paths"] == body.get(PATHS_KEY)
+            assert call["overwrite"] is False
+        assert calls[0]["replace_committed"] is False
     else:
         assert OVERWRITE_KEY in body and body[OVERWRITE_KEY] is not False
         assert status == 400
@@ -1619,7 +1625,10 @@ class TestForcedOverwriteExamples:
                 body=b'{"paths": null, "overwrite": false}',
             )
         assert status == 200
-        assert [(c["fn"], c["overwrite"]) for c in calls] == [("preview", False)]
+        assert [(c["fn"], c["overwrite"], c["replace_committed"]) for c in calls] == [
+            ("preview", False, False),
+            ("preview", False, True),
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -2642,3 +2651,383 @@ def hashlib_sha256(data: bytes) -> str:
     import hashlib
 
     return hashlib.sha256(data).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Task 12.1: comparison with the last commit, replace_committed gating
+# (Properties 62 to 65)
+# ---------------------------------------------------------------------------
+
+_HEAD_LABELS = {
+    True: "Identical to the last commit",
+    False: "Differs from the last commit",
+    None: "Not compared with the last commit",
+}
+
+
+def _git(cwd: Path, *args: str) -> None:
+    """Run one git command in a temp repo, with no user or system configuration."""
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(cwd),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    subprocess.run(
+        ["git", "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid",
+         "-c", "commit.gpgsign=false", *args],
+        cwd=cwd, env=env, check=True, capture_output=True, timeout=30,
+    )
+
+
+def _post(live: Live, event_id: str, route: str, body: dict) -> tuple[int, Any]:
+    status, _h, raw = request(
+        live,
+        "POST",
+        f"/api/graves/{event_id}/{route}",
+        headers=_json_post_headers(live),
+        body=json.dumps(body).encode("utf-8"),
+    )
+    return status, json.loads(raw)
+
+
+@contextlib.contextmanager
+def failing_extra_preview(error: type[BaseException] = RuntimeError) -> Iterator[list[bool]]:
+    """Make every restore.preview call with replace_committed true raise. Others run for real."""
+    seen: list[bool] = []
+    real = restore_mod.preview
+    signature = inspect.signature(real)
+
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        seen.append(bound.arguments["replace_committed"])
+        if bound.arguments["replace_committed"] is True:
+            raise error("synthetic failure of the comparison call")
+        return real(*args, **kwargs)
+
+    with mock.patch.object(restore_mod, "preview", wrapper):
+        yield seen
+
+
+def _outcome_view(preview: dict) -> dict:
+    """Everything of a preview that must not depend on the comparison call."""
+    return {
+        "entries": [
+            {k: e[k] for k in ("path", "outcome", "outcome_reason", "outcome_reason_label", "label",
+                               "css_class", "selectable", "selected_by_default")}
+            for e in preview["entries"]
+        ],
+        "restorable_count": preview["restorable_count"],
+        "refused_count": preview["refused_count"],
+        "counts_text": preview["counts_text"],
+        "default_selected": preview["default_selected"],
+        "confirm_enabled": preview["confirm_enabled"],
+        "nothing_text": preview["nothing_text"],
+        "existing_files_note": preview["existing_files_note"],
+    }
+
+
+@st.composite
+def _p63_graves(draw: Any) -> dict:
+    n = draw(st.integers(min_value=1, max_value=4))
+    kinds = draw(st.lists(st.sampled_from(["free", "exists", "missing_blob"]), min_size=n, max_size=n))
+    contents = draw(st.lists(st.binary(max_size=16), min_size=n, max_size=n))
+    files = {f"d{i}/f{i}.bin": (kinds[i], contents[i]) for i in range(n)}
+    requested = draw(st.none() | st.lists(st.sampled_from([*files, "unknown/x.txt"]), max_size=n + 1, unique=True))
+    return {"files": files, "requested": requested}
+
+
+# Feature: crypt-dashboard, Property 62: Preview outcomes never depend on the comparison call
+@PBT
+@given(spec=_p63_graves())
+def test_property_62_preview_outcomes_are_identical_with_and_without_a_failing_extra_call(
+    live: Live, scratch_base: Path, spec: dict
+) -> None:
+    """**Validates: Requirements 22.6, 22.8**"""
+    from crypt_helpers import scratch_store
+
+    with scratch_store(scratch_base) as syn:
+        g = syn.add_grave(
+            {p: data for p, (_, data) in spec["files"].items()},
+            missing_blobs={p for p, (kind, _) in spec["files"].items() if kind == "missing_blob"},
+        )
+        for path, (kind, data) in spec["files"].items():
+            if kind == "exists":
+                target = syn.workspace / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"synthetic existing " + data)
+        body = {"paths": spec["requested"]}
+
+        with spy_preview_arguments() as calls:
+            status_ok, normal = _post(live, g.event_id, "preview", body)
+        with failing_extra_preview() as seen:
+            status_fail, failed = _post(live, g.event_id, "preview", body)
+
+    assert status_ok == status_fail == 200
+    assert [c["replace_committed"] for c in calls] == [False, True]
+    assert seen == [False, True]
+    # Outcomes come from the call with replace_committed false only.
+    assert _outcome_view(normal) == _outcome_view(failed)
+    # A failed comparison call gives null values, and the preview still returns.
+    for entry in failed["entries"]:
+        assert entry["current_file_matches_head"] is None
+        assert entry["head_label"] == _HEAD_LABELS[None]
+    assert failed["identical_to_head_count"] == 0 and failed["head_explanation"] is None
+    # With the real call, a value is only ever true, false or null.
+    for entry in normal["entries"]:
+        assert entry["current_file_matches_head"] in (True, False, None)
+        assert entry["head_label"] == _HEAD_LABELS[entry["current_file_matches_head"]]
+    # The workspace has no git repository, so git cannot answer: no value is true.
+    assert normal["identical_to_head_count"] == 0
+
+
+class TestComparisonCallExamples:
+    def test_extra_call_is_made_once_with_replace_committed_true_and_restore_with_false(
+        self, live: Live, scratch_base: Path
+    ) -> None:
+        from crypt_helpers import scratch_store
+
+        with scratch_store(scratch_base) as syn:
+            g = syn.add_grave({"p/a.txt": b"synthetic a"}, command="rm p/a.txt")
+            with spy_preview_arguments() as calls:
+                assert _post(live, g.event_id, "preview", {"paths": None})[0] == 200
+                assert _post(live, g.event_id, "raise", {"paths": None, "replace_committed": False})[0] == 200
+        assert [(c["fn"], c["replace_committed"], c["overwrite"]) for c in calls] == [
+            ("preview", False, False),
+            ("preview", True, False),
+            ("restore", False, False),
+        ]
+
+    def test_comparison_values_are_null_when_git_cannot_answer(self, live: Live, scratch_base: Path) -> None:
+        from crypt_helpers import scratch_store
+
+        with scratch_store(scratch_base) as syn:
+            g = syn.add_grave({"p/a.txt": b"synthetic a", "p/b.txt": b"synthetic b"})
+            (syn.workspace / "p").mkdir()
+            (syn.workspace / "p" / "a.txt").write_bytes(b"synthetic existing")
+            status, preview = _post(live, g.event_id, "preview", {"paths": None})
+        assert status == 200
+        by_path = {e["path"]: e for e in preview["entries"]}
+        assert by_path["p/a.txt"]["outcome"] == "refused_exists"
+        assert by_path["p/a.txt"]["current_file_matches_head"] is None
+        assert by_path["p/a.txt"]["head_label"] == _HEAD_LABELS[None]
+        assert by_path["p/b.txt"]["outcome"] == "restored_verified"
+        assert preview["head_explanation"] is None
+
+    def test_a_failure_of_the_extra_call_does_not_hide_a_failure_of_the_first(
+        self, live: Live, scratch_base: Path
+    ) -> None:
+        from crypt_helpers import scratch_store
+
+        with scratch_store(scratch_base) as syn:
+            syn.add_grave({"p/a.txt": b"synthetic a"})
+            status, body = _post(live, manifest_mod.new_event_id(), "preview", {"paths": None})
+        assert status == 404 and "error" in body
+
+    def test_real_git_identical_file_is_flagged_but_the_preview_and_raise_never_replace_it(
+        self, live: Live, scratch_base: Path
+    ) -> None:
+        from crypt_helpers import scratch_store
+
+        committed = b"synthetic committed version\n"
+        edited = b"synthetic uncommitted edit\n"
+        with scratch_store(scratch_base) as syn:
+            ws = syn.workspace
+            _git(ws, "init", "-q")
+            (ws / "same.txt").write_bytes(committed)
+            (ws / "other.txt").write_bytes(committed)
+            _git(ws, "add", "same.txt", "other.txt")
+            _git(ws, "commit", "-q", "-m", "synthetic")
+            # On disk: same.txt equals HEAD, other.txt was edited, new.txt is untracked.
+            (ws / "other.txt").write_bytes(b"synthetic local edit\n")
+            (ws / "new.txt").write_bytes(b"synthetic untracked\n")
+            g = syn.add_grave({"same.txt": edited, "other.txt": edited, "new.txt": edited, "free.txt": edited})
+
+            status, preview = _post(live, g.event_id, "preview", {"paths": None})
+            assert status == 200
+            by_path = {e["path"]: e for e in preview["entries"]}
+            flags = {p: e["current_file_matches_head"] for p, e in by_path.items()}
+            assert flags["same.txt"] is True
+            assert flags["other.txt"] is False
+            assert flags["new.txt"] is False
+            assert flags["free.txt"] is None
+            assert by_path["same.txt"]["head_label"] == _HEAD_LABELS[True]
+            assert by_path["other.txt"]["head_label"] == _HEAD_LABELS[False]
+            assert by_path["free.txt"]["head_label"] == _HEAD_LABELS[None]
+            # Outcomes are those of replace_committed false: the identical file is refused.
+            for name in ("same.txt", "other.txt", "new.txt"):
+                assert by_path[name]["outcome"] == "refused_exists"
+                assert by_path[name]["outcome_reason"] == "target_exists"
+            assert by_path["free.txt"]["outcome"] == "restored_verified"
+            assert preview["identical_to_head_count"] == 1
+            assert preview["head_explanation"] == view.HEAD_EXPLANATION
+            assert preview["restorable_count"] == 1
+
+            # Raise never replaces the identical file, whatever the body offered.
+            status, bad = _post(live, g.event_id, "raise", {"paths": None, "replace_committed": True})
+            assert status == 400 and "error" in bad
+            assert (ws / "same.txt").read_bytes() == committed
+            status, response = _post(live, g.event_id, "raise", {"paths": None})
+            assert status == 200
+            assert (ws / "same.txt").read_bytes() == committed
+            assert (ws / "other.txt").read_bytes() == b"synthetic local edit\n"
+            got = {e["path"]: e for e in response["entries"]}
+            assert got["same.txt"]["outcome"] == "refused_exists"
+            assert got["same.txt"]["replace_committed_used"] is None
+            assert got["same.txt"]["replace_committed_label"] is None
+            assert got["free.txt"]["outcome"] == "restored_verified"
+            assert response["ghost"] is False  # a refused file keeps all_selected_verified false
+            record = manifest_mod.read(g.event_id).restore_records[-1]
+            assert record.replace_committed is False and record.overwrite is False
+
+
+def _p63_bodies() -> st.SearchStrategy[dict]:
+    from crypt_helpers import overwrite_values
+
+    return st.fixed_dictionaries(
+        {"paths": st.none()},
+        optional={"overwrite": st.sampled_from([False]), "replace_committed": overwrite_values},
+    )
+
+
+# Feature: crypt-dashboard, Property 63: A replace_committed body field other than false is a 400 with no engine call
+@PBT
+@given(data=st.data(), route=st.sampled_from(["preview", "raise"]), body=_p63_bodies())
+def test_property_63_replace_committed_other_than_false_is_a_400_with_no_engine_call(
+    live: Live, raise_store: RaiseStore, data: st.DataObject, route: str, body: dict
+) -> None:
+    """**Validates: Requirements 22.7**"""
+    event_id = data.draw(st.sampled_from(raise_store.event_ids))
+    with use_home(raise_store.home), spy_preview_arguments() as calls:
+        status, _h, raw = request(
+            live,
+            "POST",
+            f"/api/graves/{event_id}/{route}",
+            headers=_json_post_headers(live),
+            body=json.dumps(body).encode("utf-8"),
+        )
+    if "replace_committed" in body and body["replace_committed"] is not False:
+        assert status == 400
+        assert calls == []
+        assert "error" in json.loads(raw)
+        assert "replace_committed" in json.loads(raw)["error"]
+    else:
+        assert status == 200
+        # restore is only ever asked with replace_committed false.
+        assert all(c["replace_committed"] is False for c in calls if c["fn"] == "restore")
+        assert calls[0]["replace_committed"] is False
+        assert [c["fn"] for c in calls] == (["restore"] if route == "raise" else ["preview", "preview"])
+
+
+class TestReplaceCommittedGateExamples:
+    @pytest.mark.parametrize("value", ["true", True, 1, 0, None, "false", [], {}])
+    @pytest.mark.parametrize("route", ["preview", "raise"])
+    def test_non_false_values_are_refused_before_any_engine_call(
+        self, live: Live, raise_store: RaiseStore, route: str, value: Any
+    ) -> None:
+        with use_home(raise_store.home), spy_preview_arguments() as calls:
+            status, _h, _raw = request(
+                live,
+                "POST",
+                f"/api/graves/{raise_store.event_ids[0]}/{route}",
+                headers=_json_post_headers(live),
+                body=json.dumps({"paths": None, "replace_committed": value}).encode(),
+            )
+        assert status == 400
+        assert calls == []
+
+    def test_an_unauthorized_request_with_replace_committed_true_is_still_gated_first(
+        self, live: Live, raise_store: RaiseStore
+    ) -> None:
+        with use_home(raise_store.home), spy_preview_arguments() as calls:
+            status, _h, _raw = request(
+                live,
+                "POST",
+                f"/api/graves/{raise_store.event_ids[0]}/raise",
+                headers={"Origin": "http://evil.example", "Content-Type": "application/json"},
+                body=b'{"paths": null, "replace_committed": true}',
+            )
+        assert status == 403
+        assert calls == []
+
+
+# Feature: crypt-dashboard, Property 64: Live responses carry no export banner and no file content
+@PBT
+@given(
+    contents=st.lists(st.binary(min_size=12, max_size=40), min_size=1, max_size=3, unique=True),
+    route=st.sampled_from(["preview", "raise"]),
+    preexisting=st.booleans(),
+)
+def test_property_64_responses_hold_no_file_content_and_no_banner(
+    live: Live, scratch_base: Path, contents: list[bytes], route: str, preexisting: bool
+) -> None:
+    """**Validates: Requirements 8.2, 22.2, 23.4, 24.6**"""
+    from crypt_helpers import scratch_store
+
+    marker = b"SYNTHETIC-MARKER-"
+    files = {f"m/f{i}.bin": marker + data for i, data in enumerate(contents)}
+    with scratch_store(scratch_base) as syn:
+        g = syn.add_grave(files)
+        if preexisting:
+            for path, data in files.items():
+                target = syn.workspace / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(marker + b"existing " + data)
+        outputs = [
+            request(live, "GET", "/api/graves")[2],
+            request(live, "GET", f"/api/graves/{g.event_id}")[2],
+            request(
+                live, "POST", f"/api/graves/{g.event_id}/{route}",
+                headers=_json_post_headers(live), body=b'{"paths": null}',
+            )[2],
+            request(live, "GET", f"/api/graves/{g.event_id}")[2],  # after a possible raise
+        ]
+    for raw in outputs:
+        text = raw.decode("utf-8")
+        assert marker.decode() not in text
+        assert view.EXPORT_BANNER_TEXT not in text
+        assert "banner_text" not in text
+        assert not any(d in text for d in ("\u2014", "\u2013"))
+    listing = json.loads(outputs[0])
+    assert listing["graves"][0]["epitaph"]
+    detail = json.loads(outputs[3])
+    assert detail["epitaph"] == listing["graves"][0]["epitaph"] or route == "raise"
+
+
+# Feature: crypt-dashboard, Property 65: The epitaph and ghost flag reach the client truthfully
+@PBT
+@given(count=st.integers(min_value=1, max_value=4), skipped=st.integers(min_value=0, max_value=2))
+def test_property_65_epitaph_and_ghost_follow_the_real_restore(
+    live: Live, scratch_base: Path, count: int, skipped: int
+) -> None:
+    """**Validates: Requirements 24.6, 24.7**"""
+    from crypt_helpers import scratch_store
+    from reliquary.manifest import ReasonCode
+
+    files = {f"e/f{i}.txt": f"synthetic {i}".encode() for i in range(count)}
+    with scratch_store(scratch_base) as syn:
+        g = syn.add_grave(files, skipped={f"s/x{i}.bin": ReasonCode.IGNORED for i in range(skipped)})
+        _s, before = get_json(live, f"/api/graves/{g.event_id}")
+        status, response = _post(live, g.event_id, "raise", {"paths": None})
+        _s, after = get_json(live, f"/api/graves/{g.event_id}")
+        _s, listing = get_json(live, "/api/graves")
+
+    noun = "file" if count == 1 else "files"
+    tail = f", {skipped} skipped" if skipped else ""
+    assert before["epitaph"] == f"Here lie {count} {noun}, captured and waiting to be raised{tail}"
+    assert status == 200
+    # Every selected captured file was restored and verified, so the ghost rises.
+    assert response["all_selected_verified"] is True
+    assert response["ghost"] is True
+    assert after["epitaph"] == f"Here lie {count} {noun}, raised and verified"
+    assert [g2["epitaph"] for g2 in listing["graves"] if g2["event_id"] == g.event_id] == [after["epitaph"]]
+    # A second raise refuses every existing file: nothing new is verified, no ghost.
+    with scratch_store(scratch_base) as syn2:
+        g2 = syn2.add_grave(files)
+        (syn2.workspace / "e").mkdir()
+        (syn2.workspace / "e" / "f0.txt").write_bytes(b"synthetic existing")
+        status, again = _post(live, g2.event_id, "raise", {"paths": None})
+    assert status == 200
+    assert again["ghost"] is False

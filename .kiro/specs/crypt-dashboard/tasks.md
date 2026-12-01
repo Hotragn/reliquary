@@ -389,6 +389,24 @@ Key decisions carried from the design:
 - [ ] 11. Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
+- [ ] 12. Local time, restore-field display, snapshot banner and haunted polish
+  - [-] 12.1 Add the data layer in `view.py`, `server.py` and `export.py`, with tests
+    - In `view.py`: read `current_file_matches_head` with fallback to `matches_head` for preview entries (objects or dicts) and `replace_committed_used` for Restore_Entries; add plain labels for every Outcome_Reason including `not_in_head` and `head_unavailable`; add the label "Replaced a file that was identical to the last commit"; add comparison labels ("Identical to the last commit", "Differs from the last commit", "Not compared with the last commit"); add the plain-words explanation in the Raise_Preview when any entry is identical, stating that Raise in the crypt never overwrites and that replacing needs the CLI or MCP server with replace_committed; add the epitaph text per Grave (list summary and detail) following Requirement 24.6; add a `ghost` flag in the Raise response that is true only when `all_selected_verified` is true and at least one entry is `restored_verified`; add the fixed export banner text constant "Static snapshot of real Reliquary trial manifests. Raise is disabled here. Run reliquary crypt locally to restore files."
+    - In `server.py`: the preview route makes one extra `restore.preview` call with `replace_committed` true, used only for the comparison values, and merges them into the entries of the call with `replace_committed` false (outcomes always come from the latter); a failure of the extra call yields null comparison values; `restore.restore` is always called with `replace_committed` false; a `replace_committed` body field other than JSON false gives 400 with no engine call
+    - In `export.py`: write the banner text into `data/graves.json`
+    - Keep every raw timestamp unchanged in all JSON
+    - Add tests in `tests/test_view.py`, `tests/test_server.py` and `tests/test_export.py` (each new Hypothesis test at least 100 examples, tag comment `# Feature: crypt-dashboard, Property N: <title>` with N from 54 upward): comparison fallback and labels, explanation shown if and only if some entry is identical, preview outcomes unaffected by the extra call, `replace_committed` always false for restore, 400 on a non-false body field, epitaph truth and wording, ghost flag condition, banner constant and export data, no file content, no dashes
+    - Do not edit `restore.py`, `manifest.py`, `store.py` or `cli.py`
+    - _Requirements: 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 22.8, 22.9, 22.10, 23.1, 23.3, 24.6, 24.7_
+
+  - [ ] 12.2 Add local time, banner, haunted polish and front-end tests, then run the crypt test files
+    - In `static/js`: format every timestamp in the viewer's local zone with the zone abbreviation using `Date` and `Intl`, as a `time` element with `datetime` and `title` holding the raw UTC value and an accessible description; unparsable values shown raw; render the new restore fields, comparison labels and the explanation text from the view data; render the export banner at the top in Export_Mode only; show the epitaph; show the ghost on the `ghost` flag only, hidden from assistive technology
+    - In `static/index.html` and `static/css/theme.css`: fog layer with slow drift, candle flame states that follow Status with text, headstone-shaped Grave cards with engraved command, moonlit header, subtle grain from CSS or a static file (no `data:` URI), ghost rise; every animation inside `prefers-reduced-motion: no-preference`; NOT_PROTECTED stays unmistakable; contrast of at least 4.5 to 1 for text and 3 to 1 for large text, icons and boundaries, with no text over fog, grain or ghost; system fonts only; assets under 1 MiB
+    - Extend `tests/test_crypt_static.py` (Properties 55 and up): palette contrast for any new tokens, all new animation inside the reduced-motion guard, no dashes or out-of-scope terms, no external URL or `data:` URI, the banner and ghost wiring (structural), and a node-based local-time test that is skipped when node is missing and checks the zone abbreviation and the raw UTC `title`
+    - Run all crypt test files together: `tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`; fix failures caused by this work; report counts
+    - Do not edit `restore.py`, `manifest.py`, `store.py` or `cli.py`
+    - _Requirements: 14.1, 14.6, 15.4, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 21.7, 22.1, 22.4, 22.5, 22.10, 23.1, 23.2, 23.4, 23.5, 24.1, 24.2, 24.3, 24.4, 24.5, 24.8, 24.9, 24.10, 24.11_
+
 ## Notes
 
 - Tasks marked with `*` are optional test tasks and can be skipped for a faster MVP. Core implementation tasks are never optional.
@@ -426,7 +444,9 @@ Key decisions carried from the design:
     { "id": 20, "tasks": ["4.19", "5.18"] },
     { "id": 21, "tasks": ["9"] },
     { "id": 22, "tasks": ["10.1", "10.2"] },
-    { "id": 23, "tasks": ["11"] }
+    { "id": 23, "tasks": ["11"] },
+    { "id": 24, "tasks": ["12.1"] },
+    { "id": 25, "tasks": ["12.2"] }
   ]
 }
 ```

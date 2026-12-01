@@ -247,7 +247,11 @@ def _sort_key(m) -> tuple:
 
 
 def _list_data(manifests: list, export_time: str, redacted: bool, skipped: int) -> dict:
-    """The list file: the live list shape plus the export metadata."""
+    """The list file: the live list shape plus the export metadata.
+
+    ``banner_text`` is the fixed snapshot banner defined in ``view.py``, so the
+    front end renders it from data (Requirement 23.3). Raw UTC times are kept.
+    """
     listing = view.to_grave_list(manifests, None, view.MAX_LIMIT)
     if listing["total"] > len(listing["graves"]):
         # The live list clamps to 500. An export lists every Grave it wrote.
@@ -261,6 +265,7 @@ def _list_data(manifests: list, export_time: str, redacted: bool, skipped: int) 
     return {
         "export_time": export_time,
         "redacted": redacted,
+        "banner_text": view.EXPORT_BANNER_TEXT,
         "skipped_count": skipped,
         **listing,
     }

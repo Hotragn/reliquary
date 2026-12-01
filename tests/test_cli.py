@@ -335,7 +335,7 @@ def test_restore_replace_committed_preview_and_restore(git_repo, capsys, monkeyp
 
     code, out, _ = run(capsys, "restore", EID, "--preview", "--replace-committed")
     assert code == 0
-    assert "a.txt: restored_verified verified=null matches_head=true replace_committed_used=true" in out
+    assert "a.txt: restored_verified verified=null current_file_matches_head=true replace_committed_used=true" in out
     assert f"note: a.txt: {manifest.IDENTICAL_TO_HEAD_NOTE}" in out
     assert "nothing was written" in out
     assert target.read_bytes() == b"committed bytes\n"
@@ -343,7 +343,7 @@ def test_restore_replace_committed_preview_and_restore(git_repo, capsys, monkeyp
 
     code, out, err = run(capsys, "restore", EID, "--replace-committed")
     assert code == 0, err
-    assert "a.txt: restored_verified verified=true" in out and "matches_head=true" in out
+    assert "a.txt: restored_verified verified=true" in out and "current_file_matches_head=true" in out
     assert "displaced_blob=" in out and f"note: a.txt: {manifest.IDENTICAL_TO_HEAD_NOTE}" in out
     assert target.read_bytes() == b"captured edit bytes\n"
     assert "committed bytes" not in out + err
@@ -354,7 +354,7 @@ def test_restore_replace_committed_refuses_modified_file_with_unchanged_exit_cod
     _git_grave(git_repo, monkeypatch, b"newer uncommitted work\n")
     code, out, _ = run(capsys, "restore", EID, "--replace-committed")
     assert code == 0  # a refusal is not a failure, as before
-    assert "a.txt: refused_exists reason=target_exists verified=false matches_head=false" in out
+    assert "a.txt: refused_exists reason=target_exists verified=false current_file_matches_head=false" in out
     assert "note:" not in out
     assert (git_repo.path / "a.txt").read_bytes() == b"newer uncommitted work\n"
 

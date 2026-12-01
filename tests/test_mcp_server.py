@@ -127,7 +127,12 @@ def test_restore_tool_descriptions_guide_an_agent_to_replace_committed(reliquary
         assert "file bytes only" in d
     assert "preview_restore" in text["restore"] and "byte-identical" in text["restore"]
     assert "saved first" in text["restore"] and "still refused" in text["restore"]
-    assert "matches_head" in text["preview_restore"] and "Nothing is written" in text["preview_restore"]
+    assert "Nothing is written" in text["preview_restore"]
+    for name in ("preview_restore", "restore"):
+        d = text[name]
+        assert "current_file_matches_head" in d and "NOT the captured copy" in d
+        assert "deprecated alias" in d and "matches_head is a deprecated alias" in d
+        assert "uncommitted version" in d and "committed version" in d
 
 
 def test_unknown_method_is_32601(reliquary_home):
@@ -280,7 +285,9 @@ def test_replace_committed_is_passed_through_and_works_end_to_end(git_repo, monk
     preview = tool_payload(call("preview_restore", {"event_id": event_id, "replace_committed": True}))
     assert preview["is_preview"] is True and preview["replace_committed"] is True
     entry = preview["entries"][0]
-    assert entry["matches_head"] is True and entry["outcome"] == "restored_verified" and entry["verified"] is None
+    assert entry["current_file_matches_head"] is True and entry["outcome"] == "restored_verified" and entry["verified"] is None
+    assert entry["matches_head"] is True  # deprecated alias, same value
+    assert preview["head_note"].startswith("The file on disk now is identical to the last commit.")
     assert preview["identical_to_head"] == ["a.txt"]
     assert preview["head_note"] == manifest.IDENTICAL_TO_HEAD_NOTE
     assert (git_repo.path / "a.txt").read_bytes() == head
