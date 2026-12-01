@@ -100,6 +100,41 @@
     return document.createTextNode(text(value));
   }
 
+  /* Every timestamp goes through time.js: local time with the zone, the raw
+     UTC value in datetime and title, and a hidden sentence for screen readers. */
+  function timeValue(raw) {
+    return R.time.element(raw, "not recorded");
+  }
+
+  /* "Outcome reason: plain words (code)". The plain words come from view.py,
+     so a reason is never shown as a raw code only. Old data without a label
+     shows the code. Returns null when there is no reason. */
+  function outcomeReasonNode(code, label, className) {
+    if (typeof code !== "string" || code === "") return null;
+    var shown = typeof label === "string" && label !== "" ? label + " (" + code + ")" : code;
+    return el("span", className || "outcome-reason", "Outcome reason: " + shown);
+  }
+
+  /* The epitaph line comes from view.py. Nothing is invented here. */
+  function epitaphNode(value, tag) {
+    if (typeof value !== "string" || value === "") return null;
+    return el(tag || "p", "epitaph", value);
+  }
+
+  /* Decorative candle. Its flame state follows the Status class of the parent
+     (status-protected, status-partial, status-not-protected,
+     status-nothing-at-risk) in the style sheet. The same state is also stated
+     as text by the candle_text line, so this element carries no information. */
+  function candle() {
+    var wrap = el("span", "grave-candle");
+    wrap.setAttribute("aria-hidden", "true");
+    wrap.appendChild(el("span", "candle-smoke"));
+    wrap.appendChild(el("span", "candle-flame"));
+    wrap.appendChild(el("span", "candle-wick"));
+    wrap.appendChild(el("span", "candle-wax"));
+    return wrap;
+  }
+
   function patternList(ids) {
     var list = asList(ids);
     if (list.length === 0) return document.createTextNode("none recorded");
@@ -125,6 +160,7 @@
     li.setAttribute("data-event-id", text(summary.event_id, ""));
     li.setAttribute("data-status", text(summary.status, ""));
 
+    li.appendChild(candle());
     var head = el("div", "grave-head");
     head.appendChild(statusChip(sv));
     var title = el("h3", "grave-title");
@@ -137,7 +173,7 @@
     li.appendChild(el("code", "grave-command", text(summary.command)));
 
     var meta = el("dl", "grave-meta");
-    meta.appendChild(metaItem("Created (UTC)", plainValue(summary.created_at)));
+    meta.appendChild(metaItem("Created", timeValue(summary.created_at)));
     meta.appendChild(metaItem("Pattern ids", patternList(summary.pattern_ids)));
     li.appendChild(meta);
 
@@ -148,6 +184,8 @@
     li.appendChild(counts);
 
     if (sv.candle_text) li.appendChild(el("p", "candle-text", sv.candle_text));
+    var line = epitaphNode(summary.epitaph);
+    if (line) li.appendChild(line);
     return li;
   }
 
@@ -182,9 +220,17 @@
     wrap.hidden = messages.length === 0;
   }
 
+  // Fallback only, for an export written before banner_text existed.
+  var EXPORT_BANNER_FALLBACK = "Static export, read only. Raise is disabled here.";
+
+  /* The banner is persistent: it has no dismiss control and is never hidden
+     again once shown. First line: banner_text from data/graves.json, verbatim.
+     Second line: the export time in local time and the redaction statement. */
   function renderExportBanner(banner, textNode, meta) {
     var m = isObject(meta) ? meta : {};
-    var when = typeof m.export_time === "string" && m.export_time !== "" ? m.export_time + " (UTC)" : "unknown";
+    textNode.textContent =
+      typeof m.banner_text === "string" && m.banner_text !== "" ? m.banner_text : EXPORT_BANNER_FALLBACK;
+
     var redaction;
     if (m.redacted === true) {
       redaction = "applied";
@@ -193,8 +239,13 @@
     } else {
       redaction = "unknown";
     }
-    textNode.textContent =
-      "Read-only export. Exported at: " + when + ". Redaction of workspace paths: " + redaction + ".";
+    var line = byId("export-banner-meta");
+    if (line) {
+      clear(line);
+      line.appendChild(document.createTextNode("Exported at: "));
+      line.appendChild(R.time.element(m.export_time, "unknown"));
+      line.appendChild(document.createTextNode(". Redaction of workspace paths: " + redaction + "."));
+    }
     banner.hidden = false;
   }
 
@@ -225,6 +276,7 @@
     var sv = isObject(d.status) ? d.status : { value: "", label: "unknown", css_class: "", icon: "" };
     var notProtected = sv.value === "NOT_PROTECTED";
     var panel = el("div", joinClass("status-panel", sv.css_class));
+    panel.appendChild(candle());
     panel.appendChild(statusChip(sv));
     if (sv.candle_text) panel.appendChild(el("p", "candle-text", sv.candle_text));
     if (sv.notice) {
@@ -260,7 +312,7 @@
     dl.appendChild(metaItem("Command", command));
     dl.appendChild(metaItem("Pattern ids", patternList(d.pattern_ids)));
     dl.appendChild(metaItem("Event id", plainValue(d.event_id)));
-    dl.appendChild(metaItem("Created (UTC)", plainValue(d.created_at)));
+    dl.appendChild(metaItem("Created", timeValue(d.created_at)));
     dl.appendChild(metaItem("Workspace", plainValue(d.workspace)));
     dl.appendChild(metaItem("Git root", plainValue(d.git_root)));
     dl.appendChild(metaItem("Effective working directory", plainValue(d.effective_cwd)));
@@ -329,9 +381,8 @@
       var li = fileItem();
       li.appendChild(el("code", "file-path", text(e.path)));
       li.appendChild(el("span", joinClass("recover-label", e.css_class), text(e.label, "")));
-      if (typeof e.outcome_reason === "string" && e.outcome_reason !== "") {
-        li.appendChild(el("span", "outcome-reason", "Outcome reason: " + e.outcome_reason));
-      }
+      var reasonNode = outcomeReasonNode(e.outcome_reason, e.outcome_reason_label);
+      if (reasonNode) li.appendChild(reasonNode);
       if (typeof e.reason_code === "string" && e.reason_code !== "") {
         var why = "Reason code: " + e.reason_code;
         if (typeof e.reason_label === "string" && e.reason_label !== "") why += " (" + e.reason_label + ")";
@@ -365,13 +416,24 @@
     noteNode.textContent = note;
   }
 
+  /* The label for a restore that replaced a file identical to the last commit,
+     shown next to the Outcome. Null unless the recorded value is true. */
+  function replacedNode(entry) {
+    if (entry.replace_committed_used !== true) return null;
+    return el("span", "replaced-label", text(entry.replace_committed_label, "Replaced a file that was identical to the last commit"));
+  }
+
   function restoreEntry(entry) {
     var e = isObject(entry) ? entry : {};
     var box = el("div", "restore-entry");
     box.appendChild(el("code", "file-path", text(e.path)));
     box.appendChild(el("span", "outcome", "Outcome: " + text(e.outcome, "unknown")));
-    if (typeof e.outcome_reason === "string" && e.outcome_reason !== "") {
-      box.appendChild(el("span", "outcome-reason", "Outcome reason: " + e.outcome_reason));
+    var replaced = replacedNode(e);
+    if (replaced) box.appendChild(replaced);
+    var reasonNode = outcomeReasonNode(e.outcome_reason, e.outcome_reason_label);
+    if (reasonNode) box.appendChild(reasonNode);
+    if (typeof e.current_file_matches_head === "boolean") {
+      box.appendChild(el("span", "head-label", text(e.head_label, "")));
     }
     box.appendChild(badge(e.badge));
     box.appendChild(badgeNote(e.badge));
@@ -393,7 +455,9 @@
     records.forEach(function (record) {
       var r = isObject(record) ? record : {};
       var box = el("div", "restore-record");
-      box.appendChild(el("h4", null, "Restore at " + text(r.created_at) + " (UTC)"));
+      var heading = el("h4", null, "Restore at ");
+      heading.appendChild(timeValue(r.created_at));
+      box.appendChild(heading);
       box.appendChild(el("p", "file-meta", "Overwrite flag: " + String(r.overwrite)));
       var summary = summaryText(r.summary);
       if (summary) box.appendChild(el("p", "file-meta", summary));
@@ -406,6 +470,25 @@
       emptyNode.textContent = d.restore_empty_text;
     }
     emptyNode.hidden = records.length > 0;
+    renderHeadNote(d.head_note_export);
+  }
+
+  /* Export mode only: the comparison with the last commit is the recorded one
+     and no live comparison was made. The text comes from view.py. */
+  function renderHeadNote(value) {
+    var note = byId("head-note-export");
+    if (!note) return;
+    var shown = typeof value === "string" && value !== "";
+    note.textContent = shown ? value : "";
+    note.hidden = !shown;
+  }
+
+  /* The epitaph of the open Grave. Static node in index.html, text from view.py. */
+  function renderEpitaph(node, value) {
+    if (!node) return;
+    var shown = typeof value === "string" && value !== "";
+    node.textContent = shown ? value : "";
+    node.hidden = !shown;
   }
 
   function renderDetailHeading(heading, d) {
@@ -418,6 +501,7 @@
      renderRaiseControl so that the caller can keep its own focus and state. */
   function renderDetail(d) {
     renderDetailHeading(byId("detail-heading"), d);
+    renderEpitaph(byId("detail-epitaph"), d.epitaph);
     renderStatusPanel(byId("detail-status"), d);
     renderMeta(byId("detail-meta"), d);
     renderWarnings(byId("detail-warnings"), d.warnings);
@@ -464,9 +548,14 @@
       li.appendChild(el("span", joinClass("recover-label", e.css_class), text(e.label, "")));
       var outcome = "Predicted outcome: " + text(e.outcome, "unknown");
       if (typeof e.outcome_reason === "string" && e.outcome_reason !== "") {
-        outcome += ", reason: " + e.outcome_reason;
+        var shownReason =
+          typeof e.outcome_reason_label === "string" && e.outcome_reason_label !== ""
+            ? e.outcome_reason_label + " (" + e.outcome_reason + ")"
+            : e.outcome_reason;
+        outcome += ", reason: " + shownReason;
       }
       li.appendChild(el("span", "outcome-reason", outcome));
+      li.appendChild(el("span", "head-label", text(e.head_label, "Not compared with the last commit")));
       if (typeof e.reason_code === "string" && e.reason_code !== "") {
         li.appendChild(el("span", "file-note", "Reason code: " + e.reason_code));
       }
@@ -474,6 +563,43 @@
       rows.push({ entry: e, input: input });
     });
     return rows;
+  }
+
+  /* The explanation for files identical to the last commit. The string comes
+     from view.py and is shown verbatim. It is text only: there is no overwrite
+     or replace control anywhere in the crypt. */
+  function renderHeadExplanation(preview) {
+    var block = byId("raise-head-block");
+    var node = byId("raise-head-explanation");
+    if (!block || !node) return;
+    var value = isObject(preview) ? preview.head_explanation : null;
+    var shown = typeof value === "string" && value !== "";
+    node.textContent = shown ? value : "";
+    block.hidden = !shown;
+  }
+
+  /* Decorative ghost for a verified Raise. aria-hidden, no text, and it is
+     removed when its animation ends, or after a fixed time when there is no
+     animation (reduced motion shows a static glyph for that time). The ARIA
+     announcement of the Raise carries the same information. */
+  var GHOST_LIFETIME_MS = 6500;
+
+  function showGhost(slot) {
+    if (!slot) return;
+    clear(slot);
+    var ghost = el("span", "ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    slot.appendChild(ghost);
+    slot.hidden = false;
+    var gone = false;
+    function remove() {
+      if (gone) return;
+      gone = true;
+      if (ghost.parentNode === slot) slot.removeChild(ghost);
+      if (slot.childNodes.length === 0) slot.hidden = true;
+    }
+    ghost.addEventListener("animationend", remove);
+    global.setTimeout(remove, GHOST_LIFETIME_MS);
   }
 
   function renderRaiseWarnings(box, warnings) {
@@ -498,9 +624,10 @@
       var li = el("li", "raise-result");
       li.appendChild(el("span", "file-path mono", text(e.path)));
       li.appendChild(el("span", "outcome", "Outcome: " + text(e.outcome, "unknown")));
-      if (typeof e.outcome_reason === "string" && e.outcome_reason !== "") {
-        li.appendChild(el("span", "outcome-reason", "Outcome reason: " + e.outcome_reason));
-      }
+      var replaced = replacedNode(e);
+      if (replaced) li.appendChild(replaced);
+      var reasonNode = outcomeReasonNode(e.outcome_reason, e.outcome_reason_label);
+      if (reasonNode) li.appendChild(reasonNode);
       li.appendChild(badge(e.badge));
       li.appendChild(badgeNote(e.badge));
       listNode.appendChild(li);
@@ -524,6 +651,8 @@
     renderDetail: renderDetail,
     renderRaiseControl: renderRaiseControl,
     renderRaiseEntries: renderRaiseEntries,
+    renderHeadExplanation: renderHeadExplanation,
+    showGhost: showGhost,
     renderRaiseWarnings: renderRaiseWarnings,
     renderRaiseResults: renderRaiseResults
   };

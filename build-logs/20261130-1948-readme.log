@@ -1,0 +1,78 @@
+[agent] Upgraded /workspace/kiroween/reliquary/.kiro/agents/reliquary-warden.json to the V3 format; the original is saved as /workspace/kiroween/reliquary/.kiro/agents/reliquary-warden.json.bak
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Run Command
+[tool] Fetch URL
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+[tool] remote/web_search_placeholder_unused
+[tool] status: Failed: remote/web_search_placeholder_unused: Tool "remote_web_search_placeholder_unused" is not available.
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I wrote `README.md` at the repo root and added `docs/assets/.gitkeep`. It is 1,480 words by `wc -w`, and the grep for U+2014, U+2013 and U+2212 found nothing. Searching for any non-ASCII character also found nothing, and the banned hype words are absent.
+
+The other modified and untracked files in `git status` were already there before I started, and I didn't touch them.
+
+- **Pattern claims:** I confirmed that the nine hook patterns all pass their `test_pattern_*` tests, running the 160 matching tests in `tests/test_hook.py`. I couldn't run the full suite, so the README cites the log's "1112 passed" at 19:20 and says that date. The six patterns without real Kiro trials are marked as tested only.
+- **Links:** I fetched the Kiro V3 docs, the checkpoint docs (`https://kiro.dev/docs/checkpoints/`) and issue #9206 to confirm the wording and URLs, since the brief gave only one URL. The V3 docs say "Use version control to restore files and /rewind to revisit an earlier turn". That differs slightly from the brief's quote, so I paraphrased.
+- **Install:** I wrote `git clone`, then `pip install -e .`, then `python3 -m reliquary install`. I haven't tested installing the power itself. The README describes what `power/` contains but gives no install command for it.
+- **Wet Ink:** it appears under future work with no numbers, because you asked for numbers only from `RESULTS.md` and `BUILD_LOG.md`.
+- **Hooks:** `.kiro/hooks/` doesn't exist, so the "How Kiro built it" section doesn't claim hooks were used in the build. The custom agent's hook config is mentioned instead.
+- **Screenshot:** the line at `docs/assets/crypt.png` is marked as a placeholder, and the image doesn't exist yet.
+- **Harness note:** `eval/README.md` still says "three trials per type", but the runs used five or six. I used the actual counts.

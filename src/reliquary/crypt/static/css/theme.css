@@ -2,16 +2,20 @@
   Reliquary Crypt theme: engraved stone, candlelight, gothic serif headings.
 
   Rules this file keeps:
-  - Text sits only on solid backgrounds. Decorative candles, fog and masonry
-    live in the banner and in the page margins, never under text.
+  - Text sits only on solid backgrounds. Decorative candles, moon, fog, grain
+    and the ghost live in the header, in the page margins and in text-free
+    slots, never under text. Fog and grain are drawn with CSS gradients only.
   - Status is never shown by color alone: each Status has its own icon,
     border style, border width and text label.
   - All motion (candle flicker, fog drift, reveals, hover easing) is declared
     inside the reduced motion guard near the end of this file.
-  - System font stacks only. No external assets and no image files.
+  - System font stacks only. No external assets, no image files, no data URIs.
   - Measured contrast (WCAG) against --stone-bg: parchment text 14.8,
     muted text 9.5, protected 9.9, partial 9.4, out 5.3, unlit 5.2,
     focus ring 14.8, edge 5.2. Against --stone-slab the lowest is 4.8.
+    Engraved text (--engraved-text) on --stone-slab 11.7, on --stone-bg 12.8,
+    on its recess (--engraved-recess) 13.8. Grain adds at most 0.02 of white
+    to a Grave card, which keeps every accent at 4.5 or better there.
 */
 
 :root {
@@ -32,6 +36,12 @@
 
   --focus-ring: #f1e9d8;
   --on-accent: #17171b;
+
+  /* Engraved text: the command and the epitaph carved into a Grave card. */
+  --engraved-text: #e2d9c3;
+  --engraved-recess: #0d0d10;
+  /* Grain: white at this alpha per layer, two layers, so 0.02 at most. */
+  --grain-alpha: 0.01;
 
   --font-display: "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", "URW Palladio L", "Noto Serif", "DejaVu Serif", "Liberation Serif", Georgia, serif;
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans", "Liberation Sans", Arial, sans-serif;
@@ -62,7 +72,9 @@ body {
   background-image:
     radial-gradient(ellipse at 50% 0%, rgba(232, 180, 77, 0.10), rgba(0, 0, 0, 0) 55%),
     repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, rgba(0, 0, 0, 0) 1px 46px),
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.35) 0 2px, rgba(0, 0, 0, 0) 2px 92px);
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.35) 0 2px, rgba(0, 0, 0, 0) 2px 92px),
+    repeating-conic-gradient(rgb(255 255 255 / var(--grain-alpha)) 0 25%, rgba(0, 0, 0, 0) 0 50%) 0 0 / 3px 3px,
+    repeating-conic-gradient(rgb(255 255 255 / var(--grain-alpha)) 0 25%, rgba(0, 0, 0, 0) 0 50%) 1px 2px / 7px 7px;
   font-family: var(--font-body);
   font-size: 1rem;
   line-height: 1.55;
@@ -140,13 +152,55 @@ ul { margin: 0; padding: 0; }
   outline-offset: 3px;
 }
 
-/* Page shell: solid backing so no text sits over decoration */
+/* Fog: decorative, behind the page, no text and no pointer events. It shows in
+   the margins beside the page and through the moonlit header. Every block that
+   carries text (header, main, footer, banner, cards) has its own solid surface. */
+
+.fog {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fog-layer {
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat-x;
+  background-size: 200% 100%;
+}
+
+.fog-a {
+  opacity: 0.8;
+  background-image:
+    radial-gradient(ellipse 22% 16% at 12% 78%, rgba(176, 186, 208, 0.20), rgba(176, 186, 208, 0) 100%),
+    radial-gradient(ellipse 26% 14% at 58% 90%, rgba(176, 186, 208, 0.16), rgba(176, 186, 208, 0) 100%);
+}
+
+.fog-b {
+  opacity: 0.7;
+  background-image:
+    radial-gradient(ellipse 20% 12% at 30% 45%, rgba(160, 170, 196, 0.14), rgba(160, 170, 196, 0) 100%),
+    radial-gradient(ellipse 24% 13% at 82% 62%, rgba(160, 170, 196, 0.12), rgba(160, 170, 196, 0) 100%);
+}
+
+.fog-c {
+  opacity: 0.6;
+  background-image:
+    radial-gradient(ellipse 30% 10% at 45% 20%, rgba(196, 188, 171, 0.10), rgba(196, 188, 171, 0) 100%),
+    radial-gradient(ellipse 18% 12% at 90% 30%, rgba(196, 188, 171, 0.09), rgba(196, 188, 171, 0) 100%);
+}
+
+/* Page shell: the shell itself is see-through, every child that holds text has a solid surface */
 
 .shell {
+  position: relative;
+  z-index: 1;
   width: min(100%, 62rem);
   margin: 0 auto;
   padding: 0 0 2rem;
-  background: var(--stone-bg);
+  background: transparent;
   border-left: 2px solid var(--stone-edge-dim);
   border-right: 2px solid var(--stone-edge-dim);
   min-height: 100vh;
@@ -162,10 +216,37 @@ ul { margin: 0; padding: 0; }
   padding: 0 12px;
   overflow: hidden;
   background:
+    radial-gradient(ellipse at 85% 0%, rgba(200, 210, 255, 0.16), rgba(0, 0, 0, 0) 55%),
     radial-gradient(ellipse at 50% 100%, rgba(232, 180, 77, 0.28), rgba(0, 0, 0, 0) 65%),
-    linear-gradient(180deg, #0c0c0f 0%, #17171b 100%);
+    linear-gradient(180deg, rgba(12, 12, 15, 0.82) 0%, rgba(23, 23, 27, 0.94) 100%);
   border-bottom: 4px double var(--stone-edge-dim);
   border-radius: 0 0 0 0;
+}
+
+/* The moon: a disc with a soft glow, drawn with gradients. Decorative, no text. */
+
+.banner-moon {
+  position: absolute;
+  top: 12px;
+  right: 9%;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 34%, #fffdf2 0%, #ece8d2 45%, #c9c5ae 100%);
+  box-shadow: 0 0 18px 6px rgba(226, 230, 255, 0.30), 0 0 60px 22px rgba(190, 200, 240, 0.14);
+  pointer-events: none;
+}
+
+.banner-moon::before {
+  content: "";
+  position: absolute;
+  left: 55%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(150, 146, 125, 0.45);
+  box-shadow: -18px -8px 0 -2px rgba(150, 146, 125, 0.35), -6px 14px 0 -3px rgba(150, 146, 125, 0.30);
 }
 
 .crypt-banner::before {
@@ -272,6 +353,14 @@ ul { margin: 0; padding: 0; }
 }
 
 .export-banner p { margin: 0; }
+.export-banner-text { font-weight: 700; }
+.export-banner-meta { margin-top: 0.25rem; font-weight: 400; }
+
+/* Time: the local time is the text, the raw UTC value is one hover or one read away */
+
+.local-time { font-variant-numeric: tabular-nums; }
+time.local-time[title] { text-decoration: underline dotted; text-underline-offset: 0.2em; cursor: help; }
+.local-time-raw { font-family: var(--font-mono); font-size: 0.92em; }
 
 /* Controls */
 
@@ -372,12 +461,16 @@ input[type="checkbox"] {
 
 .grave {
   position: relative;
-  padding: 1.1rem 1rem 1rem;
+  max-width: 40rem;
+  margin-inline: auto;
+  padding: 3.4rem 1rem 1rem;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0) 40%),
+    repeating-conic-gradient(rgb(255 255 255 / var(--grain-alpha)) 0 25%, rgba(0, 0, 0, 0) 0 50%) 0 0 / 3px 3px,
+    repeating-conic-gradient(rgb(255 255 255 / var(--grain-alpha)) 0 25%, rgba(0, 0, 0, 0) 0 50%) 1px 2px / 7px 7px,
     var(--stone-slab);
   border: var(--status-border-width) var(--status-border-style) var(--accent);
-  border-radius: 2rem 2rem 0.4rem 0.4rem;
+  border-radius: 50% 50% 0.4rem 0.4rem / 3.2rem 3.2rem 0.4rem 0.4rem;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
     inset 0 -3px 8px rgba(0, 0, 0, 0.55),
@@ -400,15 +493,192 @@ input[type="checkbox"] {
 
 .grave-open { color: var(--parchment-text); }
 
+/* Engraved command: light text cut into a dark recess. The inset look comes from
+   the shadows only, so the text color keeps its contrast. */
+
 .grave-command {
   display: block;
   margin: 0 0 0.7rem;
   padding: 0.5rem 0.7rem;
-  background: var(--stone-well);
+  color: var(--engraved-text);
+  background: var(--engraved-recess);
   border: 1px solid var(--stone-edge-dim);
   border-radius: 0.3rem;
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.8), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.14), 0 -1px 0 rgba(0, 0, 0, 0.9);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Epitaph: one engraved italic line on a solid surface */
+
+.epitaph {
+  margin: 0.75rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--stone-edge-dim);
+  color: var(--engraved-text);
+  font-family: var(--font-display);
+  font-style: italic;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.12), 0 -1px 0 rgba(0, 0, 0, 0.9);
+}
+
+.epitaph-detail {
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--stone-slab);
+  border: 2px solid var(--stone-edge-dim);
+  border-radius: 0.4rem;
+  font-size: 1.1rem;
+}
+
+/* Candle: decorative, its state also stated as text. Lit and steady for
+   PROTECTED, small and leaning for PARTIAL, a dark wick with smoke for
+   NOT_PROTECTED, a plain unlit stick with no marker for NOTHING_AT_RISK. */
+
+.grave-candle {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  width: 1.2rem;
+  height: 2.6rem;
+  margin-left: -0.6rem;
+  pointer-events: none;
+}
+
+.candle-wax {
+  position: absolute;
+  left: 0.25rem;
+  right: 0.25rem;
+  bottom: 0;
+  height: 1.3rem;
+  background: linear-gradient(90deg, #b9b09a, #f1e9d8 45%, #9a917b);
+  border-radius: 2px 2px 0 0;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.candle-wick {
+  position: absolute;
+  left: 50%;
+  bottom: 1.3rem;
+  width: 2px;
+  height: 0.3rem;
+  margin-left: -1px;
+  background: #2a2a2e;
+}
+
+.candle-flame {
+  position: absolute;
+  left: 50%;
+  bottom: 1.55rem;
+  width: 0.5rem;
+  height: 0.9rem;
+  margin-left: -0.25rem;
+  background: radial-gradient(ellipse at 50% 70%, #fff6cf 0%, #e8b44d 55%, rgba(232, 180, 77, 0) 100%);
+  border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+  box-shadow: 0 0 0.8rem 0.3rem rgba(232, 180, 77, 0.42);
+  transform-origin: 50% 100%;
+}
+
+.candle-smoke {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 1.7rem;
+  width: 3px;
+  height: 1.1rem;
+  margin-left: -1px;
+  background: linear-gradient(0deg, rgba(200, 200, 214, 0.85), rgba(200, 200, 214, 0));
+  border-radius: 3px;
+  transform-origin: 50% 100%;
+  transform: rotate(6deg);
+}
+
+.status-partial .candle-flame {
+  width: 0.34rem;
+  height: 0.55rem;
+  margin-left: -0.17rem;
+  bottom: 1.5rem;
+  box-shadow: 0 0 0.45rem 0.1rem rgba(232, 180, 77, 0.30);
+  transform: rotate(-9deg);
+}
+
+.status-not-protected .candle-flame { display: none; }
+.status-not-protected .candle-smoke { display: block; }
+.status-not-protected .candle-wick { height: 0.45rem; width: 3px; margin-left: -1.5px; background: #000; }
+.status-not-protected .candle-wax { background: linear-gradient(90deg, #4a3836, #7a524d 45%, #3c2d2b); }
+
+.status-nothing-at-risk .candle-flame,
+.status-nothing-at-risk .candle-smoke,
+.status-nothing-at-risk .candle-wick { display: none; }
+.status-nothing-at-risk .candle-wax { background: linear-gradient(90deg, #5c5c63, #7d7d86 45%, #4b4b52); }
+
+/* Ghost: a decorative glyph in a text-free slot. The slot clips it, so it
+   never passes over text. The base style is a static glyph, motion is added
+   only inside the reduced motion guard. */
+
+.ghost-slot {
+  position: relative;
+  height: 6rem;
+  margin: 0 0 1rem;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(190, 200, 240, 0.18), rgba(0, 0, 0, 0) 70%),
+    var(--stone-well);
+  border: 1px solid var(--stone-edge-dim);
+  border-radius: 0.4rem;
+  pointer-events: none;
+}
+
+.ghost {
+  position: relative;
+  display: block;
+  width: 3.2rem;
+  height: 4rem;
+  margin-bottom: 0.4rem;
+  background: linear-gradient(180deg, #f3f5ff, #c9cfe6);
+  border-radius: 50% 50% 0 0 / 55% 55% 0 0;
+  clip-path: polygon(0 0, 100% 0, 100% 86%, 87% 100%, 75% 86%, 62% 100%, 50% 86%, 37% 100%, 25% 86%, 12% 100%, 0 86%);
+  opacity: 0.9;
+}
+
+.ghost::before {
+  content: "";
+  position: absolute;
+  top: 32%;
+  left: 27%;
+  width: 0.42rem;
+  height: 0.55rem;
+  background: #17171b;
+  border-radius: 50%;
+  box-shadow: 1.2rem 0 0 #17171b;
+}
+
+/* Comparison with the last commit and replaced files */
+
+.head-block {
+  margin: 0.75rem 0;
+  padding: 0.7rem 0.9rem;
+  background: var(--stone-raised);
+  border: 3px double var(--candle-partial);
+  border-radius: 0.3rem;
+}
+
+.head-block-title { margin: 0 0 0.3rem; font-weight: 700; }
+.head-explanation { margin: 0; }
+.head-label { color: var(--parchment-muted); font-size: 0.9rem; }
+
+.replaced-label {
+  align-self: flex-start;
+  padding: 0.15rem 0.6rem;
+  color: var(--parchment-text);
+  font-weight: 700;
+  background: var(--stone-slab);
+  border: 2px dashed var(--candle-partial);
+  border-radius: 0.3rem;
 }
 
 .grave-meta, .meta-list { margin: 0 0 0.7rem; display: grid; gap: 0.5rem; }
@@ -455,11 +725,12 @@ input[type="checkbox"] {
 }
 
 .status-panel {
+  position: relative;
   margin: 0 0 1.5rem;
-  padding: 1rem;
+  padding: 3.4rem 1rem 1rem;
   background: var(--stone-slab);
   border: var(--status-border-width) var(--status-border-style) var(--accent);
-  border-radius: 2rem 2rem 0.4rem 0.4rem;
+  border-radius: 50% 50% 0.4rem 0.4rem / 3.2rem 3.2rem 0.4rem 0.4rem;
 }
 
 .reason-list { list-style: none; display: grid; gap: 0.5rem; margin: 0.75rem 0 0; }
@@ -603,7 +874,7 @@ input[type="checkbox"] {
   h1 { font-size: 1.5rem; }
   .crypt-banner { gap: 12px; }
   .main, .site-header, .site-footer { padding-left: 0.6rem; padding-right: 0.6rem; }
-  .grave { border-radius: 1.25rem 1.25rem 0.4rem 0.4rem; }
+  .banner-moon { right: 5%; }
 }
 
 /* High contrast and forced colors: fall back to system colors */
@@ -654,6 +925,39 @@ input[type="checkbox"] {
   .banner-candle-e::before { animation-duration: 2.7s; animation-delay: -0.3s; }
 
   .crypt-banner::before { animation: fog-drift 40s linear infinite alternate; }
+
+  @keyframes fog-drift-left {
+    from { background-position: 0% 0%; }
+    to   { background-position: 100% 0%; }
+  }
+
+  @keyframes fog-drift-right {
+    from { background-position: 100% 0%; }
+    to   { background-position: 0% 0%; }
+  }
+
+  @keyframes smoke-sway {
+    0%   { transform: rotate(7deg); opacity: 0.85; }
+    50%  { transform: rotate(-7deg) translateY(-4px); opacity: 0.45; }
+    100% { transform: rotate(7deg); opacity: 0.85; }
+  }
+
+  @keyframes ghost-rise {
+    0%   { transform: translateY(90%); opacity: 0; }
+    25%  { opacity: 0.9; }
+    70%  { opacity: 0.8; }
+    100% { transform: translateY(-110%); opacity: 0; }
+  }
+
+  .fog-a { animation: fog-drift-left 110s ease-in-out infinite alternate; }
+  .fog-b { animation: fog-drift-right 150s ease-in-out infinite alternate; }
+  .fog-c { animation: fog-drift-left 200s ease-in-out infinite alternate; }
+
+  .status-protected .candle-flame { animation: candle-flicker 2.2s ease-in-out infinite; }
+  .status-partial .candle-flame { animation: candle-gutter 1.3s ease-in-out infinite; }
+  .status-not-protected .candle-smoke { animation: smoke-sway 3.4s ease-in-out infinite; }
+
+  .ghost { animation: ghost-rise 5s ease-out forwards; }
 
   .status-protected .status-icon { animation: candle-flicker 2.4s ease-in-out infinite; }
   .status-partial .status-icon { animation: candle-gutter 1.3s ease-in-out infinite; }

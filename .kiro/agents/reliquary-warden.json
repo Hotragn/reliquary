@@ -5,15 +5,18 @@
   "mcpServers": {
     "reliquary": {
       "command": "python3",
-      "args": ["-m", "reliquary.mcp_server"]
+      "args": [
+        "-m",
+        "reliquary.mcp_server"
+      ]
     }
   },
   "tools": [
-    "read",
-    "grep",
+    "@reliquary",
     "glob",
-    "shell",
-    "@reliquary"
+    "grep",
+    "read",
+    "shell"
   ],
   "allowedTools": [
     "read",
@@ -23,14 +26,44 @@
     "@reliquary/show_manifest",
     "@reliquary/preview_restore"
   ],
-  "hooks": {
-    "preToolUse": [
-      {
-        "matcher": "execute_bash",
+  "hooks": [
+    {
+      "name": "preToolUse-0",
+      "trigger": "preToolUse",
+      "matcher": "execute_bash",
+      "action": {
+        "type": "command",
         "command": "python3 -m reliquary.hook"
+      },
+      "timeout": 10
+    }
+  ],
+  "resources": [],
+  "includeMcpJson": false,
+  "permissions": {
+    "rules": [
+      {
+        "capability": "fs_read",
+        "effect": "allow"
+      },
+      {
+        "capability": "mcp",
+        "match": [
+          "reliquary/list_graves",
+          "reliquary/preview_restore",
+          "reliquary/show_manifest"
+        ],
+        "effect": "allow"
+      },
+      {
+        "capability": "skill",
+        "effect": "allow"
       }
     ]
   },
-  "resources": [],
-  "includeMcpJson": false
+  "kiroUpgrade": {
+    "revision": 3,
+    "fingerprint": "sha256:f1495d4b3c3d077df2014e060e4e1cf9d45f0ec39313a22f3e12ce9100dfa090",
+    "source": "sha256:c9fb219b377123b3224b5836088852dd2779f8e30dfcf64cf6e33aa08e4ea5c6"
+  }
 }

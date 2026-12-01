@@ -13,11 +13,13 @@ import ast
 import hashlib
 import importlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from datetime import datetime, timezone
 from typing import Any, Iterator
 
 import pytest
@@ -40,7 +42,7 @@ CRYPT_ROOT = Path(__file__).resolve().parent.parent / "src" / "reliquary" / "cry
 STATIC_ROOT = CRYPT_ROOT / "static"
 THEME_CSS = STATIC_ROOT / "css" / "theme.css"
 INDEX_HTML = STATIC_ROOT / "index.html"
-JS_MODULES = ("api.js", "data.js", "render.js", "app.js")
+JS_MODULES = ("api.js", "data.js", "time.js", "render.js", "app.js")
 
 #: Python modules whose string constants are server or UI messages.
 MESSAGE_MODULES = ("server.py", "view.py", "auth.py", "export.py", "redact.py")

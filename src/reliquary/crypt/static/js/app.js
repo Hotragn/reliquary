@@ -113,6 +113,11 @@
     state.view = name;
     byId("list-view").hidden = name !== "list";
     byId("detail-view").hidden = name !== "detail";
+    var slot = byId("ghost-slot");
+    if (slot && name !== "detail") {
+      render.clear(slot); // a ghost never outlives the view it rose in
+      slot.hidden = true;
+    }
   }
 
   // --------------------------------------------------------------- list view
@@ -159,7 +164,9 @@
       } else {
         clearLoadError(loaded.file);
         state.exportList = loaded.data;
-        state.exportMeta = { export_time: loaded.data.export_time, redacted: loaded.data.redacted };
+        state.exportMeta = {
+          export_time: loaded.data.export_time, redacted: loaded.data.redacted, banner_text: loaded.data.banner_text
+        };
         render.renderExportBanner(byId("export-banner"), byId("export-banner-text"), state.exportMeta);
       }
     }
@@ -408,6 +415,7 @@
   function onDialogClosed() {
     if (state.raise === null) return;
     var wasFallback = state.raise.fallback;
+    var ghostDue = state.raise.ghost === true;
     state.raise = null;
     if (wasFallback) {
       var shell = document.querySelector(".shell");
@@ -421,7 +429,10 @@
     byId("raise-nothing").hidden = true;
     byId("raise-close").textContent = "Cancel";
     byId("raise-close").disabled = false;
+    render.renderHeadExplanation(null);
     restoreFocusAfterDialog();
+    // The ghost rises over the Grave once the dialog is out of the way.
+    if (ghostDue && state.view === "detail") render.showGhost(byId("ghost-slot"));
   }
 
   function closeRaiseDialog() {
@@ -449,6 +460,7 @@
       rows: [],
       busy: false,
       done: false,
+      ghost: false,
       fallback: false,
       confirmAllowed: preview.confirm_enabled === true && preview.raise_disabled !== true
     };
@@ -456,6 +468,7 @@
     byId("raise-overwrite-note").textContent =
       typeof preview.existing_files_note === "string" ? preview.existing_files_note : "";
     byId("raise-counts").textContent = typeof preview.counts_text === "string" ? preview.counts_text : "";
+    render.renderHeadExplanation(preview);
     state.raise.rows = render.renderRaiseEntries(byId("raise-entries"), preview, updateRaiseControls);
     render.clear(byId("raise-results"));
     byId("raise-results").hidden = true;
@@ -540,6 +553,7 @@
     }
 
     r.done = true;
+    r.ghost = response.ghost === true; // decorative only, shown when the dialog closes
     var announcement =
       typeof response.announcement === "string" && response.announcement !== ""
         ? response.announcement
