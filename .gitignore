@@ -6,3 +6,4 @@ __pycache__/
 .venv/
 build-logs/.fast-tests-state
 build-logs/.usage-ledger-state
+.firebase/

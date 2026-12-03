@@ -8,6 +8,8 @@ A verified undo layer for AI coding agents. Give your agent permission to do des
 
 Tested on kiro-cli 3.8.0 (V3) on Linux only.
 
+Try the read-only crypt: [https://reliquary-crypt.web.app](https://reliquary-crypt.web.app). Raise is disabled on that page.
+
 ## The problem
 
 Git restores what it tracks. Uncommitted edits and untracked files are not in git, so a `git clean`, `rm -rf` or `git reset --hard` can destroy work that exists nowhere else. These are the sources we rely on:
@@ -42,7 +44,7 @@ These reports show the gap exists. They do not say how often it happens.
 
 *The same grave after Raise. Both files were restored, and each restored file was checked with SHA-256 (file bytes only).*
 
-The static export of the 16 clean-run trial manifests is shown in [01-export-hero.png](docs/img/01-export-hero.png).
+The static export of the 16 clean-run trial manifests is shown in [01-export-hero.png](docs/img/01-export-hero.png). A public, read-only copy of that export is at [https://reliquary-crypt.web.app](https://reliquary-crypt.web.app). Raise is disabled there; run `reliquary crypt` locally to restore files.
 
 ## Install
 
