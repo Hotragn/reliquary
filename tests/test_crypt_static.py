@@ -4202,11 +4202,14 @@ def test_terms_js_sets_aria_state_and_places_the_popover_inside_a_dialog() -> No
 
 
 # Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
-def test_terms_js_never_places_a_control_inside_a_link_button_summary_option_or_label() -> None:
+def test_terms_js_never_places_a_control_inside_a_link_button_summary_option_label_or_heading() -> None:
     code = code_of("terms.js")
     assert 'var FORBIDDEN = "a, button, summary, option, label";' in code
     assert "span.closest(FORBIDDEN)" in function_body("terms.js", "upgrade")
     assert "element.closest(FORBIDDEN)" in function_body("terms.js", "wrapWord")
+    # Requirement 28.7: a heading takes a gloss and no control, tested without a digit in a string.
+    assert "n instanceof global.HTMLHeadingElement" in function_body("terms.js", "inHeading")
+    assert "inHeading(span)" in function_body("terms.js", "upgrade") and "inHeading(element)" in function_body("terms.js", "wrapWord")
     # Both entry points that make a control check the container first.
     assert function_body("terms.js", "upgrade").index("closest(FORBIDDEN)") < function_body("terms.js", "upgrade").index("control(key")
     assert function_body("terms.js", "wrapWord").index("closest(FORBIDDEN)") < function_body("terms.js", "wrapWord").index("control(key")
@@ -4216,37 +4219,46 @@ def test_terms_js_never_places_a_control_inside_a_link_button_summary_option_or_
 def test_story_js_names_every_transition_and_wires_each_control_once() -> None:
     src = (STATIC_ROOT / "js" / "story.js").read_text(encoding="utf-8")
     functions = js_functions(src)
-    for transition in ("start", "next", "back", "close", "replay"):
+    for transition in ("start", "next", "back", "close", "finish", "replay"):
         assert transition in functions, transition
     init = function_body("story.js", "init")
     for control, handler in (
         ("try-demo", "start"), ("story-next", "next"), ("story-back", "back"),
-        ("story-close", "close"), ("story-replay-button", "replay"),
+        ("story-close", "close"), ("story-finish", "finish"), ("story-replay-button", "replay"),
     ):
         assert f'byId("{control}").addEventListener("click", {handler});' in init, control
     # Nothing is wired for a missing or malformed Story.
     assert init.index("if (data === null) return;") < init.index('addEventListener("click"')
-    assert "R.story = { init: init, open: start, close: close, go: go };" in code_of("story.js")
+    assert "R.story = { init: init, open: start, close: close, finish: finish, go: go };" in code_of("story.js")
     # Closed is a state of its own, and Next and Back never leave the range of steps.
     assert "var CLOSED = -1;" in code_of("story.js")
     assert "index < all.length - 1" in function_body("story.js", "next") and "index > 0" in function_body("story.js", "back")
 
 
 # Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
-def test_story_js_disables_back_and_next_by_index_and_moves_focus_after_each_render() -> None:
+def test_story_js_hides_back_and_swaps_next_for_finish_by_index_and_moves_focus_after_each_render() -> None:
     render = function_body("story.js", "render")
-    assert 'byId("story-back").disabled = index === 0;' in render
-    assert 'byId("story-next").disabled = index === all.length - 1;' in render
+    nav = function_body("story.js", "renderNav")
+    assert "renderNav(all.length);" in render
+    assert 'byId("story-back").hidden = index === 0;' in nav
+    assert "var last = index === count - 1;" in nav and 'byId("story-next").hidden = useFinish;' in nav
+    assert "finish.hidden = !useFinish;" in nav and "var useFinish = last && isText(data.finish_label);" in nav
+    # Without a Finish label the last Next stays, disabled, so the old behavior is the fallback.
+    assert 'byId("story-next").disabled = last;' in nav
     # The focus goes to the Step_Heading, after the body and the buttons are in place.
     assert 'var heading = byId("story-step-heading");' in render
-    assert render.index("heading.focus(") > render.index("byId(\"story-next\").disabled") > render.index("runsInto(heading")
+    assert render.index("heading.focus(") > render.index("renderNav(all.length)") > render.index("runsInto(heading")
     assert "heading.focus({ preventScroll: true });" in render
     # Every path to a shown step goes through render.
     assert "render();" in function_body("story.js", "go")
     # Close returns the focus to the Try_Button and removes the highlight.
     closing = function_body("story.js", "close")
-    assert 'byId("try-demo")' in closing and "button.focus()" in closing and "clearHighlight()" in closing
-    assert 'byId("story").hidden = true;' in closing
+    shutting = function_body("story.js", "shut")
+    assert "shut();" in closing and 'byId("try-demo")' in closing and "button.focus()" in closing
+    assert "clearHighlight()" in shutting and 'byId("story").hidden = true;' in shutting
+    # Finish closes the same way and moves the focus to the Words list heading (Requirement 28.19).
+    finishing = function_body("story.js", "finish")
+    assert "shut();" in finishing and 'byId("glossary-heading")' in finishing and "heading.focus(" in finishing
 
 
 # Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
@@ -4264,10 +4276,10 @@ def test_story_js_builds_the_live_text_and_reads_the_motion_query_before_any_tim
     assert "finishReplay(true);" in replay and "finishReplay(false);" in replay
     # Every scrollIntoView call passes a behavior that comes from the query.
     calls = re.findall(r"scrollIntoView\(([^;]*)\);", code)
-    assert len(calls) == 3 and all("behavior: scrollBehavior()" in c for c in calls), calls
+    assert len(calls) == 4 and all("behavior: scrollBehavior()" in c for c in calls), calls
     assert 'reducedMotion() ? "auto" : "smooth"' in function_body("story.js", "scrollBehavior")
     # Timers are collected, so close and a new step cancel them.
-    assert "cancelTimers();" in function_body("story.js", "close") and "cancelTimers();" in function_body("story.js", "render")
+    assert "cancelTimers();" in function_body("story.js", "shut") and "cancelTimers();" in function_body("story.js", "render")
 
 
 # Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
@@ -4474,7 +4486,43 @@ def test_the_strip_is_one_column_at_or_below_40rem_and_three_columns_above() -> 
     assert all(r.decls["grid-template-columns"] in ("minmax(0, 1fr)", "1fr") for r in narrow)
     # The same query stacks the other new rows: figures, story nav and scope row.
     stacked = {s for r in narrow_media(rules) for s in r.selectors}
-    assert {".story-nav", ".list-count-row", ".words-list", "#try-demo", "#scope-toggle"} <= stacked
+    assert {".list-count-row", ".words-list", "#try-demo", "#scope-toggle"} <= stacked
+    assert ".story-nav" not in stacked, "the story nav keeps its row; the 600px query handles it (Requirement 28.20)"
+
+
+# Feature: crypt-dashboard, Property 125: Story navigation follows the step and the viewport
+# Validates: Requirements 28.17, 28.18, 28.19, 28.20
+def test_the_story_nav_is_one_row_of_two_halves_at_or_below_600px() -> None:
+    rules = parse_css(THEME_CSS.read_text(encoding="utf-8"))
+    narrow = [
+        r
+        for r in declarations_for(rules, ".story-nav .btn")
+        if any(re.fullmatch(r"@media \(max-width: 600px\)", at) for at in r.stack)
+    ]
+    assert narrow, "a max-width 600px query styles the story buttons"
+    decls = narrow[0].decls
+    assert decls["flex"].startswith("0 0 calc(50%") and decls["width"].startswith("calc(50%")
+    assert int(re.sub(r"\D", "", decls["min-height"])) >= 44
+    row = [
+        r
+        for r in declarations_for(rules, ".story-nav")
+        if any(re.fullmatch(r"@media \(max-width: 600px\)", at) for at in r.stack)
+    ]
+    assert row and row[0].decls["flex-wrap"] == "nowrap" and row[0].decls["justify-content"] == "flex-end"
+    # Next (or Finish) comes after Back in the document, so with flex-end it sits on the right.
+    html = html_without_comments()
+    nav = html[html.index('class="story-nav"') : html.index("</nav>", html.index('class="story-nav"'))]
+    assert nav.index('id="story-back"') < nav.index('id="story-next"') < nav.index('id="story-finish"')
+
+
+# Feature: crypt-dashboard, Property 125: Story navigation follows the step and the viewport
+# Validates: Requirements 28.17
+def test_a_highlight_step_scrolls_the_stone_nearest_and_never_by_a_visibility_guess() -> None:
+    body = function_body("story.js", "applyHighlight")
+    assert 'if (bringIntoView) stone.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });' in body
+    assert "outsideViewport" not in code_of("story.js")
+    assert "applyHighlight(true)" in function_body("story.js", "render")
+    assert "focus(" not in body, "the highlight never moves keyboard focus"
 
 
 def narrow_media(rules: list[CssRule]) -> list[CssRule]:
@@ -4634,6 +4682,9 @@ TEXT_SURFACE_OF: dict[str, str] = {
     ".story-notice": "--stone-slab",
     ".footer-line": "--stone-bg",
     ".cmd-note": "--stone-bg",
+    ".try-walk": "--stone-slab",
+    ".story-result.story-result-idle": "--stone-slab",
+    ".replay-row .replaced-label": "--stone-well",
 }
 
 #: The stones on both sides of each new boundary: (inside, outside).
@@ -4648,7 +4699,9 @@ BOUNDARY_SURFACES_OF: dict[str, tuple[str, ...]] = {
     ".replay-row": ("--stone-well", "--stone-slab"),
     ".story-highlight": ("--stone-bg", "--stone-slab"),
     ".term-btn": ("--stone-bg", "--stone-slab", "--stone-well"),
-    ".term-btn::before": ("--stone-bg", "--stone-slab", "--stone-well"),
+    ".term-btn:focus-visible": ("--stone-bg", "--stone-slab", "--stone-well", "--stone-raised", "--stone-slab-red"),
+    ".story-fact": ("--stone-well", "--stone-slab"),
+    ".replay-row .replaced-label": ("--stone-well",),
     ".term-popover": ("--stone-raised", "--stone-bg", "--stone-slab", "--stone-well"),
     ".gloss-item": ("--stone-slab", "--stone-bg"),
     ".cmd": ("--stone-well", "--stone-bg"),
@@ -4743,13 +4796,53 @@ def test_every_new_rule_that_sets_color_has_its_background_pair_in_the_table() -
     assert {("--on-accent", "--candle-partial"), ("--parchment-text", "--stone-raised"), ("--parchment-text", "--stone-slab")} <= used
 
 
+# Feature: crypt-dashboard, Property 127: Muted text and small text meet contrast and size
+# Validates: Requirements 28.23
+def test_no_text_size_is_below_12_px() -> None:
+    rules = parse_css(THEME_CSS.read_text(encoding="utf-8"))
+    sized = [(r, r.decls["font-size"]) for r in rules if "font-size" in r.decls]
+    assert len(sized) >= 40, "the scan reaches the whole style sheet"
+    small = []
+    for rule, value in sized:
+        px = css_length_px(value)
+        if px is None:
+            continue
+        # An em value is relative to its parent, which is at least 1rem in every rule that uses it here.
+        if value.endswith("em") and not value.endswith("rem"):
+            px = px * 16
+        if px < 12:
+            small.append((rule.selectors, value))
+    assert small == []
+    # The two sizes the UX review found on the Grave cards are now at the floor.
+    css = THEME_CSS.read_text(encoding="utf-8")
+    assert re.search(r"\.grave \.count-label \{[^}]*font-size: 0\.75rem", css)
+    assert re.search(r"\.grave \.grave-meta dt \{[^}]*font-size: 0\.75rem", css)
+
+
+# Feature: crypt-dashboard, Property 127: Muted text and small text meet contrast and size
+# Validates: Requirements 28.23
+@PBT
+@given(
+    fg=st.sampled_from(["--parchment-muted", "--candle-unlit"]),
+    bg=st.sampled_from(["--stone-bg", "--stone-slab", "--stone-raised", "--stone-well", "--stone-slab-red"]),
+    lift=st.sampled_from([0.0, 0.02, 0.04]),
+)
+def test_muted_text_keeps_4_5_to_1_on_every_stone_even_under_the_card_highlight(fg: str, bg: str, lift: float) -> None:
+    tokens = color_tokens()
+    # The Grave card lays up to 4 percent white over its stone at the top.
+    surface = tuple(round(c + (255 - c) * lift) for c in tokens[bg])
+    assert contrast(tokens[fg], surface) >= TEXT_MIN, (fg, bg, lift)  # type: ignore[arg-type]
+    # The 4 percent figure is the one in the card rule, so the test cannot drift from the style sheet.
+    assert "rgba(255, 255, 255, 0.04)" in THEME_CSS.read_text(encoding="utf-8")
+
+
 # Feature: crypt-dashboard, Property 117: New color pairs meet contrast
 def test_every_new_border_and_outline_color_is_checked_against_the_stones_around_it() -> None:
     rules = guide_css_rules()
     assert unlisted_boundaries(rules, BOUNDARY_PAIRS) == []
     # The highlight outline and the term underline are in the new rules and in the table.
     selectors = {s for r in rules for s in r.selectors}
-    assert {".story-highlight", ".term-btn", ".term-btn::before", ".term-popover", ".site-header.plaque"} <= selectors
+    assert {".story-highlight", ".term-btn", ".term-btn:focus-visible", ".term-popover", ".site-header.plaque"} <= selectors
     # The base focus ring is the one the new controls use: 3 px in --focus-ring, never replaced by a new rule.
     css = THEME_CSS.read_text(encoding="utf-8")
     assert re.search(r":focus-visible\s*\{\s*outline:\s*3px solid var\(--focus-ring\)", css)
