@@ -1,0 +1,36 @@
+# 2026-12-03 04:59:29 EST label=v3demo-tests model=claude-sonnet-5.5
+# prompt: Spec flow step 4 for `.kiro/specs/crypt-dashboard/`: EXECUTE the test tasks 15.12 to 15.30 (the `*` property and structural tests for Properties 100 to 118) from tasks.md, in wave order, one task at a time, marking each `- [x]` when its test passes. Follow each task's bullets (tag comment `# Feature: crypt-dashboard, Property N: <title>`, Hypothesis tests at least 100 examples where input is generated, offline, synthetic data, RELIQUARY_HOME in a temp dir, never the real store). A test task may fix a defect only in the file its bullets allow; report any other defect. Do not edit restore.py, manifest.py, store.py, cli.py, hook.py, detect.py or mcp_server.py. No em dash, en dash or U+2212 in any file you write. When all are done, run the whole suite with `python3 -m pytest tests tools/hooks -q -x -p no:cacheprovider` if that is how this repo runs it (check pyproject and tests/ conventions; also `python3 -m unittest discover -s tools/hooks -t tools/hooks`), and fix failures caused by this work. Print the pass/fail counts, the new test counts per file, and anything you could not do.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+I'll start by looking at the spec, the repo layout, and the test conventions.
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Failed: Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress

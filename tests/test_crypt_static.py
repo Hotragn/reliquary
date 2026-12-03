@@ -1599,7 +1599,8 @@ def test_timestamps_are_wired_through_time_js_in_both_modes() -> None:
 def test_time_js_is_loaded_before_render_js_and_after_nothing_it_needs() -> None:
     html = html_without_comments()
     order = re.findall(r'<script src="static/js/([a-z]+\.js)" defer></script>', html)
-    assert order == ["api.js", "data.js", "time.js", "render.js", "app.js"]
+    # Task 15.6 added terms.js (before render.js) and story.js (after it), see Requirement 27.
+    assert order == ["api.js", "data.js", "time.js", "terms.js", "render.js", "story.js", "app.js"]
 
 
 # ---------------------------------------------------------------------------
@@ -2412,7 +2413,8 @@ def test_plaque_is_a_labelled_region_outside_the_decorative_art() -> None:
     plaque = _tag(page, '<section id="hero-plaque"')
     assert 'role="region"' in plaque and 'aria-label="Summary of recorded commands"' in plaque
     assert "aria-hidden" not in plaque and re.search(r"\shidden\b", plaque), "hidden until the data is loaded"
-    assert page.index('class="crypt-banner"') < page.index("hero-plaque") < page.index("<h1")
+    # Task 15.6: the figures now sit inside the Intro_Plaque, after the heading and the strip.
+    assert page.index('class="crypt-banner"') < page.index("<h1") < page.index("how-strip") < page.index("hero-plaque")
     # The plaque is not inside the aria-hidden sky, and its figures are filled from data by script.
     assert "hero-plaque" not in _element_inner_html(page, '<div class="crypt-banner"')
     assert '<ul id="hero-figures" class="hero-figures plain-list"></ul>' in page
@@ -2622,8 +2624,14 @@ def test_legend_details_has_no_open_attribute_and_keeps_its_summary_and_four_sta
     assert not re.search(r"\sopen\b", tag)
     inner = _element_inner_html(page, '<details id="legend"')
     assert "<summary>What the candle means</summary>" in inner
-    for label in ("PROTECTED", "PARTIAL", "NOT PROTECTED", "NOTHING AT RISK"):
-        assert f"<strong>{label}</strong>" in inner
+    # Task 15.6: each status word is a static Glossary_Term span (Requirement 27.37).
+    for label, key in (
+        ("PROTECTED", "protected"),
+        ("PARTIAL", "partial"),
+        ("NOT PROTECTED", "not_protected"),
+        ("NOTHING AT RISK", "nothing_at_risk"),
+    ):
+        assert f'<strong><span data-term="{key}">{label}</span></strong>' in inner
     # Native details: operable by keyboard with no script involved.
     assert "legend" not in strip_js_comments(read_asset("js/app.js")) and "legend" not in strip_js_comments(read_asset("js/render.js"))
 

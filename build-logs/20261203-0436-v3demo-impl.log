@@ -265,3 +265,98 @@ Desktop strip now ends at 588 px (budget 640); mobile button ends at 551 px (bud
 [tool] status: InProgress
 [tool] status: InProgress
 [tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Tasks 15.1 to 15.11 are implemented and marked `[x]` in `tasks.md`. All 732 tests in the seven crypt test files pass together, and the browser checks passed after a few fixes.
+
+## Files changed
+- **`view.py`:** additions only: `GLOSSARY`, `glossary_view`, `intro_view`, `how_it_works_view`, `footer_view`, `story_record`, `select_story`, `build_story`, `scope_view` and `guide_data`. `replace_committed` is added to the restore-record view, and `to_grave_list` gains the `glossary` key.
+- **`export.py`:** merges `view.guide_data(details)` into `data/graves.json`. It prints "no Grave qualifies for the story" and still exits 0 when nothing qualifies.
+- **Front end:** `index.html` is restructured. `theme.css`, `render.js` and `app.js` are edited. `terms.js` and `story.js` are new.
+- **`server.py`:** untouched (task 15.5). The `/api/graves` route already goes through `view.to_grave_list`, so it returns `glossary` and nothing else of the guide.
+- **Do-not-edit list:** `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` and `mcp_server.py` have no diff.
+- **Tests:** I updated three existing assertions in `tests/test_crypt_static.py` that encoded the old structure. These are the script order, the figures coming after the heading, and the legend status words now being term spans. In `tests/test_view.py` I exempted the new `glossary` key from two first-use and favorable-wording scans, because the glossary defines those words itself.
+- **Scans:** no U+2014, U+2013 or U+2212 in any file I wrote, checked by script. There is no external URL or `data:` URI, and static assets total about 207 KB. `terms.js` and `story.js` have no digit in any string literal and none of the forbidden network or storage calls.
+
+## Story grave chosen
+Event `20261201T003538165344669Z-faebf0f7`, command `git reset --hard && git status --short && echo "clean"`, N = 3 files. It is the newest `git_reset_hard` Grave with a fully verified restore. The recorded restore has overwrite false and `replace_committed` true, so step 4 uses the "swapped" variant.
+
+## Verified in the browser
+I used Chrome through Playwright on a throwaway export of the 16 real manifests. Screenshots are in `/tmp/v3demo/shots`.
+
+| Check | 1280x720 | 390x844 |
+|---|---|---|
+| Hero sentence, Try the demo and strip above the fold | Yes. Strip bottom at 588 px, budget 640 | Yes. Button bottom at 551 px, budget 780. The sentence and button fit; the stacked strip runs below the fold, as the design expects |
+| No horizontal scroll | Yes | Yes, also at 320 px |
+
+- **Try the demo:** it opens step 1 and moves focus to the step heading.
+- **Next:** it walks 6 steps. Back is disabled on the first step and Next on the last. The live region reads "Step 6 of 6: Result and honesty".
+- **Step 2:** the headstone gets an outline and a "Story grave" tag.
+- **Replay the Raise:**
+  - A ghost rises in the slot.
+  - Then three rows appear in recorded order, each with "SHA-256 verified".
+  - The result line reads "3 of 3 files restored, SHA-256 verified (from the record)".
+  - Only GET requests were made, and nothing went to an external host.
+- **Reduced motion:** the ghost is static and all three rows appear at once.
+- **Default list:** it shows only the story grave, with "Showing 1 of 16 graves" and "Show all 16 graves". The toggle keeps focus and switches back. A Status filter shows all Graves of that Status.
+- **Terms:** none are inside a link, summary or button. A popover opens on hover or focus and closes on Escape. The first Tab stop is the skip link, and a deep link to a Grave still opens.
+
+## Fixes made after the first browser run
+- Term buttons were making lines taller, so I removed the extra minimum size from them. The 44 px hit area stays on the `::after`.
+- The heading is smaller and the gate art strip is shorter, which brought the strip inside the budget.
+- Escape reopened the popover because it refocused the control. That is fixed.
+- `app.js` has a local named `data`, which tripped an existing structural test. I renamed it.
+
+## Deviations and gaps
+- `glossary_view()` has an extra `status_keys` map, so the Status chips can find their Glossary key. The design lists only `heading` and `terms`.
+- Each story replay entry also carries `replace_committed_label`.
+- Step 1 does not include the design table's "The agent did not choose it on its own." Property 102 forbids the word "chose", so I kept only "The trial prompt asked for this command."
+- I did not test the popover inside the live Raise dialog, because that needs a live server. The code moves the popover into the open `dialog` as designed.
+- The `*` test tasks 15.12 to 15.30 and 15.31 were not run.
+# exit=0 end 2026-12-03 04:59:16 EST

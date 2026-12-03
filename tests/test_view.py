@@ -360,7 +360,7 @@ def test_not_protected_list_rows_carry_their_status_and_no_favorable_wording(
     # The hero figure "N NOT PROTECTED" (Requirement 25.2) carries the status name by design,
     # like status_view.label, so `hero` is exempt here. Property 80 pins its exact wording.
     for text in _strings(
-        {k: v for k, v in listing.items() if k not in ("graves", "errors", "hero")}
+        {k: v for k, v in listing.items() if k not in ("graves", "errors", "hero", "glossary")}
     ):
         assert not FAVORABLE.search(text), text
 
@@ -2173,7 +2173,9 @@ def view_outputs(draw: Any) -> tuple[str, Any]:
 def authored_strings_of(kind: str, out: dict) -> list[str]:
     if kind == "list":
         grave_text = [t for g in out["graves"] for t in authored_strings_of_summary(g)]
-        rest = {k: v for k, v in out.items() if k not in ("graves", "errors")}
+        # The Glossary (task 15.3) defines Grave and Raise and names PROTECTED itself, so it is the
+        # source of the pairings and is checked by its own properties, not by the first-use scan.
+        rest = {k: v for k, v in out.items() if k not in ("graves", "errors", "glossary")}
         return _strings(rest) + grave_text
     if kind in ("detail_live", "detail_export"):
         return authored_strings_of_detail(out)

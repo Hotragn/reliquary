@@ -426,7 +426,7 @@ Key decisions carried from the design:
   - _Requirements: 26.1, 26.2, 26.3, 26.4, 26.5, 26.6_
 
 - [ ] 15. First-time visitor guide (Requirement 27)
-  - [ ] 15.1 Add the fixed copy, Glossary and restore-record field to `view.py`
+  - [x] 15.1 Add the fixed copy, Glossary and restore-record field to `view.py`
     - In `view.py`: add `replace_committed` (a bool read from `RestoreRecord.replace_committed`) to `_restore_record_view`. This is the only change to an existing structure, and it is additive: nothing is removed or renamed
     - Add `GlossaryTerm`, `GLOSSARY` (grave, manifest, protected, partial, not_protected, nothing_at_risk, raise, sha256, replace_committed, hook, candle, each once, with the term, gloss and one or two sentence definition of the design table), `WORDS_HEADING`, `STORY_STEP_KEYS`, a key table that maps the Status values `NOT_PROTECTED` and `NOTHING_AT_RISK` (and the others) to their Glossary keys, `plain(runs)` and `glossary_view()` returning the one shared object. The Grave and Raise glosses come from `METAPHOR_PAIRINGS`; the Manifest gloss is "the record of one command"
     - Add `intro_view()` (brand line, Intro_Heading, subline, Recorded_On_Line, Try_Button label, exactly as in Requirement 27.5 to 27.8), `how_it_works_view()` (the three titles of Requirement 27.9 and one sentence of at most 30 words each) and `footer_view()` (source line, video line, honest statement, install heading and the three install steps with one plain sentence each)
@@ -439,7 +439,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.3, 27.6, 27.7, 27.8, 27.9, 27.26, 27.31, 27.36, 27.37, 27.42, 27.49, 27.50, 27.53, 27.54, 27.55_
 
-  - [ ] 15.2 Add story selection and the story builder to `view.py`
+  - [x] 15.2 Add story selection and the story builder to `view.py`
     - In `view.py`: `story_record(detail)` (newest restore record with at least one entry where every entry is `restored_verified` and `verified` is true, newest by `created_at` through the existing `_time_key`, ties by later list position), `select_story(details)` (considered means Status `PROTECTED` and a `story_record`; prefer the newest detail whose `pattern_ids` contain `git_reset_hard`, else the newest considered; ties by greater Event_Id; input order never matters), and `build_story(details)`
     - A detail with a missing or malformed `restore_records` is skipped and never raises; when nothing qualifies `build_story` returns `None` and invents nothing
     - `build_story` returns `event_id`, `tag`, `file_count`, the six `steps` in the order `STORY_STEP_KEYS` (heading runs, paragraphs as runs, the `highlight` flag on step 2 only, `code` on step 1, `block` names `manifest`, `restore`, `replay` and `result`), `manifest` (Status, found, captured and skipped parts with labels, one file row per captured file with `path`, `size`, `size_text`, `digest`, `digest_short`), `restore` (restore id, time, `overwrite`, `replace_committed`, `variant` of `swapped`, `written_back` or `overwrite` chosen only from those two values, `facts`, `explanation`), `replay` (button text, the exact notice, `entries` in recorded order with path, outcome, `outcome_text`, `verified`, badge, `replace_committed_used`, `head_label`, and `done_text`) and `result` (`restored`, `total`, text, `sha_scope`, `tested_on`, `pointer`, `covers_all_captured`)
@@ -451,7 +451,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.16, 27.17, 27.18, 27.19, 27.20, 27.26, 27.27, 27.28, 27.29, 27.30, 27.32, 27.35, 27.51, 27.52, 27.53, 27.55_
 
-  - [ ] 15.3 Add scope data, `guide_data` and the live Glossary key to `view.py`
+  - [x] 15.3 Add scope data, `guide_data` and the live Glossary key to `view.py`
     - In `view.py`: `scope_view(details, story)` returning `default` "story", `texts` for `story` ("Showing 1 of N graves"), `all` ("Showing all N graves") and each of the four Status values ("Showing M of N graves", M the true count of that Status), `show_all_label` ("Show all N graves") and `show_story_label` ("Show only the story grave"); `None` when there is no story
     - Add `guide_data(details)` returning exactly the keys `intro`, `how_it_works`, `story`, `scope`, `glossary`, `footer`; `story` and `scope` are `None` when no Grave qualifies, and the other four are always present, including for zero Graves
     - `to_grave_list` adds one key, `glossary` (the same object as `glossary_view()`), and nothing else, so the live list response is otherwise unchanged
@@ -462,7 +462,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.1, 27.2, 27.3, 27.11, 27.19, 27.36, 27.43, 27.44, 27.45, 27.55_
 
-  - [ ] 15.4 Write the guide data into the export in `export.py`
+  - [x] 15.4 Write the guide data into the export in `export.py`
     - In `export.py`: keep the redacted detail dict of every exported Manifest (`_grave_data` already builds it), call `view.guide_data(details)` once and merge the result into `_list_data` next to `hero`, `hero_by_status` and `banner_text`; add no other guide logic
     - When no Grave qualifies, print the single stderr line "no Grave qualifies for the story", keep `story` and `scope` null, and still exit 0
     - Confirm that `_static_assets` copies every file under `static/`, including the new `terms.js` and `story.js`, and that the marker lists them; edit the copy code only if it filters by name
@@ -473,7 +473,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.1, 27.3, 27.4, 27.11, 27.19, 27.20, 27.36, 27.52, 27.54, 27.55_
 
-  - [ ] 15.5 Confirm and finish the Live_Mode glossary pass-through in `server.py`
+  - [x] 15.5 Confirm and finish the Live_Mode glossary pass-through in `server.py`
     - In `server.py`: `GET /api/graves` returns the `glossary` key that `view.to_grave_list` now adds, and none of `story`, `scope`, `intro`, `how_it_works`, `footer`; the root page carries no Visitor_Guide sentence and keeps `#app-intro` and `#raise-button`
     - The expected result is no code change, because the route already passes the list through `view.to_grave_list`. If that holds, leave `server.py` untouched and say so in the task result; edit it only when a defect is found
     - The Raise routes, the token handling and every hardening header stay as they are
@@ -483,7 +483,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.2, 27.36, 27.45, 27.55_
 
-  - [ ] 15.6 Restructure `index.html` for the guide
+  - [x] 15.6 Restructure `index.html` for the guide
     - In `static/index.html`: apply the DOM contract additions of the design: `header#site-header` moves inside `div.hero` as the Intro_Plaque (brand line, `h1#app-title`, `p#app-intro`, subline, recorded line, `div#intro-actions` with `button#try-demo` hidden, `ol#how-strip` hidden, then `section#hero-plaque`, `details#legend` and the noscript), `section#story` (hidden, `aria-labelledby`, `h3#story-step-heading` with `tabindex="-1"`, counter, `button#story-close`, body, `nav.story-nav` with `button#story-back` and `button#story-next`), `div.list-count-row` holding `p#list-count` and `button#scope-toggle` (hidden), `section#glossary` with `dl#glossary-list` before the footer, `div#term-popover` (hidden, `aria-hidden="true"`) as the last child of `body`, and the footer ids
     - The skip link stays the first focusable element. Static Glossary_Terms are written as `span[data-term="KEY"]` outside links, buttons, summaries, options and labels, and every heading that uses a Glossary_Term carries the gloss in parentheses, for example "Manifest (the record of one command)" in `h3#meta-heading`
     - Extend the comment block at the top with every new id and the structure change; script order is `api.js`, `data.js`, `time.js`, `terms.js`, `render.js`, `story.js`, `app.js`, all deferred
@@ -495,7 +495,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.2, 27.5, 27.10, 27.11, 27.12, 27.15, 27.21, 27.22, 27.24, 27.37, 27.40, 27.41, 27.42, 27.43, 27.49, 27.53, 27.54_
 
-  - [ ] 15.7 Create `static/js/terms.js` (Term_Control and Term_Popover)
+  - [x] 15.7 Create `static/js/terms.js` (Term_Control and Term_Popover)
     - Create `static/js/terms.js` exposing `Reliquary.terms = {configure, control, upgrade, wrapWord, closeAll}` and implement the Term state machine of the design: `pointerenter`, `pointerleave` (close after `TERM_LEAVE_MS` unless the pointer entered the other element, or the control is focused or pinned), `focus`, `blur`, `click` toggle (pinned), Escape `keydown` in the capture phase with `preventDefault` and `stopPropagation` while open so an enclosing dialog stays open, `pointerdown` outside, `scroll` and `resize` reposition
     - Controls are `button.term-btn[type=button]` with the term as accessible name, `aria-describedby="gloss-def-KEY"` and `aria-expanded` following the state; the popover text is copied from `dd#gloss-def-KEY` with `textContent`, and the popover is `aria-hidden="true"`, `position: fixed`, clamped to the viewport at 320 px, and moved into the open `dialog` ancestor so it shows above the backdrop
     - `upgrade(root)` turns `span[data-term]` into controls only when the key is in the Glossary, and never creates a control inside `a`, `button`, `summary`, `option` or `label`; `wrapWord` wraps the first whole-word match only at its fixed call sites; a key that is not in the Glossary never gets a control
@@ -507,7 +507,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.33, 27.37, 27.38, 27.39, 27.40, 27.47, 27.48, 27.53, 27.54_
 
-  - [ ] 15.8 Add the guide layout, term and story styles to `theme.css`
+  - [x] 15.8 Add the guide layout, term and story styles to `theme.css`
     - In `static/css/theme.css`: Intro_Plaque (solid `--stone-slab`, carved border, overlaps the gate art by a negative top margin), brand line, `h1` at `2rem` (clamp from 1.25rem at 390 px), subline, recorded line, `#try-demo` (min 44 px high, full width on narrow screens), `.how-strip` (3 columns with `minmax(0, 1fr)`, one column at or below 40rem), story panel (`max-width: 48rem`), `.story-code`, `.story-card`, `.story-files`, replay rows (path line, then outcome and badge line), `.story-ghost-slot` (fixed height, `overflow: hidden`), `.story-highlight` (3 px outline in `--candle-partial`) and `.story-tag`, `#scope-toggle`, `.term-btn` (dotted underline and a small "?" shape so the marker is not color only, 44 by 44 hit area from a positioned `::after`), `.term-popover`, `.words`, footer install list
     - Reuse the existing color tokens so no new pair needs tuning (plaque text on `--stone-slab`, muted text, `--stone-edge` boundaries, `--candle-partial` underline and focus ring, popover on `--stone-raised`); every new rule that sets `color` sits on a background that is in the table of task 15.29
     - Every new `animation`, `transition`, `@keyframes` and `scroll-behavior` (row reveal, ghost rise, popover fade, smooth scroll) lives inside the existing `@media (prefers-reduced-motion: no-preference)` block; outside it a row is simply shown and the ghost is a static shape
@@ -520,7 +520,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.5, 27.13, 27.14, 27.28, 27.34, 27.38, 27.39, 27.46, 27.47, 27.48, 27.54_
 
-  - [ ] 15.9 Add guide, term and glossary rendering to `render.js`
+  - [x] 15.9 Add guide, term and glossary rendering to `render.js`
     - In `static/js/render.js`: `renderGuide(list, mode)` renders only what the data carries; a missing or malformed key removes only its part (Requirement 27.4) and no replacement text is invented. In Export_Mode: set `h1#app-title` from `intro.heading`, hide `#app-intro`, fill brand line, subline, recorded line, show `#try-demo` only when `story` is not null, render `ol#how-strip` from the runs, and render the footer (source, video, honest statement, install list as `code.cmd` and `span.cmd-note`, no hyperlink)
     - Add the helper that builds DOM from runs (text nodes, `code`, and `terms.control` for a `term` run) for use by `story.js`; render `section#glossary` from `list.glossary` in both modes (`dt#gloss-term-KEY` with the gloss in a `span.plain-term`, `dd#gloss-def-KEY`) and call `terms.upgrade` on the page
     - Run-time terms: Status chips and legend items and the hero figure "NOT PROTECTED" via `terms.control` keyed by the Status through the view key table, except inside a link; `terms.wrapWord` for "Candle" in `p.candle-text`, "SHA-256" in `p.badge-note` and "replace_committed" in `p#raise-head-explanation`; the badge element keeps its exact text and markup (Property 20)
@@ -533,7 +533,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.11, 27.12, 27.37, 27.40, 27.41, 27.42, 27.49, 27.50, 27.53_
 
-  - [ ] 15.10 Create `static/js/story.js` (Story, replay and highlight)
+  - [x] 15.10 Create `static/js/story.js` (Story, replay and highlight)
     - Create `static/js/story.js` exposing `Reliquary.story = {init, open, close, go}` and the named transitions `start`, `next`, `back`, `close`, `replay` of the design: Next and Back cancel timers and set the replay to idle; at the ends the matching button has the `disabled` attribute; Close cancels timers, removes the ghost and highlight, hides the panel and returns focus to `#try-demo`
     - Render of a step builds `h3#story-step-heading` from the heading runs, the counter "Step " + number + " of " + count, the paragraphs, `pre.story-code > code`, and the one `block` (manifest card with a `title` of the full digest on each digest, restore facts with a Term_Control for `replace_committed`, replay block, result block); the highlight (`story-highlight`, `aria-current`, `span.story-tag` with the `story.tag` text) is set only for a step with `highlight` and cleared otherwise; the step text comes from the data and `story.js` holds no sentence apart from "Step" and "of"
     - After each render call `focus()` on the Step_Heading, then write the live text "Step i of n: " + plain heading into `#live-region` (cleared first, set on the next task so equal texts are announced again); when the headstone is outside the viewport use `scrollIntoView({block: "nearest", behavior})` with `behavior` chosen from `matchMedia("(prefers-reduced-motion: reduce)")`, and never move focus to the headstone
@@ -546,7 +546,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.10, 27.21, 27.22, 27.23, 27.24, 27.25, 27.26, 27.28, 27.31, 27.32, 27.33, 27.34, 27.35, 27.48, 27.53, 27.54_
 
-  - [ ] 15.11 Wire the guide, the story and the scope control in `app.js`
+  - [x] 15.11 Wire the guide, the story and the scope control in `app.js`
     - In `static/js/app.js`: after the list file loads, read `intro`, `how_it_works`, `story`, `scope`, `glossary` and `footer` and call `render.renderGuide`; do this only when `state.mode` is `export`, except `glossary`, which is rendered in both modes; call `story.init` only in Export_Mode; a failed or missing key removes only its part
     - Implement the scope state machine of the design: initial `scope` is `story` when the mode is `export` and `story` is not null, else `all`; a non-empty filter sets `scope` to `all`; clearing the filter leaves the scope unchanged; the toggle switches between `story` and `all` and resets the filter and the select to empty; the list shows the Story_Grave summary alone when `scope` is `story`, else the Graves that match the filter; `#list-count` text is `scope.texts.story`, `scope.texts.all` or `scope.texts[filter]`; the toggle text is `show_all_label` or `show_story_label`; the toggle keeps focus when pressed and `#scope-toggle` stays `hidden` outside Export_Mode
     - A deep link `#/grave/ID` opens any Grave whatever the scope and Back returns to the list in the current scope; the hero figures stay those of the whole export or of the chosen Status; in Live_Mode `scope` is always `all`

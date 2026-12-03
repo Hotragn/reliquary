@@ -130,14 +130,14 @@
      when pressed, because only its text changes. */
   function updateScopeToggle() {
     var button = byId("scope-toggle");
-    var data = state.scopeData;
+    var scope = state.scopeData;
     var usable =
       state.mode === "export" &&
-      data !== null &&
-      typeof data.show_all_label === "string" &&
-      typeof data.show_story_label === "string";
+      scope !== null &&
+      typeof scope.show_all_label === "string" &&
+      typeof scope.show_story_label === "string";
     button.hidden = !usable;
-    if (usable) button.textContent = state.scope === "story" ? data.show_all_label : data.show_story_label;
+    if (usable) button.textContent = state.scope === "story" ? scope.show_all_label : scope.show_story_label;
   }
 
   function scopeCountText() {
