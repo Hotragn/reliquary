@@ -95,3 +95,110 @@ Now view.py (key sections), export.py, and the JS.
 [tool] status: InProgress
 [tool] status: InProgress
 [tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I added Requirement 27, the glossary terms it needs, and a new design.md section. I didn't write tasks.md or touch any code, and I ran no tests, since nothing runnable changed. The only edits are `requirements.md` and `design.md`.
+
+The `requirements.md` changes are the Introduction modes paragraph, 22 new Capitalized_Snake_Case glossary terms, and Requirement 27 with 55 numbered acceptance criteria. The new design.md section also covers the data shape, copy tables, state machines, layout budgets, a manual-review list and rollout. I updated the module layout, the Overview and the Testing Strategy to match.
+
+## Requirement 27 (printed in full above)
+
+## New correctness properties (Property 100 to 118, provisional test sub-tasks 15.1 to 15.19)
+
+**`tests/test_view.py`**
+- 100 Story selection is deterministic and correct
+- 101 Story values come only from the Story_Grave's data
+- 102 Story steps are complete and honest
+- 103 Replay and result mirror the Story_Record
+- 104 Scope texts match the counts
+- 105 The Glossary is complete, single-sourced and plain
+- 106 Guide copy wraps every Glossary_Term in a term run
+- 107 Fixed copy is exact and the install steps are real
+
+**`tests/test_export.py`**
+- 108 The export carries the Guide_Data faithfully
+- 109 The Guide_Data holds no file content and no workspace path
+- 110 Guide copy has no forbidden characters, URLs or out-of-scope words
+
+**`tests/test_server.py`**
+- 111 Live_Mode carries the Glossary and nothing else of the guide
+
+**`tests/test_crypt_static.py`** (structural)
+- 112 The guide DOM contract is present and safe by default
+- 113 Static terms are marked and headings carry the gloss
+- 114 Guide copy lives only in `view.py`, and the story script is offline and write free
+- 115 The term, story and scope state machines are implemented as specified
+- 116 New CSS respects motion, target size and reflow
+- 117 New color pairs meet contrast
+- 118 The asset budget and the scans include the new files
+
+Properties 100 to 111 are Hypothesis or example tests. The remaining seven are structural. The behaviors that need manual browser review are listed in the design.
+
+## Judgment calls to confirm
+
+- **The intro, Story and footer extras are Export_Mode only.** "Real recorded Kiro trials" and "the agent was asked" would be false for a developer's own Store. Live_Mode gets only the Glossary, term controls and Words list, and its Raise control is untouched. So your "replay stays labeled in live mode" clause holds because Live_Mode has no replay. Say so if you want a replay in Live_Mode.
+- **The Try_Button comes before the How_It_Works_Strip in document order**, not after it. A stacked strip would push the button below the fold at 390x844.
+- **Story selection and Redaction.** The Story is built from the already-redacted exported Grave details, so it inherits Redaction. If a Grave has several qualifying restore records, the Story uses the newest one.
+- **One additive field in `view.py`.** `replace_committed` is added to the restore-record view, because the exported data doesn't carry it today. The hosted demo needs a re-export and redeploy to get it.
+- **Step 4's "fresh agent never told about Reliquary" can't be proven from a manifest.** It comes from the trial protocol in `eval/README.md`. Property 107 reads that file so the copy is flagged for review if the protocol changes.
+
+`design.md` line 219 already had an em dash, in the recoverability table. I left it alone because it wasn't part of this change.
+# exit=0 end 2026-12-03 04:31:25 EST

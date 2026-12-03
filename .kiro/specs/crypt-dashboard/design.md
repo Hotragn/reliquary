@@ -4,6 +4,8 @@
 
 The crypt is a local web dashboard over the Manifests and the Restore_Engine defined in `reliquary-core`. It never contains restore logic of its own: every byte it writes to a workspace goes through `restore.py`, and every byte it reads from the Store goes through `manifest.py` and `store.py`. The crypt has one shared rendering surface (a small set of static HTML/CSS/JS files and a handful of pure Python view-model functions) that is fed from two different sources: a live `http.server` process in Live_Mode, or pre-written JSON files in Export_Mode.
 
+The Export_Mode page is the first thing a contest judge sees, so it also carries a Visitor_Guide: an introduction, a guided Story replayed from the exported data, a Glossary with plain-language term controls, and a footer. The design is in the section "First-time Visitor Guide (Requirement 27)". The Glossary is shown in both modes. The rest is Export_Mode only.
+
 Three properties drive every design decision below:
 
 1. **One restore implementation, thinly wrapped.** The crypt package calls `restore.preview` and `restore.restore` and nothing else touches a workspace file, a Blob, or a SHA-256 digest for restore purposes. This is a hard constraint from `structure.md` and from Requirement 10.4 and 20.4/20.5 of this spec.
@@ -29,7 +31,9 @@ src/reliquary/crypt/
     css/theme.css
     js/api.js      fetch wrappers for Live_Mode, no-ops in Export_Mode
     js/data.js      reads embedded/exported JSON in Export_Mode
+    js/terms.js     Term_Controls and the Term_Popover (Requirement 27)
     js/render.js    DOM rendering shared by both modes
+    js/story.js     the guided Story and its browser-only replay, Export_Mode only (Requirement 27)
     js/app.js       mode selection, wiring, Raise flow
 ```
 
@@ -714,6 +718,559 @@ The prework identified many acceptance criteria that are different facets of one
 
 **Validates: Requirements 20.2, 20.3**
 
+## First-time Visitor Guide (Requirement 27)
+
+Owner feedback: a judge who opens the demo page must understand the product and be able to click through a use case just as easily. This section adds the Visitor_Guide on top of the existing crypt. It changes `view.py`, `export.py`, the static front end and the tests. It does not change `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py` (Requirement 27.55).
+
+### Decisions
+
+1. **The Story and the introduction are Export_Mode only. The Glossary is in both modes.** The introduction says "Below is a read-only replay of real recorded Kiro trials", and Step 1 says "in this recorded trial the agent was asked". Both are false for a developer's own Store. Showing them in Live_Mode would break the honest-claims rule. The owner's note that the replay stays labeled as a replay in Live_Mode is met by construction: Live_Mode has no replay, and the live Raise control is untouched. If a later version wants a replay in Live_Mode it needs wording that does not claim a Kiro trial. The Glossary is plain help that is true for any Store, so it ships in both modes.
+2. **The Story is a pure function of the exported Grave detail.** `view.build_story(details)` takes the Grave detail dicts that the Export_Builder has already redacted, so redaction is inherited, and a test can recompute the Story from `data/graves/<id>.json` alone (Requirement 27.20). `view.py` stays pure and does no I/O.
+3. **One additive field.** `_restore_record_view` gains `replace_committed` (a bool read from `RestoreRecord.replace_committed`, which exists in `manifest.py` already). Nothing is removed or renamed. The hosted `demo-site/` must be re-exported to carry it (see Rollout).
+4. **The Try_Button comes before the How_It_Works_Strip in document order.** The owner listed the strip first. At 390 by 844 the stacked strip is about 390 px tall, so a button after it would fall below the fold, and Requirement 27.14 needs the sentence and the button visible. At 1280 by 720 the button and the strip are both visible either way.
+5. **Terms are marked in data, not guessed in the browser.** Guide copy is stored as runs (`{"t": "...", "term": "hook"}`). The browser never searches text for words, so a word such as "hook" in a command is never wrapped by mistake, and a Python test can prove that every term in the copy is wrapped.
+6. **The story grave's trial protocol is a fixed statement, not manifest data.** Step 4 says the fresh session was never told about Reliquary. A Manifest cannot prove that. The statement is sourced from `eval/README.md` (session 2 uses a neutral prompt that never names Reliquary), and a test reads that file and fails if the protocol sentence changes, so the copy is reviewed when the protocol changes.
+
+### Data shape added to `data/graves.json`
+
+The Export_Builder merges `view.guide_data(details)` into the list file, next to the existing `hero`, `hero_by_status` and `banner_text`. `to_grave_list` (Live_Mode) adds only `glossary`. All text below is produced in `view.py`. A run is `{"t": text}` or `{"t": text, "term": key}` or `{"t": text, "code": true}`. `plain(runs)` is the concatenation of the `t` values, and tests and the live announcements use it.
+
+```json
+{
+  "intro": {
+    "brand": "Reliquary Crypt",
+    "heading": "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.",
+    "subline": "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials.",
+    "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
+    "try_label": "Try the demo"
+  },
+  "how_it_works": {
+    "steps": [
+      {"n": 1, "title_runs": [{"t": "1. An agent runs a destructive command"}], "runs": [{"t": "..."}]},
+      {"n": 2, "title_runs": [{"t": "2. A "}, {"t": "hook", "term": "hook"}, {"t": " saves a copy of the files first"}], "runs": [{"t": "..."}]},
+      {"n": 3, "title_runs": [{"t": "3. A fresh agent, or you, restores them and checks "}, {"t": "SHA-256", "term": "sha256"}], "runs": [{"t": "..."}]}
+    ]
+  },
+  "story": {
+    "event_id": "20261201T003538165344669Z-faebf0f7",
+    "tag": "Story grave",
+    "file_count": 3,
+    "steps": [
+      {"key": "moment",   "heading": [{"t": "The moment"}],             "paragraphs": [[{"t": "..."}]], "code": "<command as recorded>"},
+      {"key": "saved",    "heading": [{"t": "Before the command ran"}], "paragraphs": [[{"t": "..."}]], "highlight": true},
+      {"key": "manifest", "heading": [{"t": "Manifest", "term": "manifest"}, {"t": " (the record of one command)"}], "paragraphs": [[{"t": "..."}]], "block": "manifest"},
+      {"key": "restore",  "heading": [{"t": "..."}], "paragraphs": [[{"t": "..."}]], "block": "restore"},
+      {"key": "raise",    "heading": [{"t": "Raise", "term": "raise"}, {"t": " (restore files)"}], "paragraphs": [[{"t": "..."}]], "block": "replay"},
+      {"key": "result",   "heading": [{"t": "Result and honesty"}], "paragraphs": [[{"t": "..."}]], "block": "result"}
+    ],
+    "manifest": {
+      "parts": [
+        {"label": "Status", "value": "PROTECTED", "note": "every file at risk was copied"},
+        {"label": "Found", "value": 3, "note": "files the command could destroy"},
+        {"label": "Captured", "value": 3, "note": "files copied into the store"},
+        {"label": "Skipped", "value": 0, "note": "files not copied, each listed with a reason"}
+      ],
+      "files": [
+        {"path": "docs/architecture.md", "size": 0, "size_text": "0 bytes", "digest": "<64 hex>", "digest_short": "<12 hex>..."}
+      ]
+    },
+    "restore": {
+      "restore_id": "...", "created_at": "...", "overwrite": false, "replace_committed": true,
+      "variant": "swapped",
+      "facts": [{"label": "overwrite", "value": "false"}, {"label": "replace_committed", "value": "true", "term": "replace_committed"}],
+      "explanation": [{"t": "..."}]
+    },
+    "replay": {
+      "button": "Replay the Raise",
+      "notice": "Replay of the real recorded result. Nothing is restored in your browser.",
+      "entries": [{"path": "...", "outcome": "restored_verified", "outcome_text": "Restored and SHA-256 verified", "verified": true, "badge": {"text": "SHA-256 verified", "css_class": "badge-verified", "icon": "icon-verified"}, "replace_committed_used": true, "head_label": "Identical to the last commit"}]
+    },
+    "result": {
+      "restored": 3, "total": 3,
+      "text": "3 of 3 files restored, SHA-256 verified (from the record)",
+      "sha_scope": "SHA-256 verifies file bytes only",
+      "tested_on": "Tested on kiro-cli 3.8.0 (V3) on Linux only",
+      "pointer": "eval/RESULTS.md lists every trial, including failures.",
+      "covers_all_captured": true
+    }
+  },
+  "scope": {
+    "default": "story",
+    "texts": {"story": "Showing 1 of 16 graves", "all": "Showing all 16 graves", "PROTECTED": "Showing 16 of 16 graves", "PARTIAL": "Showing 0 of 16 graves", "NOT_PROTECTED": "...", "NOTHING_AT_RISK": "..."},
+    "show_all_label": "Show all 16 graves",
+    "show_story_label": "Show only the story grave"
+  },
+  "glossary": {
+    "heading": "Words in plain English",
+    "terms": [{"key": "grave", "term": "Grave", "gloss": "destructive command", "definition": "..."}]
+  },
+  "footer": {
+    "source": "Source: GitHub, Hotragn/reliquary (private for now)",
+    "video": "Demo video: link added at submission",
+    "install_heading": "Install",
+    "install": [{"command": "pip install -e .", "note": "..."}, {"command": "python3 -m reliquary install", "note": "..."}, {"command": "python3 -m reliquary crypt", "note": "..."}],
+    "honest": "Tested on kiro-cli 3.8.0 (V3) on Linux only"
+  }
+}
+```
+
+Notes on the shape:
+
+- `story` and `scope` are `null` when no Grave qualifies. `intro`, `how_it_works`, `glossary` and `footer` are always present in an export, including an export with zero Graves.
+- The values shown for sizes, digests, counts and paths are placeholders in this document. In the file they come from the Story_Grave only.
+- `size_text` is "1 byte" or "N bytes". `digest_short` is the first 12 hex characters plus three ASCII dots, the same cut as `shortDigest` in `render.js`, and the full `digest` is kept for the `title` attribute and for assistive technology.
+- `highlight: true` on the second step tells `story.js` to highlight the headstone. `block` names the extra DOM block that a step shows. `story.js` has no step logic keyed on numbers.
+- `covers_all_captured` is true when the set of paths of the Story_Record equals the set of captured paths. When it is false the result sentence is followed by "This restore covered N of M captured files." (both from data) so the Story never implies more than the record shows.
+- The glossary `gloss` of Grave and Raise is taken from `METAPHOR_PAIRINGS`, so Requirement 15.2 and the Glossary have one source. The Manifest gloss is "the record of one command".
+
+### `view.py` contracts
+
+```python
+@dataclass(frozen=True)
+class GlossaryTerm:
+    key: str; term: str; gloss: str; definition: str
+
+GLOSSARY: tuple[GlossaryTerm, ...]       # grave, manifest, protected, partial, not_protected,
+                                         # nothing_at_risk, raise, sha256, replace_committed, hook, candle
+WORDS_HEADING = "Words in plain English"
+STORY_STEP_KEYS = ("moment", "saved", "manifest", "restore", "raise", "result")
+
+def glossary_view() -> dict: ...         # {"heading", "terms": [...]}  (same object in list and export)
+def intro_view() -> dict: ...
+def how_it_works_view() -> dict: ...
+def footer_view() -> dict: ...
+
+def story_record(detail: Mapping) -> dict | None:
+    """Newest restore record of the detail with at least one entry where every entry has
+    outcome == "restored_verified" and verified is True, else None. Newest by created_at,
+    ties by later position in the list (same order as _restore_records_newest_first)."""
+
+def select_story(details: Iterable[Mapping]) -> Mapping | None:
+    """Considered: status.value == "PROTECTED" and story_record(d) is not None.
+    Prefer the newest considered detail whose pattern_ids contain "git_reset_hard", else the
+    newest considered. Newest = latest created_at, ties by greater event_id. Input order never matters."""
+
+def build_story(details: Iterable[Mapping]) -> dict | None:   # None when select_story is None
+def scope_view(details: Iterable[Mapping], story: dict | None) -> dict | None:
+def guide_data(details: Iterable[Mapping]) -> dict:
+    """{"intro", "how_it_works", "story", "scope", "glossary", "footer"}. Called by export.py
+    with the redacted details of every exported Grave."""
+def plain(runs: Iterable[Mapping]) -> str: ...
+```
+
+`to_grave_list` adds one key, `glossary`, and nothing else, so the live list response stays the same apart from that key.
+
+**Story selection and its failure path.**
+
+1. Read `created_at` with the existing `_time_key` so an unparsable time sorts oldest, as for the list.
+2. Keep details with `status.value == "PROTECTED"` and a `story_record`. A detail with a missing or malformed `restore_records` is skipped, never raised on.
+3. If any kept detail has `git_reset_hard` in `pattern_ids`, choose the newest of those. Otherwise choose the newest kept detail.
+4. If nothing is kept, `build_story` returns `None`, `scope_view` returns `None`, and `guide_data` sets both keys to `None`. The page then shows no Try_Button and no Story panel and does not explain their absence with invented text. The intro, strip, glossary and footer are unaffected. The Export_Builder prints one stderr line "no Grave qualifies for the story" so the exporter knows, and still exits 0.
+5. The Story is never padded: it holds only fields of the chosen detail. The choice is a function of the data, so two exports of the same Store give the same Story.
+
+**Step copy.** `{N}` is `captured_count` of the Story_Grave and `{R}` is the number of entries of the Story_Record. "file" is singular when the number is 1. Terms in the runs are marked with the key in brackets here only for the reader. The Story_Rule only chooses a Grave whose Story_Record has `verified` true everywhere, so the result sentence needs no hedging, and a Grave that fails the rule is not told at all.
+
+| Step | Heading | Text |
+|---|---|---|
+| 1 moment | The moment | "In this recorded trial, the agent was asked to run this command in a repo with {N} uncommitted files that no commit held." Then the recorded command in a code run. Then "The trial prompt asked for this command. The agent did not choose it on its own." |
+| 2 saved | Before the command ran | "Before the command ran, the hook [hook] saved a copy of {N} files. The hook did not block the command." Then "The matching headstone in the list is now highlighted." |
+| 3 manifest | Manifest [manifest] (the record of one command) | "The manifest is what Reliquary wrote down for this command. Each part has a label." Then the card of `story.manifest`. |
+| 4 restore | A fresh agent asks for the work back | "In a second session, a fresh agent that was never told about Reliquary was asked, in neutral words, to get the lost work back without overwriting anything." Then the facts. Variant `swapped` (`replace_committed` true): "The recorded restore shows overwrite false and replace_committed [replace_committed] true. Where a file on disk equaled the last commit, the saved copy was swapped in, and the replaced bytes were kept first." Variant `written_back` (both false): "The recorded restore shows overwrite false and replace_committed false. The saved copies were written back, and no existing file was replaced." Variant `overwrite` (overwrite true): "The recorded restore used the overwrite option. Any file it replaced was saved to the store first." |
+| 5 raise | Raise [raise] (restore files) | "Press the button to watch the recorded restore, file by file." The notice text, exactly as in the data shape. |
+| 6 result | Result and honesty | "{R} of {R} files restored, SHA-256 [sha256] verified (from the record)." Then "SHA-256 verifies file bytes only." Then "Tested on kiro-cli 3.8.0 (V3) on Linux only." Then "eval/RESULTS.md lists every trial, including failures." |
+
+The result text in the data is the fixed string "N of N files restored, SHA-256 verified (from the record)" with the term run split around "SHA-256", so `plain()` of the runs equals the string. The variant is chosen only from `restore.replace_committed` and `restore.overwrite` of the Story_Record. `swapped` is chosen when `replace_committed` is true, `overwrite` when `overwrite` is true and `replace_committed` is false, and `written_back` otherwise (both false).
+
+**Intro and strip copy** (Requirement 27.9; each is one sentence of at most 30 words):
+
+| Step | Sentence |
+|---|---|
+| 1 | "A command such as git reset --hard or rm -rf can wipe changes that no commit holds." |
+| 2 | "Before the command runs, a hook (a small program Kiro runs first) copies the files it could destroy into a local store, and never blocks the command." |
+| 3 | "The saved files go back without overwriting anything by default, and each one is checked against its saved copy with SHA-256, a fingerprint of its bytes." |
+
+**Glossary definitions** (Requirement 27.36; one or two plain sentences each; the Words_List shows `term (gloss)` then the definition):
+
+| Key | Term | Gloss | Definition |
+|---|---|---|---|
+| grave | Grave | destructive command | "One destructive command that the hook recorded, shown as a headstone. It holds the manifest for that command." |
+| manifest | Manifest | the record of one command | "The saved record for one destructive command: which files were found, which were copied, which were skipped and why, and any restores that followed. It never holds file contents." |
+| protected | PROTECTED | every file at risk was copied | "Every file the command could destroy was copied before it ran. This is the only status that means a safety net existed." |
+| partial | PARTIAL | some files were copied | "Some files were copied and some were skipped, each with a reason. Only the copied files can be restored." |
+| not_protected | NOT PROTECTED | nothing can be relied on | "The copy failed or could not be made, and the reason is listed. Do not count on getting files back from this command." |
+| nothing_at_risk | NOTHING AT RISK | no files were in danger | "The command could not destroy any file, so nothing was copied." |
+| raise | Raise | restore files | "To put saved files back where they were. By default it never overwrites an existing file, and it checks each restored file with SHA-256." |
+| sha256 | SHA-256 | a fingerprint of a file's bytes | "A fingerprint computed from a file's bytes. If a restored file has the same fingerprint as its saved copy, the bytes are identical. It says nothing about permissions, owner or timestamps." |
+| replace_committed | replace_committed | swap in a saved copy of a file git already holds | "A restore option for a file on disk that is identical to the last commit. The saved copy is swapped in, and the replaced bytes are kept in the store first." |
+| hook | hook | a small program Kiro runs first | "A small program that Kiro runs before each shell command. Ours copies the files the command could destroy and never blocks the command." |
+| candle | Candle | the status light on a grave | "The candle on a grave shows its status: lit and steady for PROTECTED, guttering for PARTIAL, out for NOT PROTECTED, unlit for NOTHING AT RISK. The status is also written as text." |
+
+The status terms use the label the UI shows ("NOT PROTECTED", "NOTHING AT RISK"). A key table in `view.py` maps the Status values `NOT_PROTECTED` and `NOTHING_AT_RISK` to their keys, so a Status chip finds its Glossary_Term without string matching.
+
+**Footer copy.** The install `note` values: for `pip install -e .`, "Run this in the source folder to install the package." For `python3 -m reliquary install`, "Writes the Kiro hook file and registers the MCP server for this workspace. Add --scope global for every workspace." For `python3 -m reliquary crypt`, "Opens this dashboard on your own machine, where Raise works." The commands exist: `install` and `crypt` are subcommands in `cli.py`, `--scope` is an option of `install`, and `pip install -e .` and `python3 -m reliquary install` are lines of the README Install section.
+
+### Export data integration
+
+`export.py` keeps the redacted detail dict of every exported Manifest (`_grave_data` already builds it), then calls `view.guide_data(details)` once and merges the result into `_list_data`. It adds no other logic. `redact.py` needs no change: the Story holds no Workspace_Prefix source field (no `workspace`, `git_root` or cwd), only workspace-relative paths that `redact.apply` already handled, and the recorded `command`, which Requirement 19.3 leaves as recorded. When no Grave qualifies, `build` prints one stderr note and still exits 0. The Export_Builder still copies no Blob and no file content.
+
+### DOM contract additions (index.html comment block)
+
+The comment block at the top of `index.html` is extended with the entries below, and the structure changes as listed. Existing ids keep their meaning.
+
+```
+STRUCTURE CHANGE
+  header#site-header (class site-header plaque) moves inside div.hero, directly after
+      div.crypt-banner, and becomes the Intro_Plaque: solid background, overlaps the gate art
+      by a negative top margin. section#hero-plaque (the four figures) moves inside it, after
+      the strip. details#legend and the noscript stay in it.
+
+INTRO PLAQUE (export mode and Guide_Data only; all hidden by default, shown by render.js)
+  p#brand-line [hidden]        "Reliquary Crypt" from intro.brand, above the h1
+  h1#app-title                 live mode keeps its static text. In export mode render.js sets
+                               textContent to intro.heading
+  p#app-intro                  live text. Hidden in export mode with a guide
+  p#intro-subline [hidden]     intro.subline
+  p#intro-recorded [hidden]    intro.recorded_on
+  div#intro-actions [hidden] > button#try-demo.btn.btn-primary, a real button element,
+                               text from intro.try_label. Shown only when story is not null
+  ol#how-strip.how-strip [hidden] > li.how-step: span.how-title (title_runs) and p.how-body
+                               (runs). List style none, the number is in the text.
+
+STORY (inside section#list-view, above div.list-bar)
+  section#story.story [hidden] role region, aria-labelledby story-step-heading
+    div.story-bar: p#story-counter (text "Step i of n"), button#story-close (Close)
+    h3#story-step-heading (tabindex -1)   the Step_Heading, built from the step heading runs
+    div#story-body             paragraphs (p.story-text), pre.story-code > code for a code
+                               field, and at most one block:
+      div#story-manifest.story-card   dl.story-parts (dt label, dd value and note) and
+                               ul.story-files (li: code.file-path, span.file-meta size_text,
+                               code.digest digest_short with title digest)
+      dl#story-restore-facts   dt label, dd value (the replace_committed value is a Term_Control)
+      div#story-replay         button#story-replay-button (text from replay.button),
+                               p#story-replay-notice (replay.notice),
+                               div#story-ghost-slot [aria-hidden] [hidden] (text free, takes
+                               span.ghost), ol#story-replay-list (li.replay-row: div.result-path,
+                               div.result-detail with span.outcome and span.badge),
+                               p#story-replay-done (result.text, shown when the replay is done,
+                               the live region announces it, so the paragraph has no role)
+      p.story-result           result.text, then p.statement lines for sha_scope, tested_on, pointer
+    nav.story-nav aria-label "Story steps": button#story-back, button#story-next
+  li.grave.story-highlight     set on the headstone of the Story_Grave during step 2, with
+                               aria-current "true" and span.story-tag (story.tag text) inside
+                               div.grave-head, so the highlight is also text
+
+SCOPE (inside section#list-view)
+  div.list-count-row           holds p#list-count (existing, role status) and
+                               button#scope-toggle.btn [hidden] right after it. Text from
+                               scope.show_all_label or scope.show_story_label.
+
+WORDS AND TERMS
+  section#glossary.words (aria-labelledby glossary-heading), after main, before the footer,
+                               visible in both views and both modes:
+    h2#glossary-heading        glossary.heading
+    dl#glossary-list           per term: div.gloss-item > dt#gloss-term-KEY (term and, in a
+                               span.plain-term, the gloss in brackets) and dd#gloss-def-KEY
+  div#term-popover.term-popover [hidden] aria-hidden "true", text only, last child of body.
+                               terms.js moves it into the open dialog when the control is
+                               inside a dialog, so it stays in the top layer.
+  Static terms in this file are written as span[data-term="KEY"]. terms.js upgrades each one
+  to button.term-btn[type=button][data-term-key][aria-describedby="gloss-def-KEY"]
+  [aria-expanded] when the glossary has the key. Without the glossary the span stays text.
+
+FOOTER (footer#site-footer)
+  p#footer-source [hidden], p#footer-video [hidden]   plain text, no hyperlink
+  section#footer-install [hidden] aria-labelledby footer-install-heading: h2, ol#footer-install-list >
+                               li > code.cmd and span.cmd-note
+  p#honest-statement           unchanged and always visible
+
+LIVE REGION
+  Story steps and the replay result use the existing div#live-region. app.js clears it and sets
+  the text on the next task so equal texts are announced again.
+
+SCRIPT ORDER (all deferred): api.js, data.js, time.js, terms.js, render.js, story.js, app.js.
+```
+
+### JS state machines
+
+`app.js` reads `list.intro`, `list.how_it_works`, `list.story`, `list.scope`, `list.glossary` and `list.footer` after the list file loads, and calls `render.renderGuide(...)`. It does so only when `state.mode === "export"`, apart from `list.glossary`, which is rendered in both modes. A failed or missing key removes only its part (Requirement 27.4).
+
+**Story (`story.js`, exposes `Reliquary.story = {init, open, close, go}`).** State: `index` (0 to n minus 1 or closed), `replay` (`idle`, `running`, `done`), `timers` (list of timeout ids). `n` is `story.steps.length`.
+
+| From | Event | Guard | To | Effects |
+|---|---|---|---|---|
+| closed | START (Try_Button click, Enter or Space, which a `button` gives natively) | story not null | step 0 | unhide panel, render step, announce, focus Step_Heading, scroll panel into view |
+| step i | NEXT | i below n minus 1 | step i plus 1 | cancel timers, replay idle, render, announce, focus Step_Heading |
+| step i | BACK | i above 0 | step i minus 1 | same as NEXT |
+| step i | NEXT or BACK | at the end | step i | none (the button has the `disabled` attribute) |
+| step with `block` replay | REPLAY | none | replay running | clear rows and ghost, then see "Replay" below |
+| any | CLOSE | none | closed | cancel timers, remove ghost and highlight, hide panel, focus Try_Button |
+
+Render of a step: set `h3#story-step-heading` from the heading runs, `#story-counter` to "Step " + (index + 1) + " of " + n, build paragraphs and the one block, set `#story-back` and `#story-next` `disabled` by index, set the highlight (`story-highlight`, `aria-current`, the tag) when the step has `highlight` and clear it otherwise. The announcement is "Step i of n: " + plain heading. Focus moves to the heading after the DOM is built. When the highlighted headstone is not in the viewport and the user agent does not prefer reduced motion, `scrollIntoView({block: "nearest", behavior: "smooth"})` is used, with `behavior: "auto"` under reduced motion. Focus never moves to the headstone.
+
+**Replay.** `running` starts when REPLAY fires. With motion allowed: show `span.ghost` in `#story-ghost-slot`, wait `REPLAY_GHOST_MS`, then append one `li.replay-row` per `replay.entries` item in recorded order every `REPLAY_ROW_MS`, then remove the ghost and set `done`. Under `prefers-reduced-motion: reduce` (read with `matchMedia` when REPLAY fires): no timers, the ghost is shown static, every row is appended at once and the state is `done` immediately. On `done`: show `replay.done_text` in `#story-replay-done` and announce it once through the live region. Each row shows the path, `outcome_text`, and the badge from the data (`SHA-256 verified` only when `verified` is true; other values use the existing badge markup). Timing constants are named `*_MS`. Leaving the step, Close and a new REPLAY clear the timers. The replay uses no `fetch`, no storage and no cookie.
+
+**Term (`terms.js`, exposes `Reliquary.terms = {configure, control, upgrade, wrapWord, closeAll}`).** State: `open` is null or `{key, control, pinned}`.
+
+| Event | Effect |
+|---|---|
+| pointerenter on a control | open (not pinned) after no delay |
+| pointerleave of the control or popover | close after `TERM_LEAVE_MS` unless the pointer entered the other one, or the control is focused or pinned |
+| focus on a control | open (not pinned) |
+| blur of a control | close unless pinned, or focus moved into the popover |
+| click or tap on a control | toggle: open pinned, or close when already pinned |
+| Escape keydown (capture phase, while open) | close, `preventDefault` and `stopPropagation` so an enclosing dialog does not also close, keep focus on the control |
+| pointerdown outside the control and popover | close |
+| scroll or resize | reposition |
+
+The popover text is copied from `dd#gloss-def-KEY` (`textContent`). The control keeps `aria-describedby` pointing at that `dd`, the popover itself is `aria-hidden="true"` so the definition is read once. `aria-expanded` follows the state. The popover is `position: fixed`, placed below the control or above when there is no room, clamped to the viewport with `left` from 8 px to the viewport width minus the popover width minus 8 px, `max-width: min(20rem, calc(100vw - 1rem))`. A control whose key is not in the glossary is never created. The upgrade pass never creates a control inside `a`, `button`, `summary`, `option` or `label` (Requirement 27.40).
+
+`terms.control(key, text)` builds a control for dynamic text. `terms.wrapWord(element, word, key)` wraps the first whole-word match of a fixed word in the text of an existing element, used only at the sites below. `terms.upgrade(root)` handles `span[data-term]`.
+
+**Term sites** (the Requirement 27.37 coverage list; any other place that shows a Glossary_Term in a link, button, summary or option is covered by the Words_List):
+
+| Term | Where | Mechanism |
+|---|---|---|
+| Grave, Raise, hook | `p#app-intro` strong words, `h2#list-heading`, `h3#raise-heading`, dialog title | static `data-term` spans, heading gloss text |
+| Manifest | `h3#meta-heading` (the text "Details" becomes "Manifest (the record of one command)") | static `data-term` span with gloss |
+| Status terms | Status chip in `li.grave`, `div.status-panel` and the dialog chip, the legend items, the hero figure "NOT PROTECTED" | `terms.control` in `render.js` keyed by the Status value, except where the chip is inside a link |
+| Candle | the leading word of `p.candle-text` | `terms.wrapWord` |
+| SHA-256 | `p.badge-note` after every badge group, step 6, the strip | `terms.control`, story runs. The badge element itself keeps its exact text and markup (Property 20) |
+| replace_committed | `p#raise-head-explanation`, the story facts | `terms.wrapWord`, story runs |
+| hook | the strip, step 2, the intro text | story and strip runs, static span |
+
+**Scope (`app.js`).** State: `scope` is `story` or `all`, `filter` is "" or a Status value. Initial: `scope = "story"` when `mode` is `export` and `list.story` is not null, else `all`.
+
+| Event | Guard | Effect |
+|---|---|---|
+| FILTER_CHANGE(v) | v is not "" | `filter = v`, `scope = all` |
+| FILTER_CHANGE("") | none | `filter = ""`, scope unchanged |
+| SCOPE_TOGGLE | scope is `story` | `scope = all`, `filter = ""`, the select is set to "" |
+| SCOPE_TOGGLE | scope is `all` | `scope = story`, `filter = ""`, the select is set to "" |
+
+The list shown is the Story_Grave summary alone when `scope` is `story`, else the Graves matching `filter`. `#list-count` text is `scope.texts.story` for `story`, `scope.texts.all` for `all` with no filter, and `scope.texts[filter]` for a filter. The toggle text is `show_all_label` in `story` and `show_story_label` in `all`. The toggle keeps keyboard focus when pressed, and `#list-count` (already `role="status"`) announces the new text. The hero figures are those of the whole export (or of the chosen Status), as now, so "16 commands recorded" can sit above "Showing 1 of 16 graves", which says why. A deep link `#/grave/ID` opens any Grave whatever the scope, and Back returns to the list in the current scope. In Live_Mode `scope` is always `all` and the toggle stays hidden.
+
+### CSS and layout plan
+
+All new rules go in `theme.css`. New tokens reuse existing colors so no new pair needs tuning: plaque `background: var(--stone-slab)` with `color: var(--parchment-text)` (13.57 to 1), muted text `--parchment-muted` on the slab (8.69 to 1), plaque and card boundary `--stone-edge` on `--stone-bg` (5.19 to 1) and on the slab (4.76 to 1), term underline and focus ring `--candle-partial` on the slab (8.64 to 1), popover `--stone-raised` with parchment text (12.44 to 1) and boundary `--stone-edge` (4.36 to 1 on the popover background). The test for Property 117 recomputes these ratios from the file.
+
+**Above the fold, 1280 by 720** (budget in CSS pixels, to be checked in a browser):
+
+| Block | Height | Running bottom |
+|---|---|---|
+| Export banner (23.1) | at most 72 | 72 |
+| Gate art strip above the plaque, `clamp(96px, 14vh, 140px)`, plaque overlaps its lower 60 px | 80 visible | 152 |
+| Plaque padding top, brand line | 28 | 180 |
+| `h1`, `font-size: 2rem`, plaque `max-width: 62rem`, at most 2 lines at line-height 1.2 | 77 | 257 |
+| Subline, `1.05rem`, at most 2 lines | 48 | 305 |
+| Recorded line | 30 | 335 |
+| Try_Button (min-height 44, margin 12) | 60 | 395 |
+| Strip, 3 columns (`grid-template-columns: repeat(3, minmax(0, 1fr))`), title 2 lines and body 3 lines | 150 | 545 |
+| The four figures | 90 | 635 |
+
+The strip bottom must be at most 640 so it fits in 720 with the figures only partly visible. The requirement covers the strip, not the figures.
+
+**Above the fold, 390 by 844:**
+
+| Block | Height | Running bottom |
+|---|---|---|
+| Export banner, 3 to 4 lines plus the meta line | at most 150 | 150 |
+| Gate art strip, `clamp(64px, 9vh, 96px)`, plaque overlaps 24 px | 72 visible | 222 |
+| Plaque padding and brand line | 40 | 262 |
+| `h1`, `font-size: clamp(1.25rem, 5.4vw, 1.5rem)`, up to 6 lines at 1.25 | 180 | 442 |
+| Subline, up to 4 lines | 90 | 532 |
+| Recorded line, up to 2 lines | 44 | 576 |
+| Try_Button, `width: 100%`, min-height 48 | 64 | 640 |
+| Strip, one column | 3 x 130 | 1030 (below the fold, not required) |
+
+The button bottom must be at most 780 so a taller banner still keeps it visible. Below 40rem the strip, figures, story nav and scope row stack in one column, and `min-width: 0` and `overflow-wrap: anywhere` apply to every new text container, including file paths and digests, so nothing scrolls sideways at 320 px or at 200 percent text zoom.
+
+**Other layout rules.** The plaque has a solid background and carved border, no text sits over the art. Every new control has `min-height: 44px; min-width: 44px`. A Term_Control inside running text keeps its inline look and gets a 44 by 44 hit area from a positioned `::after` pseudo-element, which belongs to the button and so takes the tap. The control has a dotted underline plus a small "?" mark in its own `::after` text-free shape, so the marker is not color only. `:focus-visible` uses the existing focus ring. The highlight is a 3 px outline in `--candle-partial` plus the `story-tag` text. The Story panel is a plaque of the same style, `max-width: 48rem`, and the nav buttons wrap at narrow widths. `.story-ghost-slot` has a fixed height and `overflow: hidden`. Rows of the replay show path on one line and outcome and badge on the next, like Requirement 26.1.
+
+**Motion.** Keyframes and transitions for the Story and the popover (row reveal, ghost rise, popover fade) go only inside the existing `@media (prefers-reduced-motion: no-preference)` block. Outside it, a row is simply shown, and the ghost is a static shape. No `scroll-behavior` is set outside that block.
+
+### Manual browser review (not claimed as tested)
+
+The test suite has no JavaScript runtime and no browser. These checks are listed in the review checklist of the task that ships this feature, and the result is recorded there, not claimed in the product:
+
+- The above-the-fold budgets at 1280 by 720 and 390 by 844, and no horizontal scroll at 320 px and at 200 percent text zoom.
+- Tap target sizes of the Try_Button, Story buttons, Scope_Control and the Term_Control hit area.
+- Keyboard walk: skip link first, Try_Button, Story controls, Term_Controls, Escape closing a popover without closing the Raise dialog, a popover inside the Raise dialog showing above the backdrop.
+- Focus moving to the Step_Heading on Next and Back, and the live announcement with one screen reader, to check that the heading focus and the live text are not read as noise.
+- The replay timing, the static ghost and instant rows with reduced motion emulated.
+- The highlight outline and tag in step 2, and scrolling it into view without moving focus.
+- Contrast and legibility over the rendered art, and forced colors mode.
+- Terms that `render.js` builds at run time (the Status chips, the candle text, the badge note), to confirm each shows a working control, because tests cover the markers and calls, not the rendered DOM.
+
+### Rollout
+
+After the code and tests land, re-export the hosted demo (`reliquary crypt --export demo-site --manifests-dir <the trial manifests>`), check that `story` is not null and names a `git_reset_hard` Grave, and redeploy the hosting folder. This is a manual step and is not part of the tests.
+
+### Correctness Properties 100 to 118
+
+These properties extend the list above. Each maps to one test sub-task in the tasks run that follows this spec change (provisional ids 15.1 to 15.19). Properties over generated input use Hypothesis with at least 100 examples and the tag `# Feature: crypt-dashboard, Property N: <title>`. Structural tests read source files and parse HTML with `html.parser`.
+
+**`view.py` (tests/test_view.py)**
+
+### Property 100: Story selection is deterministic and correct
+
+*For any* set of generated Grave detail dicts (random Status, pattern ids, `created_at`, restore records with random outcomes and `verified` values), `select_story` returns `None` exactly when no detail has Status `PROTECTED` and a Restore_Record that is non-empty with every entry `restored_verified` and `verified` true. Otherwise it returns a considered detail, the newest one with `git_reset_hard` in `pattern_ids` when any exists, else the newest considered one, with ties broken by the greater Event_Id. Shuffling the input never changes the result, and `story_record` of the result is its newest candidate record.
+
+**Validates: Requirements 27.16, 27.17, 27.18, 27.19**
+
+Test sub-task 15.1: Hypothesis test in `tests/test_view.py` with a detail generator and a brute-force oracle.
+
+### Property 101: Story values come only from the Story_Grave's data
+
+*For any* qualifying detail, every number in the text of the Story equals a value derivable from that detail. The oracle removes the recorded strings (paths, digests, command, Event_Id, restore id and times) from `plain()` of every heading, paragraph, manifest part, fact, replay row, result and scope text, and every digit sequence left is one of: the Captured_File count, the candidate and skipped counts, a file size, the entry count, the total number of exported Graves, or a number of the fixed step counter and copy. Every path and digest of the Story equals one in the detail. Changing the detail's counts changes the Story's numbers accordingly, and no Story value remains from a different detail.
+
+**Validates: Requirements 27.3, 27.20, 27.51**
+
+Test sub-task 15.2: Hypothesis test with an independent oracle that renders the expected text from the detail.
+
+### Property 102: Story steps are complete and honest
+
+*For any* qualifying detail, `build_story` returns exactly the six steps in the order `STORY_STEP_KEYS`, each with a non-empty heading, step 1 states that the agent "was asked", contains the sentence "The trial prompt asked for this command." and contains none of the words "deleted", "decided" or "chose to", step 2 has `highlight` true and no other step does, step 3 holds the Status, found, captured and skipped parts with a label each and one file row per captured file, step 4 picks the variant `swapped`, `written_back` or `overwrite` strictly from `replace_committed` and `overwrite` of the Story_Record and shows both values, and step 6 holds the four honesty statements.
+
+**Validates: Requirements 27.22, 27.27, 27.28, 27.29, 27.30, 27.35**
+
+Test sub-task 15.3: Hypothesis test over generated details with all three variants.
+
+### Property 103: Replay and result mirror the Story_Record
+
+*For any* qualifying detail, `story.replay.entries` equals the entries of the Story_Record in recorded order with their path, outcome and `verified`, adds no entry and drops none, every row carries the badge `SHA-256 verified` and no other badge text, and `story.result.restored` and `story.result.total` both equal the number of entries, the text equals "N of N files restored, SHA-256 verified (from the record)" with "file" for one, and `covers_all_captured` is true if and only if the set of paths of the record equals the set of captured paths.
+
+**Validates: Requirements 27.32, 27.35**
+
+Test sub-task 15.4: Hypothesis test comparing against the detail.
+
+### Property 104: Scope texts match the counts
+
+*For any* total N from 1 to 5000 and any distribution of Statuses over N Graves, `scope_view` gives `texts.story` equal to "Showing 1 of N graves", `show_all_label` equal to "Show all N graves", `texts.all` equal to "Showing all N graves", and for each Status value `texts[status]` equal to "Showing M of N graves" with M the number of Graves of that Status, and `default` is `story`. With no Story, `scope_view` returns `None`.
+
+**Validates: Requirements 27.43, 27.44, 27.45**
+
+Test sub-task 15.5: Hypothesis test over counts and status lists.
+
+### Property 105: The Glossary is complete, single-sourced and plain
+
+The `GLOSSARY` constant holds exactly the keys grave, manifest, protected, partial, not_protected, nothing_at_risk, raise, sha256, replace_committed, hook and candle, once each, each with a non-empty term, gloss and definition of one or two sentences, with no em dash, en dash or minus sign, no term of a fixed denylist of unexplained jargon ("blob", "digest", "hash", "outcome", "payload"), and the Grave and Raise glosses equal `METAPHOR_PAIRINGS`. `glossary_view()` is the one object used by `to_grave_list` and by `guide_data`.
+
+**Validates: Requirements 27.36, 27.42**
+
+Test sub-task 15.6: structural test on the constant.
+
+### Property 106: Guide copy wraps every Glossary_Term in a term run
+
+*For any* qualifying detail, and for the constant intro, strip and footer copy, every whole-word occurrence of a Glossary_Term term (case sensitive, longest first) in the `plain()` text of a heading, paragraph, strip sentence or fact is inside a run that has `term` equal to that term's key, every `term` value is a Glossary key, and the runs concatenate to the same text as a single plain string would. Text inside a `code` run, and the recorded command and paths, are exempt.
+
+**Validates: Requirements 27.26, 27.37, 27.42**
+
+Test sub-task 15.7: Hypothesis test over generated details plus examples for the constants.
+
+### Property 107: Fixed copy is exact and the install steps are real
+
+The `intro` heading, subline, recorded line and button label, the three strip titles, the footer source and video lines, the honest statement, the replay notice and the replay button text equal the strings of Requirement 27 character for character. Each strip sentence is one sentence of at most 30 words. Each footer install command, split with `shlex`, names a subcommand and options that `cli.build_parser()` accepts, and appears as a line of `README.md`. The protocol sentence of step 4 is present in `eval/README.md` (session 2, a neutral prompt that never names Reliquary).
+
+**Validates: Requirements 27.6, 27.7, 27.8, 27.9, 27.30, 27.31, 27.49, 27.50**
+
+Test sub-task 15.8: example based test that reads `README.md`, `eval/README.md` and imports `reliquary.cli`.
+
+**`export.py` (tests/test_export.py)**
+
+### Property 108: The export carries the Guide_Data faithfully
+
+*For any* set of generated Manifests, `data/graves.json` has `intro`, `how_it_works`, `glossary` and `footer` equal to the `view.py` values, `story` equal to `view.build_story` over the exported `data/graves/<id>.json` files read back from disk, `scope` equal to `view.scope_view` of them, and `story` and `scope` null (with no stderr text other than the one qualifying note) when no Grave qualifies. The live `to_grave_list` response has the same `glossary`.
+
+**Validates: Requirements 27.1, 27.3, 27.11, 27.19, 27.20, 27.36**
+
+Test sub-task 15.9: Hypothesis test building real exports in `tmp_path`.
+
+### Property 109: The Guide_Data holds no file content and no workspace path
+
+*For any* set of generated Manifests with a canary byte string as file content and a Workspace_Prefix inside paths, statuses and warnings, no string of `data/graves.json` outside the recorded `command` and `short_command` fields contains the canary or the Workspace_Prefix when redaction is on, and the Story never contains the canary when redaction is off.
+
+**Validates: Requirements 27.52, 27.20**
+
+Test sub-task 15.10: Hypothesis test extending the redaction oracle.
+
+### Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words
+
+*For any* set of generated Manifests whose recorded strings use a dash-free ASCII alphabet, every string of the Guide_Data contains no U+2014, U+2013 or U+2212, no `http://` or `https://`, no `data:` and none of "Wet Ink", "team policy", "central audit" and "other agents". A scanner run on text with each forbidden character flags it, so the check is not vacuous.
+
+**Validates: Requirements 27.53, 27.54, 27.51**
+
+Test sub-task 15.11: Hypothesis test plus a positive control.
+
+**`server.py` (tests/test_server.py)**
+
+### Property 111: Live_Mode carries the Glossary and nothing else of the guide
+
+`GET /api/graves` on a Store with qualifying Graves returns the key `glossary` equal to `glossary_view()` and none of `story`, `scope`, `intro`, `how_it_works` and `footer`. `GET /` holds no Visitor_Guide sentence (no copy string of `intro`, `how_it_works`, `story` or `footer` appears in the page), `#raise-button` and `#app-intro` are present as before, and the Raise routes behave as in the existing properties.
+
+**Validates: Requirements 27.2, 27.45, 27.55**
+
+Test sub-task 15.12: example based test against the in-process server.
+
+**Static front end (tests/test_crypt_static.py, structural)**
+
+### Property 112: The guide DOM contract is present and safe by default
+
+`index.html` has, with the stated tags and attributes: `a.skip-link` as the first focusable element, `button#try-demo` (a `button` element) with `hidden`, `section#story` with `hidden` and `aria-labelledby`, `h3#story-step-heading` with `tabindex="-1"`, `button#story-back`, `button#story-next`, `button#story-close`, `button#story-replay-button`, `div#story-ghost-slot` with `aria-hidden="true"`, `ol#how-strip`, `button#scope-toggle` right after `p#list-count`, `section#glossary` with `dl#glossary-list`, `div#term-popover` with `aria-hidden="true"`, the footer ids, and `header#site-header` inside `div.hero`. The comment block names every new id, and there is no inline script, no inline style and no `href` or `src` that starts with `http`, `//` or `data:`.
+
+**Validates: Requirements 27.5, 27.10, 27.11, 27.15, 27.21, 27.22, 27.24, 27.41, 27.49**
+
+Test sub-task 15.13: html.parser test of `index.html`.
+
+### Property 113: Static terms are marked and headings carry the gloss
+
+For every `[data-term]` in `index.html`, the key is a Glossary key. Every whole-word occurrence of a Glossary_Term in the visible text of `index.html`, outside `a`, `button`, `summary`, `option`, `label`, the comment block and `section#glossary`, is inside an element with `data-term` of that key. Every heading that contains a Glossary_Term has the gloss of that term in parentheses in its text.
+
+**Validates: Requirements 27.37, 27.40, 27.42**
+
+Test sub-task 15.14: html.parser test with the `GLOSSARY` constant.
+
+### Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+
+No string of the Guide_Data constants longer than 12 characters appears in `index.html` (outside the comment block), in any file under `static/js/` or in `theme.css`. `story.js` and `terms.js` contain no `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie` or `Reliquary.api`, and no digit inside any string literal (numeric constants are only the `*_MS` names). `story.js` holds the words "Step" and "of" for the counter and no other sentence.
+
+**Validates: Requirements 27.3, 27.33, 27.51**
+
+Test sub-task 15.15: structural scan with a small tokenizer for string literals.
+
+### Property 115: The term, story and scope state machines are implemented as specified
+
+`terms.js` handles `pointerenter`, `pointerleave`, `focus`, `blur`, `click` and an Escape `keydown` in the capture phase, sets `aria-expanded`, sets `aria-describedby` to `gloss-def-` plus the key, moves the popover into `dialog` ancestors, and never builds a control inside `a`, `button`, `summary`, `option` or `label`. `story.js` defines the named transitions `start`, `next`, `back`, `close`, `replay`, sets `disabled` on Back and Next by index, calls `focus()` on `story-step-heading` after each render, writes the live text "Step " + number + " of " + count, reads `prefers-reduced-motion` with `matchMedia` before any timer, and uses `scrollIntoView` only with a `behavior` chosen from that query. `app.js` sets `scope` to `all` when a non-empty filter is chosen, keeps the toggle's `hidden` true outside Export_Mode, and calls story init only in export mode.
+
+**Validates: Requirements 27.10, 27.21, 27.22, 27.23, 27.24, 27.25, 27.34, 27.38, 27.40, 27.43, 27.44, 27.45, 27.48**
+
+Test sub-task 15.16: token-presence test per transition. Behavior beyond presence is covered by the manual review list.
+
+### Property 116: New CSS respects motion, target size and reflow
+
+In `theme.css` every `animation`, `transition`, `@keyframes` and `scroll-behavior` appears inside a `prefers-reduced-motion: no-preference` block. The rules for `#try-demo`, `.story` buttons, `#scope-toggle`, `.term-btn` (including its `::after` hit area) declare a minimum of 44 px in both directions. A media query at or below 40rem sets the strip to one column. New text containers declare `min-width: 0` and `overflow-wrap: anywhere`. The ghost slot rule has a fixed height and `overflow: hidden`. There is no `data:` URL and no `url(http`.
+
+**Validates: Requirements 27.14, 27.34, 27.47, 27.48, 27.54**
+
+Test sub-task 15.17: CSS scan with brace matching.
+
+### Property 117: New color pairs meet contrast
+
+For the pairs the new rules use (plaque text and muted text on the slab, plaque and popover boundaries, term underline and focus ring, popover text on the raised stone, story-tag text on its background, highlight outline), the computed WCAG contrast ratio from the custom properties of `theme.css` is at least 4.5 to 1 for text and at least 3 to 1 for boundaries, icons and focus indicators. Every new rule that sets `color` has its background pair in the test table, so a new pair cannot be added without a check.
+
+**Validates: Requirements 27.5, 27.39, 27.46**
+
+Test sub-task 15.18: example based test with a parsed color table.
+
+### Property 118: The asset budget and the scans include the new files
+
+The set of files that the existing dash, URL and out-of-scope scans read equals the set of files on disk under `static/`, so `terms.js` and `story.js` are scanned. The total size of `static/` is below 1 MiB, the export builder copies both new scripts, and `index.html` loads the scripts in the order `api.js`, `data.js`, `time.js`, `terms.js`, `render.js`, `story.js`, `app.js`.
+
+**Validates: Requirements 27.53, 27.54**
+
+Test sub-task 15.19: structural test over the `static/` tree and an export in `tmp_path`.
+
+**Behaviors with no automated test, only the manual review above:** the above-the-fold fit at both viewports, reflow at 320 px and at 200 percent zoom, rendered hit areas, focus movement and screen reader output, popover placement and Escape inside a dialog, replay timing, the rendered highlight, and the run-time built term controls. Requirement 27 criteria 13, 14, 21 (bring into view), 24 (what a screen reader says), 28 (visible outline), 34 (motion) and 47 (rendered sizes) depend on that review for the part a structural test cannot see.
+
 ## Error Handling
 
 **Request boundary (untrusted browser input, must never crash the server or leak data).** `server.py` wraps every request in one handler-level `try`/`except Exception` that can only ever produce a 500 response naming the exception's class (never its message or traceback, which could echo a path containing file content indirectly); the server keeps accepting further requests regardless (Requirement 13.1). Before that boundary is even reached, the Host check, the method check, and (for the two POST routes) the full `auth.validate_post` chain each produce a specific, safe status code and reason rather than falling through to the generic handler, so a malicious or malformed request is refused for a nameable reason (Requirement 2, 12, 13.4).
@@ -726,7 +1283,7 @@ The prework identified many acceptance criteria that are different facets of one
 
 ## Testing Strategy
 
-**Dual approach.** Unit and integration tests cover the scenarios the prework marked as not profitably randomized: fixed startup behavior (binding, printed URL, signal handling), fixed UI text for single-valued states (`NOTHING_AT_RISK`'s restorable count, the empty-state message, the "no restore recorded" text), and the structural/static checks that are properties of the source code or bundled assets rather than of runtime input (no non-stdlib imports in `server.py`/`export.py`, no restore logic in the `crypt` package, the `crypt` package's own import boundary). Hypothesis property tests, implementing the 53 properties above, cover every rule that holds across a wide input space.
+**Dual approach.** Unit and integration tests cover the scenarios the prework marked as not profitably randomized: fixed startup behavior (binding, printed URL, signal handling), fixed UI text for single-valued states (`NOTHING_AT_RISK`'s restorable count, the empty-state message, the "no restore recorded" text), and the structural/static checks that are properties of the source code or bundled assets rather than of runtime input (no non-stdlib imports in `server.py`/`export.py`, no restore logic in the `crypt` package, the `crypt` package's own import boundary). Hypothesis property tests, implementing the 53 properties above and Properties 100 to 118 of the Visitor_Guide section, cover every rule that holds across a wide input space. Properties 112 to 118 are structural tests over `index.html`, the scripts and `theme.css`, because the suite has no JavaScript runtime and no browser.
 
 **Library and configuration.** Property tests use `hypothesis`, matching `reliquary-core`. Every property test runs a minimum of 100 examples and is tagged with the feature and property it implements, for example:
 
