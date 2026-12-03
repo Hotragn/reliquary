@@ -425,10 +425,341 @@ Key decisions carried from the design:
   - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
   - _Requirements: 26.1, 26.2, 26.3, 26.4, 26.5, 26.6_
 
+- [ ] 15. First-time visitor guide (Requirement 27)
+  - [ ] 15.1 Add the fixed copy, Glossary and restore-record field to `view.py`
+    - In `view.py`: add `replace_committed` (a bool read from `RestoreRecord.replace_committed`) to `_restore_record_view`. This is the only change to an existing structure, and it is additive: nothing is removed or renamed
+    - Add `GlossaryTerm`, `GLOSSARY` (grave, manifest, protected, partial, not_protected, nothing_at_risk, raise, sha256, replace_committed, hook, candle, each once, with the term, gloss and one or two sentence definition of the design table), `WORDS_HEADING`, `STORY_STEP_KEYS`, a key table that maps the Status values `NOT_PROTECTED` and `NOTHING_AT_RISK` (and the others) to their Glossary keys, `plain(runs)` and `glossary_view()` returning the one shared object. The Grave and Raise glosses come from `METAPHOR_PAIRINGS`; the Manifest gloss is "the record of one command"
+    - Add `intro_view()` (brand line, Intro_Heading, subline, Recorded_On_Line, Try_Button label, exactly as in Requirement 27.5 to 27.8), `how_it_works_view()` (the three titles of Requirement 27.9 and one sentence of at most 30 words each) and `footer_view()` (source line, video line, honest statement, install heading and the three install steps with one plain sentence each)
+    - Build every sentence as runs (`{"t"}`, `{"t", "term": key}`, `{"t", "code": true}`) so each Glossary_Term in the copy sits in a term run; the HTML and JavaScript hold no copy
+    - Read `cli.py` and `README.md` (read only) and confirm that `install`, `crypt` and `install --scope` exist and that the three install commands appear in the README Install section before writing the notes
+    - No file content, no URL, no `data:`, none of "Wet Ink", "team policy", "central audit", "other agents", and no U+2014, U+2013 or U+2212 in any string
+    - Files that may be edited: `src/reliquary/crypt/view.py`, and `tests/test_view.py` only to update existing assertions that list the exact keys of the restore-record view. Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.3, 27.6, 27.7, 27.8, 27.9, 27.26, 27.31, 27.36, 27.37, 27.42, 27.49, 27.50, 27.53, 27.54, 27.55_
+
+  - [ ] 15.2 Add story selection and the story builder to `view.py`
+    - In `view.py`: `story_record(detail)` (newest restore record with at least one entry where every entry is `restored_verified` and `verified` is true, newest by `created_at` through the existing `_time_key`, ties by later list position), `select_story(details)` (considered means Status `PROTECTED` and a `story_record`; prefer the newest detail whose `pattern_ids` contain `git_reset_hard`, else the newest considered; ties by greater Event_Id; input order never matters), and `build_story(details)`
+    - A detail with a missing or malformed `restore_records` is skipped and never raises; when nothing qualifies `build_story` returns `None` and invents nothing
+    - `build_story` returns `event_id`, `tag`, `file_count`, the six `steps` in the order `STORY_STEP_KEYS` (heading runs, paragraphs as runs, the `highlight` flag on step 2 only, `code` on step 1, `block` names `manifest`, `restore`, `replay` and `result`), `manifest` (Status, found, captured and skipped parts with labels, one file row per captured file with `path`, `size`, `size_text`, `digest`, `digest_short`), `restore` (restore id, time, `overwrite`, `replace_committed`, `variant` of `swapped`, `written_back` or `overwrite` chosen only from those two values, `facts`, `explanation`), `replay` (button text, the exact notice, `entries` in recorded order with path, outcome, `outcome_text`, `verified`, badge, `replace_committed_used`, `head_label`, and `done_text`) and `result` (`restored`, `total`, text, `sha_scope`, `tested_on`, `pointer`, `covers_all_captured`)
+    - Step copy follows the design table: step 1 says the agent "was asked" and holds the sentence "The trial prompt asked for this command." and never says the agent deleted, decided or chose; step 4 states the neutral-prompt protocol sentence that `eval/README.md` records (read it, do not edit it); "file" is singular when the count is 1
+    - Every number, path, size, digest, outcome and count comes from the chosen detail only; the function reads the already redacted detail dicts, so redaction is inherited. No file content
+    - Files that may be edited: `src/reliquary/crypt/view.py`. Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.16, 27.17, 27.18, 27.19, 27.20, 27.26, 27.27, 27.28, 27.29, 27.30, 27.32, 27.35, 27.51, 27.52, 27.53, 27.55_
+
+  - [ ] 15.3 Add scope data, `guide_data` and the live Glossary key to `view.py`
+    - In `view.py`: `scope_view(details, story)` returning `default` "story", `texts` for `story` ("Showing 1 of N graves"), `all` ("Showing all N graves") and each of the four Status values ("Showing M of N graves", M the true count of that Status), `show_all_label` ("Show all N graves") and `show_story_label` ("Show only the story grave"); `None` when there is no story
+    - Add `guide_data(details)` returning exactly the keys `intro`, `how_it_works`, `story`, `scope`, `glossary`, `footer`; `story` and `scope` are `None` when no Grave qualifies, and the other four are always present, including for zero Graves
+    - `to_grave_list` adds one key, `glossary` (the same object as `glossary_view()`), and nothing else, so the live list response is otherwise unchanged
+    - `view.py` stays pure: no filesystem or network I/O
+    - Files that may be edited: `src/reliquary/crypt/view.py`. Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.1, 27.2, 27.3, 27.11, 27.19, 27.36, 27.43, 27.44, 27.45, 27.55_
+
+  - [ ] 15.4 Write the guide data into the export in `export.py`
+    - In `export.py`: keep the redacted detail dict of every exported Manifest (`_grave_data` already builds it), call `view.guide_data(details)` once and merge the result into `_list_data` next to `hero`, `hero_by_status` and `banner_text`; add no other guide logic
+    - When no Grave qualifies, print the single stderr line "no Grave qualifies for the story", keep `story` and `scope` null, and still exit 0
+    - Confirm that `_static_assets` copies every file under `static/`, including the new `terms.js` and `story.js`, and that the marker lists them; edit the copy code only if it filters by name
+    - Copy no Blob and no file content; the Guide_Data holds no Session_Token, no workspace path outside the recorded `command`, and no file content; re-export convergence and Store immutability stay as they are
+    - Files that may be edited: `src/reliquary/crypt/export.py`. Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.1, 27.3, 27.4, 27.11, 27.19, 27.20, 27.36, 27.52, 27.54, 27.55_
+
+  - [ ] 15.5 Confirm and finish the Live_Mode glossary pass-through in `server.py`
+    - In `server.py`: `GET /api/graves` returns the `glossary` key that `view.to_grave_list` now adds, and none of `story`, `scope`, `intro`, `how_it_works`, `footer`; the root page carries no Visitor_Guide sentence and keeps `#app-intro` and `#raise-button`
+    - The expected result is no code change, because the route already passes the list through `view.to_grave_list`. If that holds, leave `server.py` untouched and say so in the task result; edit it only when a defect is found
+    - The Raise routes, the token handling and every hardening header stay as they are
+    - Files that may be edited: `src/reliquary/crypt/server.py` (only if a defect is found). Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.2, 27.36, 27.45, 27.55_
+
+  - [ ] 15.6 Restructure `index.html` for the guide
+    - In `static/index.html`: apply the DOM contract additions of the design: `header#site-header` moves inside `div.hero` as the Intro_Plaque (brand line, `h1#app-title`, `p#app-intro`, subline, recorded line, `div#intro-actions` with `button#try-demo` hidden, `ol#how-strip` hidden, then `section#hero-plaque`, `details#legend` and the noscript), `section#story` (hidden, `aria-labelledby`, `h3#story-step-heading` with `tabindex="-1"`, counter, `button#story-close`, body, `nav.story-nav` with `button#story-back` and `button#story-next`), `div.list-count-row` holding `p#list-count` and `button#scope-toggle` (hidden), `section#glossary` with `dl#glossary-list` before the footer, `div#term-popover` (hidden, `aria-hidden="true"`) as the last child of `body`, and the footer ids
+    - The skip link stays the first focusable element. Static Glossary_Terms are written as `span[data-term="KEY"]` outside links, buttons, summaries, options and labels, and every heading that uses a Glossary_Term carries the gloss in parentheses, for example "Manifest (the record of one command)" in `h3#meta-heading`
+    - Extend the comment block at the top with every new id and the structure change; script order is `api.js`, `data.js`, `time.js`, `terms.js`, `render.js`, `story.js`, `app.js`, all deferred
+    - No inline script, no inline style, no `http`, `//` or `data:` in any `href` or `src`; hold no Visitor_Guide sentence (the text comes from the data); Live_Mode keeps the existing heading, introduction and Raise control
+    - Look at `docs/img/01-export-hero.png` and `docs/img/02-export-full.png` first
+    - Files that may be edited: `src/reliquary/crypt/static/index.html`. Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.2, 27.5, 27.10, 27.11, 27.12, 27.15, 27.21, 27.22, 27.24, 27.37, 27.40, 27.41, 27.42, 27.43, 27.49, 27.53, 27.54_
+
+  - [ ] 15.7 Create `static/js/terms.js` (Term_Control and Term_Popover)
+    - Create `static/js/terms.js` exposing `Reliquary.terms = {configure, control, upgrade, wrapWord, closeAll}` and implement the Term state machine of the design: `pointerenter`, `pointerleave` (close after `TERM_LEAVE_MS` unless the pointer entered the other element, or the control is focused or pinned), `focus`, `blur`, `click` toggle (pinned), Escape `keydown` in the capture phase with `preventDefault` and `stopPropagation` while open so an enclosing dialog stays open, `pointerdown` outside, `scroll` and `resize` reposition
+    - Controls are `button.term-btn[type=button]` with the term as accessible name, `aria-describedby="gloss-def-KEY"` and `aria-expanded` following the state; the popover text is copied from `dd#gloss-def-KEY` with `textContent`, and the popover is `aria-hidden="true"`, `position: fixed`, clamped to the viewport at 320 px, and moved into the open `dialog` ancestor so it shows above the backdrop
+    - `upgrade(root)` turns `span[data-term]` into controls only when the key is in the Glossary, and never creates a control inside `a`, `button`, `summary`, `option` or `label`; `wrapWord` wraps the first whole-word match only at its fixed call sites; a key that is not in the Glossary never gets a control
+    - No `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie` or `Reliquary.api`; no sentence and no digit in any string literal (timings are `*_MS` constants); no U+2014, U+2013 or U+2212
+    - Look at `docs/img/05-live-raise-preview.png` first, because the popover must also work above that dialog
+    - Files that may be edited: `src/reliquary/crypt/static/js/terms.js` (new). Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.33, 27.37, 27.38, 27.39, 27.40, 27.47, 27.48, 27.53, 27.54_
+
+  - [ ] 15.8 Add the guide layout, term and story styles to `theme.css`
+    - In `static/css/theme.css`: Intro_Plaque (solid `--stone-slab`, carved border, overlaps the gate art by a negative top margin), brand line, `h1` at `2rem` (clamp from 1.25rem at 390 px), subline, recorded line, `#try-demo` (min 44 px high, full width on narrow screens), `.how-strip` (3 columns with `minmax(0, 1fr)`, one column at or below 40rem), story panel (`max-width: 48rem`), `.story-code`, `.story-card`, `.story-files`, replay rows (path line, then outcome and badge line), `.story-ghost-slot` (fixed height, `overflow: hidden`), `.story-highlight` (3 px outline in `--candle-partial`) and `.story-tag`, `#scope-toggle`, `.term-btn` (dotted underline and a small "?" shape so the marker is not color only, 44 by 44 hit area from a positioned `::after`), `.term-popover`, `.words`, footer install list
+    - Reuse the existing color tokens so no new pair needs tuning (plaque text on `--stone-slab`, muted text, `--stone-edge` boundaries, `--candle-partial` underline and focus ring, popover on `--stone-raised`); every new rule that sets `color` sits on a background that is in the table of task 15.29
+    - Every new `animation`, `transition`, `@keyframes` and `scroll-behavior` (row reveal, ghost rise, popover fade, smooth scroll) lives inside the existing `@media (prefers-reduced-motion: no-preference)` block; outside it a row is simply shown and the ghost is a static shape
+    - Layout budget: at 1280 by 720 the strip bottom is at most 640 px; at 390 by 844 the Try_Button bottom is at most 780 px; below 40rem the strip, figures, story nav and scope row stack in one column; every new text container, file path and digest has `min-width: 0` and `overflow-wrap: anywhere`; body text at least `1rem`; no `data:` URL and no `url(http`; assets stay under 1 MiB in total
+    - Look at `docs/img/01-export-hero.png` and `docs/img/02-export-full.png` first
+    - If a headless browser is available (Playwright, or Chrome at `/usr/bin/google-chrome`), build an export from `/tmp/demo-manifests` into a temp dir (never into `demo-site/`), serve it on 127.0.0.1 and look at the result before finishing; remove the temp dir and screenshots afterwards
+    - Files that may be edited: `src/reliquary/crypt/static/css/theme.css`. Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.5, 27.13, 27.14, 27.28, 27.34, 27.38, 27.39, 27.46, 27.47, 27.48, 27.54_
+
+  - [ ] 15.9 Add guide, term and glossary rendering to `render.js`
+    - In `static/js/render.js`: `renderGuide(list, mode)` renders only what the data carries; a missing or malformed key removes only its part (Requirement 27.4) and no replacement text is invented. In Export_Mode: set `h1#app-title` from `intro.heading`, hide `#app-intro`, fill brand line, subline, recorded line, show `#try-demo` only when `story` is not null, render `ol#how-strip` from the runs, and render the footer (source, video, honest statement, install list as `code.cmd` and `span.cmd-note`, no hyperlink)
+    - Add the helper that builds DOM from runs (text nodes, `code`, and `terms.control` for a `term` run) for use by `story.js`; render `section#glossary` from `list.glossary` in both modes (`dt#gloss-term-KEY` with the gloss in a `span.plain-term`, `dd#gloss-def-KEY`) and call `terms.upgrade` on the page
+    - Run-time terms: Status chips and legend items and the hero figure "NOT PROTECTED" via `terms.control` keyed by the Status through the view key table, except inside a link; `terms.wrapWord` for "Candle" in `p.candle-text`, "SHA-256" in `p.badge-note` and "replace_committed" in `p#raise-head-explanation`; the badge element keeps its exact text and markup (Property 20)
+    - Live_Mode shows no Intro_Plaque text, no Try_Button, no Story, no scope toggle and no footer lines, and keeps the heading, the introduction and the Raise control as they are
+    - Look at `docs/img/01-export-hero.png`, `02-export-full.png` and `03-live-graveyard.png` first
+    - No Visitor_Guide sentence, no number of the Story and no U+2014, U+2013 or U+2212 in any string literal
+    - Files that may be edited: `src/reliquary/crypt/static/js/render.js`. Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.11, 27.12, 27.37, 27.40, 27.41, 27.42, 27.49, 27.50, 27.53_
+
+  - [ ] 15.10 Create `static/js/story.js` (Story, replay and highlight)
+    - Create `static/js/story.js` exposing `Reliquary.story = {init, open, close, go}` and the named transitions `start`, `next`, `back`, `close`, `replay` of the design: Next and Back cancel timers and set the replay to idle; at the ends the matching button has the `disabled` attribute; Close cancels timers, removes the ghost and highlight, hides the panel and returns focus to `#try-demo`
+    - Render of a step builds `h3#story-step-heading` from the heading runs, the counter "Step " + number + " of " + count, the paragraphs, `pre.story-code > code`, and the one `block` (manifest card with a `title` of the full digest on each digest, restore facts with a Term_Control for `replace_committed`, replay block, result block); the highlight (`story-highlight`, `aria-current`, `span.story-tag` with the `story.tag` text) is set only for a step with `highlight` and cleared otherwise; the step text comes from the data and `story.js` holds no sentence apart from "Step" and "of"
+    - After each render call `focus()` on the Step_Heading, then write the live text "Step i of n: " + plain heading into `#live-region` (cleared first, set on the next task so equal texts are announced again); when the headstone is outside the viewport use `scrollIntoView({block: "nearest", behavior})` with `behavior` chosen from `matchMedia("(prefers-reduced-motion: reduce)")`, and never move focus to the headstone
+    - Replay: read `prefers-reduced-motion` with `matchMedia` before any timer; with motion show the ghost in `#story-ghost-slot`, wait `REPLAY_GHOST_MS`, append one `li.replay-row` per entry in recorded order every `REPLAY_ROW_MS`, remove the ghost, then show `replay.done_text` in `#story-replay-done` and announce it once; under reduce show a static ghost and every row at once; the badge text "SHA-256 verified" appears only for `verified` true. The replay sends no request and writes no file, cookie or storage
+    - Forbidden in this file: `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `Reliquary.api`, any digit inside a string literal, and U+2014, U+2013 or U+2212
+    - Look at `docs/img/06-live-raised-ghost.png` and `07-live-raised-result.png` first (the ghost and the result layout the replay must resemble)
+    - Files that may be edited: `src/reliquary/crypt/static/js/story.js` (new). Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.10, 27.21, 27.22, 27.23, 27.24, 27.25, 27.26, 27.28, 27.31, 27.32, 27.33, 27.34, 27.35, 27.48, 27.53, 27.54_
+
+  - [ ] 15.11 Wire the guide, the story and the scope control in `app.js`
+    - In `static/js/app.js`: after the list file loads, read `intro`, `how_it_works`, `story`, `scope`, `glossary` and `footer` and call `render.renderGuide`; do this only when `state.mode` is `export`, except `glossary`, which is rendered in both modes; call `story.init` only in Export_Mode; a failed or missing key removes only its part
+    - Implement the scope state machine of the design: initial `scope` is `story` when the mode is `export` and `story` is not null, else `all`; a non-empty filter sets `scope` to `all`; clearing the filter leaves the scope unchanged; the toggle switches between `story` and `all` and resets the filter and the select to empty; the list shows the Story_Grave summary alone when `scope` is `story`, else the Graves that match the filter; `#list-count` text is `scope.texts.story`, `scope.texts.all` or `scope.texts[filter]`; the toggle text is `show_all_label` or `show_story_label`; the toggle keeps focus when pressed and `#scope-toggle` stays `hidden` outside Export_Mode
+    - A deep link `#/grave/ID` opens any Grave whatever the scope and Back returns to the list in the current scope; the hero figures stay those of the whole export or of the chosen Status; in Live_Mode `scope` is always `all`
+    - `app.js` still reads `mode` once from the embedded config and references `api.js` only on the live branch and the `data.js` loaders only on the export branch
+    - No Visitor_Guide sentence and no U+2014, U+2013 or U+2212 in any string literal
+    - Look at `docs/img/01-export-hero.png` and `02-export-full.png` first, then render the export from `/tmp/demo-manifests` in a headless browser if one is available and click through the Try_Button, the Story and the Scope_Control before finishing
+    - Files that may be edited: `src/reliquary/crypt/static/js/app.js`, and `src/reliquary/crypt/static/js/data.js` only if a loader change is needed. Any other file is out of scope for this task
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.1, 27.2, 27.4, 27.11, 27.21, 27.25, 27.28, 27.41, 27.43, 27.44, 27.45_
+
+  - [ ]* 15.12 Write test for Property 100: Story selection is deterministic and correct
+    - **Property 100: Story selection is deterministic and correct**
+    - Generate sets of Grave detail dicts (random Status, pattern ids, `created_at`, restore records with random outcomes and `verified` values) and compare with a brute-force oracle
+    - `select_story` is `None` exactly when no detail has Status `PROTECTED` and a non-empty record with every entry `restored_verified` and `verified` true; otherwise it returns the newest considered detail with `git_reset_hard` when one exists, else the newest considered; ties by greater Event_Id; shuffling the input never changes the result; `story_record` of the result is its newest candidate record
+    - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 100: Story selection is deterministic and correct`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_view.py`, and only to fix a defect this test finds, `src/reliquary/crypt/view.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_view.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.16, 27.17, 27.18, 27.19**
+
+  - [ ]* 15.13 Write test for Property 101: Story values come only from the Story_Grave's data
+    - **Property 101: Story values come only from the Story_Grave's data**
+    - Use an independent oracle that renders the expected numbers from the detail: remove the recorded strings (paths, digests, command, Event_Id, restore id, times) from `plain()` of every heading, paragraph, part, fact, replay row, result and scope text, and assert every remaining digit sequence is the Captured_File count, a candidate or skipped count, a file size, the entry count, the total of exported Graves, or a number of the fixed step counter and copy
+    - Every path and digest of the Story equals one in the detail; changing the detail's counts changes the Story's numbers; no value of a different detail remains
+    - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 101: Story values come only from the Story_Grave's data`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_view.py`, and only to fix a defect this test finds, `src/reliquary/crypt/view.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_view.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.3, 27.20, 27.51**
+
+  - [ ]* 15.14 Write test for Property 102: Story steps are complete and honest
+    - **Property 102: Story steps are complete and honest**
+    - Generate details with all three variants. Assert exactly six steps in the order `STORY_STEP_KEYS`, each with a non-empty heading; step 1 says "was asked", holds "The trial prompt asked for this command." and none of "deleted", "decided", "chose to"; only step 2 has `highlight`; step 3 has the Status, found, captured and skipped parts with labels and one file row per captured file; step 4 picks `swapped`, `written_back` or `overwrite` strictly from `replace_committed` and `overwrite` and shows both values; step 6 holds the four honesty statements
+    - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 102: Story steps are complete and honest`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_view.py`, and only to fix a defect this test finds, `src/reliquary/crypt/view.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_view.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.22, 27.27, 27.28, 27.29, 27.30, 27.35**
+
+  - [ ]* 15.15 Write test for Property 103: Replay and result mirror the Story_Record
+    - **Property 103: Replay and result mirror the Story_Record**
+    - `story.replay.entries` equals the entries of the Story_Record in recorded order (path, outcome, `verified`), adds none and drops none; every row carries the badge "SHA-256 verified" and no other badge text; `result.restored` and `result.total` equal the entry count; the text is "N of N files restored, SHA-256 verified (from the record)" with "file" for one; `covers_all_captured` is true if and only if the record paths equal the captured paths
+    - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 103: Replay and result mirror the Story_Record`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_view.py`, and only to fix a defect this test finds, `src/reliquary/crypt/view.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_view.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.32, 27.35**
+
+  - [ ]* 15.16 Write test for Property 104: Scope texts match the counts
+    - **Property 104: Scope texts match the counts**
+    - Generate a total N from 1 to 5000 and a Status distribution; assert `texts.story`, `show_all_label`, `texts.all`, `texts[status]` (M of N with the true M), `default` equal to `story`, and `None` with no story
+    - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 104: Scope texts match the counts`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_view.py`, and only to fix a defect this test finds, `src/reliquary/crypt/view.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_view.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.43, 27.44, 27.45**
+
+  - [ ]* 15.17 Write test for Property 105: The Glossary is complete, single-sourced and plain
+    - **Property 105: The Glossary is complete, single-sourced and plain**
+    - Structural test on `GLOSSARY`: exactly the eleven keys once each, non-empty term, gloss and definition, definition of one or two sentences, no U+2014, U+2013 or U+2212, none of the denylist words ("blob", "digest", "hash", "outcome", "payload"), Grave and Raise glosses equal `METAPHOR_PAIRINGS`, and `glossary_view()` is the one object used by `to_grave_list` and `guide_data`
+    - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 105: The Glossary is complete, single-sourced and plain`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_view.py`, and only to fix a defect this test finds, `src/reliquary/crypt/view.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_view.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.36, 27.42**
+
+  - [ ]* 15.18 Write test for Property 106: Guide copy wraps every Glossary_Term in a term run
+    - **Property 106: Guide copy wraps every Glossary_Term in a term run**
+    - Over generated details and the constant intro, strip and footer copy: every whole-word occurrence of a Glossary term (case sensitive, longest first) in `plain()` of a heading, paragraph, strip sentence or fact is inside a run with `term` equal to its key; every `term` value is a Glossary key; runs concatenate to the same text as a plain string; text in a `code` run, the recorded command and paths are exempt
+    - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_view.py`, and only to fix a defect this test finds, `src/reliquary/crypt/view.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_view.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.26, 27.37, 27.42**
+
+  - [ ]* 15.19 Write test for Property 107: Fixed copy is exact and the install steps are real
+    - **Property 107: Fixed copy is exact and the install steps are real**
+    - Example based: the intro heading, subline, recorded line and button label, the three strip titles, the footer source and video lines, the honest statement, the replay notice and the replay button text equal the strings of Requirement 27 character for character; each strip sentence is one sentence of at most 30 words
+    - Each footer install command, split with `shlex`, names a subcommand and options that `cli.build_parser()` accepts (import `reliquary.cli`, read only) and appears as a line of `README.md`; the protocol sentence of step 4 is present in `eval/README.md`, so the test fails when the protocol changes
+    - Put in `tests/test_view.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 107: Fixed copy is exact and the install steps are real`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_view.py`, and only to fix a defect this test finds, `src/reliquary/crypt/view.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_view.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.6, 27.7, 27.8, 27.9, 27.30, 27.31, 27.49, 27.50**
+
+  - [ ]* 15.20 Write test for Property 108: The export carries the Guide_Data faithfully
+    - **Property 108: The export carries the Guide_Data faithfully**
+    - Build real exports in `tmp_path` from generated Manifests. `data/graves.json` has `intro`, `how_it_works`, `glossary` and `footer` equal to the `view.py` values, `story` equal to `view.build_story` over the exported `data/graves/<id>.json` files read back from disk, `scope` equal to `view.scope_view` of them; `story` and `scope` are null, and stderr holds only the one qualifying note, when no Grave qualifies; the live `to_grave_list` response has the same `glossary`
+    - Put in `tests/test_export.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 108: The export carries the Guide_Data faithfully`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_export.py`, and only to fix a defect this test finds, `src/reliquary/crypt/export.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_export.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.1, 27.3, 27.11, 27.19, 27.20, 27.36**
+
+  - [ ]* 15.21 Write test for Property 109: The Guide_Data holds no file content and no workspace path
+    - **Property 109: The Guide_Data holds no file content and no workspace path**
+    - Use a canary byte string as file content and a Workspace_Prefix inside paths, statuses and warnings. With redaction on, no string of `data/graves.json` outside the recorded `command` and `short_command` fields contains the canary or the prefix; with redaction off the Story never contains the canary
+    - Put in `tests/test_export.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 109: The Guide_Data holds no file content and no workspace path`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_export.py`, and only to fix a defect this test finds, `src/reliquary/crypt/export.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_export.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.20, 27.52**
+
+  - [ ]* 15.22 Write test for Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words
+    - **Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words**
+    - Use recorded strings from a dash-free ASCII alphabet. Every string of the Guide_Data has no U+2014, U+2013 or U+2212, no `http://` or `https://`, no `data:`, and none of "Wet Ink", "team policy", "central audit", "other agents"
+    - Add a positive control: the scanner flags a generated text that contains each forbidden character, so the check is not vacuous
+    - Put in `tests/test_export.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_export.py`, and only to fix a defect this test finds, `src/reliquary/crypt/export.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_export.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.51, 27.53, 27.54**
+
+  - [ ]* 15.23 Write test for Property 111: Live_Mode carries the Glossary and nothing else of the guide
+    - **Property 111: Live_Mode carries the Glossary and nothing else of the guide**
+    - Example based against the in-process server on an ephemeral 127.0.0.1 port, started once per module: `GET /api/graves` on a Store with qualifying Graves returns `glossary` equal to `glossary_view()` and none of `story`, `scope`, `intro`, `how_it_works`, `footer`
+    - `GET /` holds no copy string of `intro`, `how_it_works`, `story` or `footer`, still has `#raise-button` and `#app-intro`, and the Raise routes behave as in the existing properties
+    - Put in `tests/test_server.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 111: Live_Mode carries the Glossary and nothing else of the guide`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_server.py`, and only to fix a defect this test finds, `src/reliquary/crypt/server.py`. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_server.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.2, 27.45, 27.55**
+
+  - [ ]* 15.24 Write test for Property 112: The guide DOM contract is present and safe by default
+    - **Property 112: The guide DOM contract is present and safe by default**
+    - Parse `index.html` with `html.parser`. Assert: `a.skip-link` is the first focusable element, `button#try-demo` is a `button` with `hidden`, `section#story` has `hidden` and `aria-labelledby`, `h3#story-step-heading` has `tabindex="-1"`, the story buttons, `div#story-ghost-slot` with `aria-hidden="true"`, `ol#how-strip`, `button#scope-toggle` right after `p#list-count`, `section#glossary` with `dl#glossary-list`, `div#term-popover` with `aria-hidden="true"`, the footer ids, and `header#site-header` inside `div.hero`
+    - The comment block names every new id; no inline script, no inline style, no `href` or `src` that starts with `http`, `//` or `data:`
+    - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_crypt_static.py`, and only to fix a defect this test finds, the one file under `src/reliquary/crypt/static/` that holds the defect. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_crypt_static.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.5, 27.10, 27.11, 27.15, 27.21, 27.22, 27.24, 27.41, 27.49**
+
+  - [ ]* 15.25 Write test for Property 113: Static terms are marked and headings carry the gloss
+    - **Property 113: Static terms are marked and headings carry the gloss**
+    - For every `[data-term]` in `index.html` the key is a Glossary key; every whole-word occurrence of a Glossary term in the visible text, outside `a`, `button`, `summary`, `option`, `label`, the comment block and `section#glossary`, is inside an element with `data-term` of that key; every heading that contains a Glossary term has that term's gloss in parentheses in its text
+    - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 113: Static terms are marked and headings carry the gloss`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_crypt_static.py`, and only to fix a defect this test finds, the one file under `src/reliquary/crypt/static/` that holds the defect. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_crypt_static.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.37, 27.40, 27.42**
+
+  - [ ]* 15.26 Write test for Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+    - **Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free**
+    - No string of the Guide_Data constants longer than 12 characters appears in `index.html` (outside the comment block), in any file under `static/js/` or in `theme.css`
+    - `story.js` and `terms.js` contain none of `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `Reliquary.api`, and no digit inside a string literal (use a small tokenizer for string literals; numeric constants are only the `*_MS` names); `story.js` holds the words "Step" and "of" for the counter and no other sentence
+    - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_crypt_static.py`, and only to fix a defect this test finds, the one file under `src/reliquary/crypt/static/` that holds the defect. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_crypt_static.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.3, 27.33, 27.51**
+
+  - [ ]* 15.27 Write test for Property 115: The term, story and scope state machines are implemented as specified
+    - **Property 115: The term, story and scope state machines are implemented as specified**
+    - Token-presence test per transition. `terms.js`: `pointerenter`, `pointerleave`, `focus`, `blur`, `click`, Escape `keydown` in the capture phase, `aria-expanded`, `aria-describedby` set to `gloss-def-` plus the key, the move of the popover into `dialog` ancestors, and no control inside `a`, `button`, `summary`, `option` or `label`
+    - `story.js`: the named transitions `start`, `next`, `back`, `close`, `replay`, `disabled` on Back and Next by index, `focus()` on `story-step-heading` after each render, the live text "Step " + number + " of " + count, `matchMedia` read before any timer, and `scrollIntoView` only with a `behavior` chosen from that query. `app.js`: `scope` set to `all` when a non-empty filter is chosen, the toggle `hidden` outside Export_Mode, and story init only in export mode
+    - Behavior beyond presence is covered by the manual review in task 15.31, and is not claimed as tested
+    - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_crypt_static.py`, and only to fix a defect this test finds, the one file under `src/reliquary/crypt/static/` that holds the defect. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_crypt_static.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.10, 27.21, 27.22, 27.23, 27.24, 27.25, 27.34, 27.38, 27.40, 27.43, 27.44, 27.45, 27.48**
+
+  - [ ]* 15.28 Write test for Property 116: New CSS respects motion, target size and reflow
+    - **Property 116: New CSS respects motion, target size and reflow**
+    - CSS scan with brace matching over `theme.css`: every `animation`, `transition`, `@keyframes` and `scroll-behavior` is inside a `prefers-reduced-motion: no-preference` block; the rules for `#try-demo`, the story buttons, `#scope-toggle` and `.term-btn` (including its `::after` hit area) declare at least 44 px in both directions; a media query at or below 40rem makes the strip one column; new text containers declare `min-width: 0` and `overflow-wrap: anywhere`; the ghost slot has a fixed height and `overflow: hidden`; no `data:` URL and no `url(http`
+    - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_crypt_static.py`, and only to fix a defect this test finds, the one file under `src/reliquary/crypt/static/` that holds the defect. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_crypt_static.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.14, 27.34, 27.47, 27.48, 27.54**
+
+  - [ ]* 15.29 Write test for Property 117: New color pairs meet contrast
+    - **Property 117: New color pairs meet contrast**
+    - Parse the custom properties of `theme.css` and compute WCAG ratios for the pairs the new rules use: plaque text and muted text on the slab, plaque and popover boundaries, term underline and focus ring, popover text on the raised stone, story-tag text on its background, highlight outline; at least 4.5 to 1 for text and at least 3 to 1 for boundaries, icons and focus indicators
+    - Keep a table of color pairs in the test and assert that every new rule that sets `color` has its background pair in the table, so a new pair cannot be added without a check
+    - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 117: New color pairs meet contrast`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_crypt_static.py`, and only to fix a defect this test finds, the one file under `src/reliquary/crypt/static/` that holds the defect. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_crypt_static.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.5, 27.39, 27.46**
+
+  - [ ]* 15.30 Write test for Property 118: The asset budget and the scans include the new files
+    - **Property 118: The asset budget and the scans include the new files**
+    - The set of files the existing dash, URL and out-of-scope scans read equals the set of files on disk under `static/`, so `terms.js` and `story.js` are scanned; the total size of `static/` is below 1 MiB; an export built in `tmp_path` contains both new scripts; `index.html` loads the scripts in the order `api.js`, `data.js`, `time.js`, `terms.js`, `render.js`, `story.js`, `app.js`
+    - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_crypt_static.py`, and only to fix a defect this test finds, the one file under `src/reliquary/crypt/static/` that holds the defect. A defect in any other module is reported in the task result and fixed by task 15.31
+    - Run `tests/test_crypt_static.py`, then all crypt test files together; fix failures caused by this work
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 27.53, 27.54**
+
+  - [ ] 15.31 Run the crypt tests, rebuild the export and check it in a headless browser
+    - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix every failure caused by this work; report the counts
+    - Rebuild the export from the real trial manifests into a new temp dir made with `mktemp -d` (never into `demo-site/`, `docs/` or the repo): `python3 -m reliquary crypt --export "$TMP" --manifests-dir /tmp/demo-manifests`; check that `data/graves.json` has `story` not null and that it names a `git_reset_hard` Grave, and that stderr has no unexpected line
+    - Serve the temp dir with `python3 -m http.server --bind 127.0.0.1` on an unused port and render it with headless Chrome through Playwright (Chrome at `/usr/bin/google-chrome`, passed as the executable path; look for Playwright as a Python module, a Node module or `npx playwright`; if none can be found, say so and fall back to `google-chrome --headless` with `--screenshot` and `--dump-dom`, and list which checks could not be driven). Look at `docs/img/01-export-hero.png` and `02-export-full.png` first for the baseline
+    - At 1280 by 720: take a screenshot and look at it; check that the Intro_Heading, subline, recorded line, Try_Button and the whole How_It_Works_Strip are inside the viewport below the export banner (strip bottom at most 640 px) and that `scrollWidth` does not exceed `clientWidth`
+    - At 390 by 844: take a screenshot and look at it; check that the whole Intro_Heading and the Try_Button are inside the viewport (button bottom at most 780 px), the strip is stacked in one column, and there is no horizontal scroll; repeat the no-horizontal-scroll check at 320 px wide and at 200 percent text zoom
+    - Click through the Story by keyboard (Tab to the Try_Button, Enter): step counter "Step i of n", focus on the Step_Heading, the live region text, Back disabled on step 1 and Next disabled on step 6, the highlight outline and text tag on the Story_Grave in step 2, the manifest card in step 3, the variant text of step 4, Escape closing a Term_Popover without closing a dialog, and Close returning focus to the Try_Button
+    - Run the Replay in step 5: the ghost, one row per recorded entry in order with the badge, the one live announcement, and no network request after page load (watch the request log); then emulate `prefers-reduced-motion: reduce` and check that every row shows at once with a static ghost; check the Scope_Control ("Showing 1 of N graves", "Show all N graves", a Status filter leaving the story scope) and the Words list
+    - Look at every screenshot you take. Fix what you find in the files below, rebuild and re-check; list in the task result each checklist item of the design's manual review with pass or fail and the viewport. Do not add any claim about it to `README.md` or `docs/`
+    - Remove the temp dir, the screenshots and any helper script before finishing. The re-export of `demo-site/` stays a manual step after this task: report that it is needed, do not do it
+    - Files that may be edited: `src/reliquary/crypt/view.py`, `src/reliquary/crypt/export.py`, `src/reliquary/crypt/server.py`, everything under `src/reliquary/crypt/static/`, and `tests/test_view.py`, `tests/test_export.py`, `tests/test_server.py`, `tests/test_crypt_static.py`. Nothing else
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.10, 27.11, 27.12, 27.13, 27.14, 27.15, 27.16, 27.17, 27.18, 27.19, 27.20, 27.21, 27.22, 27.23, 27.24, 27.25, 27.26, 27.27, 27.28, 27.29, 27.30, 27.31, 27.32, 27.33, 27.34, 27.35, 27.36, 27.37, 27.38, 27.39, 27.40, 27.41, 27.42, 27.43, 27.44, 27.45, 27.46, 27.47, 27.48, 27.49, 27.50, 27.51, 27.52, 27.53, 27.54, 27.55_
+
 ## Notes
 
 - Tasks marked with `*` are optional test tasks and can be skipped for a faster MVP. Core implementation tasks are never optional.
 - Each task references specific requirement clauses for traceability. All 53 correctness properties from the design map to exactly one test sub-task, except Property 13 (view level in 4.19, server level in 5.18) and Property 7 (list logic in 4.9, workspace scope in 5.4).
+- Task 15 maps Properties 100 to 118 to the test sub-tasks 15.12 to 15.30 in order (Property 100 is 15.12, Property 118 is 15.30). The provisional ids 15.1 to 15.19 in `design.md` are superseded by this mapping, because the implementation sub-tasks come first. Tasks 15.1 to 15.11 are never optional.
 - Test files that hold several property sub-tasks (`tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`) are written by consecutive waves of the dependency graph, because tasks that write the same file cannot share a wave.
 - The test suite has no JavaScript runtime. Behavior implemented only in JavaScript (focus trap, keyboard operability, ARIA live announcement firing, double-submit disabling, 320 px and 200 percent zoom layout, legibility over imagery) is not claimed as automatically verified. Python tests cover the data those behaviors consume, and the remaining items need manual review before any accessibility claim is made.
 - Palette hex values in the design are starting points. Task 6.1 tunes them and test 6.5 enforces the contrast thresholds.
@@ -466,7 +797,22 @@ Key decisions carried from the design:
     { "id": 24, "tasks": ["12.1"] },
     { "id": 25, "tasks": ["12.2"] },
     { "id": 26, "tasks": ["13"] },
-    { "id": 27, "tasks": ["14"] }
+    { "id": 27, "tasks": ["14"] },
+    { "id": 28, "tasks": ["15.1"] },
+    { "id": 29, "tasks": ["15.2"] },
+    { "id": 30, "tasks": ["15.3"] },
+    { "id": 31, "tasks": ["15.4", "15.5", "15.6", "15.7", "15.12"] },
+    { "id": 32, "tasks": ["15.8", "15.9", "15.13", "15.20"] },
+    { "id": 33, "tasks": ["15.10", "15.14", "15.21", "15.23"] },
+    { "id": 34, "tasks": ["15.11", "15.15", "15.22"] },
+    { "id": 35, "tasks": ["15.16", "15.24"] },
+    { "id": 36, "tasks": ["15.17", "15.25"] },
+    { "id": 37, "tasks": ["15.18", "15.26"] },
+    { "id": 38, "tasks": ["15.19", "15.27"] },
+    { "id": 39, "tasks": ["15.28"] },
+    { "id": 40, "tasks": ["15.29"] },
+    { "id": 41, "tasks": ["15.30"] },
+    { "id": 42, "tasks": ["15.31"] }
   ]
 }
 ```

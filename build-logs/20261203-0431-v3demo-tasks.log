@@ -1,0 +1,134 @@
+# 2026-12-03 04:31:44 EST label=v3demo-tasks model=claude-sonnet-5.5
+# prompt: Spec flow step 2 for `.kiro/specs/crypt-dashboard/`: write the TASKS ONLY, no code. Requirement 27 and the new design section (Properties 100 to 118) are already in requirements.md and design.md. Read them and the existing tasks.md (see tasks 12 to 14 for style and the standing task bullets: look at docs/img first, render in a headless browser if available, run all crypt test files together, do-not-edit list, `_Requirements:` traceability, `*` for optional test tasks).
+
+Append task 15 (and sub-tasks) to tasks.md for Requirement 27, in dependency order: (a) view.py: guide data (fixed copy constants, glossary, story selection, story steps and replay data from the Story_Grave, scope texts, footer install steps checked against cli.py, `replace_committed` in the restore-record view), (b) export.py: write the guide data into data/graves.json with redaction applied, plus server.py glossary only for Live_Mode, (c) static front end: index.html landmarks, js (term controls, story state machine with focus and live region, replay, scope control), css (layout at 1280x720 and 390x844, reflow at 320 px, 44 px targets, focus, contrast, reduced motion), (d) the tests for Properties 100 to 118, each as its own `*` sub-task mapped to one property in tests/test_view.py, test_export.py, test_server.py, test_crypt_static.py, (e) a final task: run the full crypt tests, rebuild the export from /tmp/demo-manifests into a temp dir, render it with headless Chrome (Playwright is installed, chrome at /usr/bin/google-chrome) at 1280x720 and 390x844, check the hero, the story steps, the replay and no horizontal scroll, and fix what you find. Group tasks that write the same file into separate waves. Update the Task Dependency Graph JSON with new waves after wave 27 and keep the existing JSON valid. Each task's bullets must say which files may be edited and keep the do-not-edit list (restore.py, manifest.py, store.py, cli.py, hook.py, detect.py, mcp_server.py). No em dash, en dash or U+2212 anywhere. Print the list of new task ids with one-line titles and the new waves, then stop. Do not mark any task done and do not write code.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I appended task 15 to `tasks.md` as 31 sub-tasks (15.1 to 15.31) in waves 28 to 42, and updated the Notes and the Task Dependency Graph JSON, which still parses. Nothing is marked done and no code was written. The file has no em dash, en dash or U+2212, and every new id appears in the graph.
+
+**Implementation tasks**
+
+| Id | Title | Wave |
+|---|---|---|
+| 15.1 | Fixed copy, Glossary and `replace_committed` in the restore-record view, in `view.py` | 28 |
+| 15.2 | Story selection and `build_story`, in `view.py` | 29 |
+| 15.3 | `scope_view`, `guide_data` and the live `glossary` key, in `view.py` | 30 |
+| 15.4 | Write the guide data into the export, in `export.py` | 31 |
+| 15.5 | Confirm the Live_Mode glossary pass-through, in `server.py` (probably no code change) | 31 |
+| 15.6 | Restructure `index.html` for the guide | 31 |
+| 15.7 | Create `static/js/terms.js` | 31 |
+| 15.8 | Guide, term and story styles in `theme.css` | 32 |
+| 15.9 | Guide, term and glossary rendering in `render.js` | 32 |
+| 15.10 | Create `static/js/story.js` | 33 |
+| 15.11 | Guide, story and scope wiring in `app.js` | 34 |
+
+**Test tasks (each marked `*`)**
+
+| Id | Property | Test file | Wave |
+|---|---|---|---|
+| 15.12 | 100 | `test_view.py` | 31 |
+| 15.13 | 101 | `test_view.py` | 32 |
+| 15.14 | 102 | `test_view.py` | 33 |
+| 15.15 | 103 | `test_view.py` | 34 |
+| 15.16 | 104 | `test_view.py` | 35 |
+| 15.17 | 105 | `test_view.py` | 36 |
+| 15.18 | 106 | `test_view.py` | 37 |
+| 15.19 | 107 | `test_view.py` | 38 |
+| 15.20 | 108 | `test_export.py` | 32 |
+| 15.21 | 109 | `test_export.py` | 33 |
+| 15.22 | 110 | `test_export.py` | 34 |
+| 15.23 | 111 | `test_server.py` | 33 |
+| 15.24 | 112 | `test_crypt_static.py` | 35 |
+| 15.25 | 113 | `test_crypt_static.py` | 36 |
+| 15.26 | 114 | `test_crypt_static.py` | 37 |
+| 15.27 | 115 | `test_crypt_static.py` | 38 |
+| 15.28 | 116 | `test_crypt_static.py` | 39 |
+| 15.29 | 117 | `test_crypt_static.py` | 40 |
+| 15.30 | 118 | `test_crypt_static.py` | 41 |
+
+**Final task:** 15.31 (wave 42) runs the full crypt tests. It then rebuilds the export from `/tmp/demo-manifests` into a temp dir and renders it in headless Chrome at 1280x720 and 390x844, checking the hero, the story steps, the replay and horizontal scroll. After that it fixes what it finds.
+
+**Waves**
+
+| Wave | Tasks |
+|---|---|
+| 28 | 15.1 |
+| 29 | 15.2 |
+| 30 | 15.3 |
+| 31 | 15.4, 15.5, 15.6, 15.7, 15.12 |
+| 32 | 15.8, 15.9, 15.13, 15.20 |
+| 33 | 15.10, 15.14, 15.21, 15.23 |
+| 34 | 15.11, 15.15, 15.22 |
+| 35 | 15.16, 15.24 |
+| 36 | 15.17, 15.25 |
+| 37 | 15.18, 15.26 |
+| 38 | 15.19, 15.27 |
+| 39 | 15.28 |
+| 40 | 15.29 |
+| 41 | 15.30 |
+| 42 | 15.31 |
+
+**Things to know**
+- **Playwright:** I could not find it here. There is no Python module and no global Node module. Task 15.31 tells the executor to look for it as a Python module, a Node module or `npx playwright`, and to fall back to `google-chrome --headless` with `--screenshot` and `--dump-dom` if it is missing. It must then list the checks it could not drive, such as the replay.
+- **Provisional ids:** `design.md` calls the test sub-tasks 15.1 to 15.19. Implementation comes first in this plan, so the tests are 15.12 to 15.30. I recorded the mapping in the Notes and did not edit `design.md`, so its "Test sub-task 15.x" lines are stale.
+- **Fixing defects:** A test task may fix a defect only in its own module's file, which no other task writes in that wave. A defect in any other module is reported and fixed in 15.31.
+- **`demo-site/`:** 15.31 does not touch `demo-site/`. The re-export stays a manual step after the task.
+# exit=0 end 2026-12-03 04:35:54 EST

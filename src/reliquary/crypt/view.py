@@ -1058,7 +1058,8 @@ def to_grave_list(
     Keys: ``graves``, ``total``, ``shown``, ``limit``, ``status_filter``,
     ``errors``, ``count_text`` (non-empty only when fewer are shown than
     match), ``empty``, ``empty_text``, ``hero`` (``hero_figures`` over every
-    matching Manifest, whatever the limit) and ``honest_statement``.
+    matching Manifest, whatever the limit), ``honest_statement`` and
+    ``glossary`` (the one shared ``glossary_view()`` object, task 15.3).
     """
     wanted = _status_filter(status)
     cap = _clamp_limit(limit)
@@ -1096,6 +1097,7 @@ def to_grave_list(
         "empty_text": empty_text,
         "hero": hero_figures(matching),
         "honest_statement": HONEST_STATEMENT,
+        "glossary": glossary_view(),
     }
 
 
@@ -1173,6 +1175,7 @@ def _restore_record_view(record: RestoreRecord) -> dict:
         "restore_id": record.restore_id,
         "created_at": record.created_at,
         "overwrite": record.overwrite,
+        "replace_committed": getattr(record, "replace_committed", False) is True,
         "requested_paths": None if record.requested_paths is None else list(record.requested_paths),
         "summary": dict(record.summary),
         "entries": [_restore_entry_view(e) for e in record.entries],

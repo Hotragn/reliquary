@@ -1,0 +1,92 @@
+# 2026-12-03 04:36:30 EST label=v3demo-impl model=claude-sonnet-5.5
+# prompt: Spec flow step 3 for `.kiro/specs/crypt-dashboard/`: EXECUTE tasks 15.1 to 15.11 (the implementation tasks only, waves 28 to 34) from tasks.md, in wave order, following each task's bullets, Requirement 27 and the design section. Do not run the `*` test tasks 15.12 to 15.30 in this run, and not 15.31. Mark each implementation task done (`- [x]`) as you finish it. Keep the do-not-edit list (restore.py, manifest.py, store.py, cli.py, hook.py, detect.py, mcp_server.py). Real data only, no file contents, redaction stays on, no em dash, en dash or U+2212 in any file you write (check with a script), no external URL, no data: URI, no CDN, assets under 1 MiB.
+
+Environment notes: Playwright is available as a Python module in the venv /workspace/.pwvenv: use `/workspace/.pwvenv/bin/python` with `from playwright.async_api import async_playwright` and `executable_path='/usr/bin/google-chrome'`, args ['--no-sandbox']. Export source: /tmp/demo-manifests (16 real trial manifests). Build a throwaway export with `PYTHONPATH=src python3 -m reliquary crypt --export /tmp/v3demo/site --manifests-dir /tmp/demo-manifests` (set RELIQUARY_HOME to a temp dir; never use the real store). Serve it with `python3 -m http.server` from that folder to check the page. After the implementation, render at 1280x720 and 390x844, save screenshots only under /tmp/v3demo/shots (not in the repo), and confirm: the hero sentence, strip and Try the demo button are above the fold; clicking Try the demo starts the story; Next walks 6 steps; Replay the Raise shows the ghost and three verified files from the recorded data; the default list shows only the story grave with a Show all control; no horizontal scroll at 390 px. Fix what you find. Then run the existing crypt test files together (tests/test_view.py, test_export.py, test_server.py, test_crypt_static.py, and others that fail because of this change) and fix regressions caused by this work (update tests that encode old copy only when the old copy was intentionally changed). Print a short summary: files changed, the story grave chosen (event id, command, N), what you verified in the browser, and test results.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+I'll start by reading the spec and the current state of the crypt code.
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Failed: Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
