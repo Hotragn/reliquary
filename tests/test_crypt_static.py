@@ -4732,3 +4732,131 @@ def test_positive_control_an_unlisted_pair_and_a_low_contrast_pair_are_both_caug
     assert ratio_of(tokens, "--stone-edge-dim", "--stone-bg") < BOUNDARY_MIN
     assert ratio_of(tokens, "--candle-unlit", "--candle-partial") < TEXT_MIN
     assert ratio_of(tokens, fg, bg) == pytest.approx(ratio_of(tokens, bg, fg))
+
+
+# ---------------------------------------------------------------------------
+# Property 118: the asset budget and the scans include the new files
+# ---------------------------------------------------------------------------
+
+NEW_SCRIPTS = ("terms.js", "story.js")
+SCRIPT_ORDER = ("api.js", "data.js", "time.js", "terms.js", "render.js", "story.js", "app.js")
+ONE_MIB = 1024 * 1024
+
+
+def disk_files() -> set[str]:
+    """Every regular file under static/ as a posix path relative to it, found by walking the disk."""
+    found = set()
+    for root, _dirs, names in os.walk(STATIC_ROOT):
+        for name in names:
+            if name != ".gitkeep":
+                found.add((Path(root) / name).relative_to(STATIC_ROOT).as_posix())
+    return found
+
+
+# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files
+# **Validates: Requirements 27.53, 27.54**
+def test_the_scans_read_every_file_under_static_including_the_new_scripts() -> None:
+    on_disk = disk_files()
+    assert {f"js/{n}" for n in NEW_SCRIPTS} <= on_disk
+    assert {p.relative_to(STATIC_ROOT).as_posix() for p in static_assets()} == on_disk
+    # Every file on disk is a text file the dash, URL and out-of-scope scans read.
+    assert {p.relative_to(STATIC_ROOT).as_posix() for p in text_assets()} == on_disk
+    assert {p.suffix for p in static_assets()} <= {".html", ".css", ".js"}
+    # The script list kept by older tests is a subset of the disk, and the disk holds exactly the two new scripts more.
+    disk_js = {p.split("/", 1)[1] for p in on_disk if p.startswith("js/")}
+    assert set(JS_MODULES) <= disk_js
+    assert disk_js == set(JS_MODULES) | set(NEW_SCRIPTS) == set(SCRIPT_ORDER)
+
+
+@pytest.fixture
+def planted_static(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A copy of static/ that the existing scans read instead of the real one."""
+    copy = tmp_path / "static_copy"
+    shutil.copytree(STATIC_ROOT, copy)
+    monkeypatch.setattr(sys.modules[__name__], "STATIC_ROOT", copy)
+    return copy
+
+
+# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files
+@pytest.mark.parametrize("script", NEW_SCRIPTS)
+def test_the_existing_dash_url_and_out_of_scope_scans_fail_on_a_violation_planted_in_a_new_script(
+    planted_static: Path, script: str
+) -> None:
+    target = planted_static / "js" / script
+    clean = target.read_text(encoding="utf-8")
+    scans = (
+        (test_no_dash_in_any_static_asset, "// planted " + EM_DASH + " here\n"),
+        (test_no_dash_in_any_static_asset, "// planted " + EN_DASH + " here\n"),
+        (test_no_out_of_scope_term_in_any_static_asset, "// planted Wet Ink here\n"),
+        (test_no_external_url_data_uri_import_or_inline_handler_in_any_static_asset, "// planted https://example.invalid/x\n"),
+        (test_no_external_url_data_uri_import_or_inline_handler_in_any_static_asset, '// planted "data:text/plain;base64,AAAA"\n'),
+    )
+    for scan, planted in scans:
+        scan()  # clean copy passes
+        target.write_text(clean + planted, encoding="utf-8")
+        with pytest.raises(AssertionError):
+            scan()
+        target.write_text(clean, encoding="utf-8")
+    # And the minus sign is not in the new scripts either.
+    for name in NEW_SCRIPTS:
+        assert MINUS_SIGN not in (STATIC_ROOT / "js" / name).read_text(encoding="utf-8")
+
+
+# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files
+def test_no_static_file_holds_a_dash_a_minus_sign_an_external_url_or_an_out_of_scope_word() -> None:
+    for rel in sorted(disk_files()):
+        text = read_asset(rel)
+        assert find_dashes(text) == [] and MINUS_SIGN not in text, rel
+        assert find_external_urls(text) == [] and find_data_uris(text) == [], rel
+        assert find_out_of_scope(text) == [], rel
+    # The Python side that holds the guide copy is clean too.
+    guide_text = "\n".join(string_leaves(view.guide_data([])))
+    assert find_dashes(guide_text) == [] and MINUS_SIGN not in guide_text and find_out_of_scope(guide_text) == []
+
+
+# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files
+def test_no_script_on_disk_writes_html_or_evaluates_code() -> None:
+    for rel in sorted(p for p in disk_files() if p.endswith(".js")):
+        code = "\n".join(t for k, t in js_tokens(read_asset(rel)) if k == "ident")
+        for name in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval", "Function"):
+            assert name not in code.split(), (rel, name)
+        assert "document.write" not in strip_js_comments(read_asset(rel)), rel
+
+
+# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files
+def test_total_size_of_static_is_below_one_mib_with_the_new_files_counted() -> None:
+    sizes = {rel: (STATIC_ROOT / rel).stat().st_size for rel in disk_files()}
+    assert all(sizes[f"js/{n}"] > 0 for n in NEW_SCRIPTS)
+    assert sum(sizes.values()) == sum(p.stat().st_size for p in static_assets())
+    assert sum(sizes.values()) < ONE_MIB
+    assert sum(sizes.values()) < MAX_ASSET_BYTES
+
+
+# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files
+def test_an_export_contains_both_new_scripts_unchanged_and_lists_them_in_its_marker(tmp_path, monkeypatch) -> None:
+    synth = helpers.make_store(tmp_path, monkeypatch)
+    synth.add_grave({"a.txt": b"alpha"})
+    dest = _build_export(synth)
+    for name in NEW_SCRIPTS:
+        exported = dest / "static" / "js" / name
+        assert exported.is_file() and exported.read_bytes() == (STATIC_ROOT / "js" / name).read_bytes()
+    marker = _read_json(dest / export.EXPORT_MARKER_NAME)
+    assert {f"static/js/{n}" for n in NEW_SCRIPTS} <= set(marker["files"])
+    # Every static file on disk is in the export, and the export holds no other static file.
+    exported_static = {p.relative_to(dest / "static").as_posix() for p in (dest / "static").rglob("*") if p.is_file()}
+    assert exported_static == {p for p in disk_files() if p != "index.html"}
+    # The exported index.html loads the scripts in the same order as the live page.
+    scripts = re.findall(r'<script src="static/js/([a-z]+\.js)" defer></script>', (dest / "index.html").read_text(encoding="utf-8"))
+    assert tuple(scripts) == SCRIPT_ORDER
+
+
+# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files
+def test_index_html_loads_the_scripts_in_order_and_each_script_is_a_file_on_disk() -> None:
+    root, _ = page_dom()
+    sources = [n.attrs["src"] for n in root.descendants() if n.tag == "script" and "src" in n.attrs]
+    assert [s.rsplit("/", 1)[1] for s in sources] == list(SCRIPT_ORDER)
+    assert all(s.startswith("static/js/") and (STATIC_ROOT / s[len("static/") :]).is_file() for s in sources)
+    # The two new scripts sit where the design puts them: terms before render, story after it.
+    names = list(SCRIPT_ORDER)
+    assert names.index("time.js") < names.index("terms.js") < names.index("render.js") < names.index("story.js") < names.index("app.js")
+    assert {s.rsplit("/", 1)[1] for s in sources} == {p.split("/", 1)[1] for p in disk_files() if p.startswith("js/")}

@@ -731,7 +731,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.5, 27.39, 27.46**
 
-  - [ ]* 15.30 Write test for Property 118: The asset budget and the scans include the new files
+  - [x]* 15.30 Write test for Property 118: The asset budget and the scans include the new files
     - **Property 118: The asset budget and the scans include the new files**
     - The set of files the existing dash, URL and out-of-scope scans read equals the set of files on disk under `static/`, so `terms.js` and `story.js` are scanned; the total size of `static/` is below 1 MiB; an export built in `tmp_path` contains both new scripts; `index.html` loads the scripts in the order `api.js`, `data.js`, `time.js`, `terms.js`, `render.js`, `story.js`, `app.js`
     - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 118: The asset budget and the scans include the new files`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
