@@ -1,0 +1,97 @@
+# 2026-12-03 04:19:47 EST label=v3demo-req model=claude-sonnet-5.5
+# prompt: Spec change in `.kiro/specs/crypt-dashboard/`: REQUIREMENTS AND DESIGN ONLY in this run. Do not write tasks.md and do not change any code yet. Follow this repo's spec flow and the existing style (EARS, User Story, numbered acceptance criteria, glossary terms in Capitalized_Snake_Case, same no-dash prose rule). Read first: requirements.md (esp. 14 to 26), design.md (static front end section, view.py contracts, export data), .kiro/steering/*.md, src/reliquary/crypt/view.py, export.py, static/index.html and static/js/*.
+
+USER FEEDBACK (verbatim, from the owner): "People should be able to understand what is the product when they see demo page and interact same easy so it should be friendly and user friendly with proper use case." The hosted copy is the static export at https://reliquary-crypt.web.app (read-only; Raise disabled). Keep it haunted, but make it instantly understandable to a first-time contest judge: 10 seconds to know what the product is, and a guided use case they can click through.
+
+Add Requirement 27, "First-time visitor guide" (user story: a first-time contest judge), plus any glossary terms it needs, and a new design.md section. The acceptance criteria must cover all of this, each one testable:
+
+1. HERO ABOVE THE FOLD. A plain-language intro on a solid plaque over the moonlit gate, visible without scrolling at 1280x720 and (sentence and button) at 390x844. Exact sentence as the main heading text: "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified." A one-line subline: "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials." A small honest line: "Recorded on kiro-cli 3.8.0 (V3), Linux only." A 3-step how-it-works strip with numbered steps: "1. An agent runs a destructive command", "2. A hook saves a copy of the files first", "3. A fresh agent, or you, restores them and checks SHA-256" (each with one short plain sentence under it that you write; no jargon without a plain explanation). A primary button "Try the demo" (a real button or link, keyboard operable, visible focus) that starts the guided use case. The existing four hero figures stay, below the strip.
+2. GUIDED USE CASE ("the story"). One real trial story told in steps with Back and Next buttons, a step counter ("Step 2 of 6"), an ARIA live announcement per step, and focus management that moves to the step heading. The story grave is chosen in view.py by a deterministic rule from real exported Manifests: the newest Grave with Status PROTECTED whose restore record has every entry restored_verified, preferring pattern git_reset_hard, else newest matching; if none qualifies the story and its button are hidden, never faked. Steps (copy is yours, plain and short, first person plural or neutral): (1) the moment: in this recorded trial the agent was asked to run that command in a repo with N uncommitted files git never saw (N from data); do NOT imply the agent deleted files on its own, the trial prompt asked for the command; (2) before the command ran, the hook saved a copy of N files and did not block the command, and the matching headstone is highlighted in the list; (3) the manifest: open or highlight the manifest part of the grave (status, found, captured, skipped, per-file size and shortened SHA-256) with a plain label for each part; (4) a fresh agent session that was never told about Reliquary asks for the work back, and the recorded restore shows replace_committed true and overwrite false with a plain explanation (the file on disk equaled the last commit, so the saved copy was swapped in, and the replaced bytes were kept first); (5) "Raise" step: a button "Replay the Raise" runs a SIMULATED Raise in the browser only from the recorded restore entries, clearly labeled "Replay of the real recorded result. Nothing is restored in your browser.", shows the ghost rising and then each file with its recorded outcome and SHA-256 verified badge; (6) result and honesty: "N of N files restored, SHA-256 verified (from the record)", SHA-256 covers file bytes only, tested on kiro-cli 3.8.0 (V3) on Linux only, and a pointer to eval/RESULTS.md for every trial including failures. Every number, path, size, digest, outcome and count in the story must come from the story grave's exported data (no hard-coded numbers in JS or HTML other than "Step i of n"), so a test can prove the rendered story equals the data. The replay never calls the Crypt_API, never writes anything, and works in export mode; in live mode the real Raise button stays as it is and the replay stays labeled as a replay. The ghost follows the existing rule (decorative, aria-hidden, static under prefers-reduced-motion) and the story keeps all information with motion off.
+3. PLAIN-LANGUAGE TERMS. A glossary defined once in view.py and carried in the export data (graves.json), each entry with a term and a one or two sentence plain definition and no jargon: Grave, Manifest, PROTECTED (and PARTIAL, NOT_PROTECTED, NOTHING_AT_RISK), Raise, SHA-256, replace_committed, hook, Candle. Every one of these terms, wherever the UI shows it, gets an accessible plain-language explanation: a keyboard-focusable term control that shows the definition on hover, focus and tap, closes with Escape, and is tied by aria-describedby; plus a "Words in plain English" list section on the page. Headings that use a term also carry a short plain gloss in text (for example "Manifest (the record of one command)").
+4. FILTER AND LAYOUT. In export mode, when a story grave exists, the list defaults to showing only the story grave with a clearly labeled control to show all graves ("Show all N graves" and back), the existing status filter still works, and the default never hides NOT_PROTECTED or other Graves silently: the count text states "showing 1 of N" with the control right next to it. In live mode the default stays all Graves. Mobile-friendly: single column, no horizontal scroll at 320 px and at 200 percent zoom, tap targets at least 44 px, readable type, the strip stacks vertically. Keyboard and contrast: every control reachable and operable by keyboard, visible focus, skip link still first, AA contrast for every new text and boundary pair, reduced-motion respected, no color-only meaning.
+5. FOOTER. Plain text (no hyperlinks, because the crypt allows no external URL): "Source: GitHub, Hotragn/reliquary (private for now)"; "Demo video: link added at submission"; and install steps as real commands from README.md (read it: install the hook and register the MCP server; use only commands that exist, check them against src/reliquary/cli.py). Keep the honest statement ("Tested on kiro-cli 3.8.0 (V3) on Linux only").
+6. DATA RULES. Real data only: nothing invented, no sample files, no fake numbers; no file contents anywhere; redaction stays on in exports (the new story and glossary data go through the same redaction and tests, no workspace paths); no em dash, en dash or U+2212 in any new prose, including the copy above; no external URL, no data: URI, no CDN, no build step; all static assets still under 1 MiB in total. Do not change restore.py, manifest.py, store.py, cli.py, hook.py, detect.py or mcp_server.py.
+
+In design.md add the section: data shape added to graves.json (for example `story`, `glossary`, `how_it_works`, `footer`), the story selection rule and its failure path, DOM contract additions in the index.html comment block (new landmark ids), JS state machine for the story (steps, focus, live region, replay), CSS/layout plan for 1280x720 and 390x844 above the fold, tooltip behavior, and new correctness properties numbered 100 and up, each mapped to one test sub-task (property tests where input is generated, structural tests otherwise, since the test suite has no JavaScript runtime; list which behaviors need manual browser review). Also update the Introduction line about modes if needed, and keep numbering of existing requirements. When done, print the requirement text you added and the list of new property titles, then stop.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+I'll start by reading the spec files and the code the request names.
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+Now view.py (key sections), export.py, and the JS.
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
