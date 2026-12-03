@@ -1067,10 +1067,7 @@ def test_enabled_redaction_never_prints_the_no_redact_warning(tmp_path, capsys, 
 # (Properties 66 to 68)
 # ---------------------------------------------------------------------------
 
-_BANNER = (
-    "Static snapshot of real Reliquary trial manifests. Raise is disabled here. "
-    "Run reliquary crypt locally to restore files."
-)
+_BANNER = "Read-only replay of real recorded trials. Nothing runs or restores in your browser."
 
 
 def _export_manifests(tmp_path, manifests, redact_enabled):

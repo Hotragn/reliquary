@@ -25,7 +25,7 @@
   var GAP_PX = 6;
 
   // Never place a control inside these (Requirements 27.40 and 28.7). The Words_List explains them.
-  var FORBIDDEN = "a, button, summary, option, label, h1, h2, h3, h4, h5, h6";
+  var FORBIDDEN = "a, button, summary, option, label";
 
   var keys = null; // set of Glossary keys, or null until configure() is called
   var open = null; // null or {key, control, pinned}
@@ -45,6 +45,14 @@
 
   /* A key is in the Glossary when configure() listed it, or, before that, when its
      definition element exists in the page. */
+  /* A heading never holds a control, only a gloss (Requirement 28.7). */
+  function inHeading(node) {
+    for (var n = node; n; n = n.parentElement) {
+      if (n instanceof global.HTMLHeadingElement) return true;
+    }
+    return false;
+  }
+
   function known(key) {
     if (typeof key !== "string" || key === "") return false;
     if (keys !== null) return keys[key] === true;
@@ -267,7 +275,7 @@
     var spans = Array.prototype.slice.call(scope.querySelectorAll("span[data-term]"));
     spans.forEach(function (span) {
       var key = span.getAttribute("data-term");
-      if (!known(key) || span.closest(FORBIDDEN) || !span.parentNode) return;
+      if (!known(key) || span.closest(FORBIDDEN) || inHeading(span) || !span.parentNode) return;
       span.parentNode.replaceChild(control(key, span.textContent), span);
     });
   }
@@ -281,7 +289,7 @@
      forbidden container, or the word is not found. */
   function wrapWord(element, word, key) {
     if (!element || typeof word !== "string" || word === "" || !known(key)) return false;
-    if (element.closest(FORBIDDEN) || element.querySelector(".term-btn")) return false;
+    if (element.closest(FORBIDDEN) || inHeading(element) || element.querySelector(".term-btn")) return false;
     var pattern = new RegExp("(^|[^\\w-])(" + escapeRegExp(word) + ")(?![\\w-])");
     var walker = document.createTreeWalker(element, global.NodeFilter.SHOW_TEXT);
     var node = walker.nextNode();

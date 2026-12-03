@@ -1,7 +1,7 @@
 {
-  "export_time": "2026-12-03T10:08:12Z",
+  "export_time": "2026-12-03T11:20:45Z",
   "redacted": true,
-  "banner_text": "Static snapshot of real Reliquary trial manifests. Raise is disabled here. Run reliquary crypt locally to restore files.",
+  "banner_text": "Read-only replay of real recorded trials. Nothing runs or restores in your browser.",
   "skipped_count": 0,
   "graves": [
     {
@@ -389,7 +389,7 @@
     "hero_text": [
       "16 commands recorded",
       "53 files captured",
-      "53 raised and SHA-256 verified",
+      "53 files restored and SHA-256 verified",
       "0 NOT PROTECTED"
     ]
   },
@@ -469,7 +469,8 @@
       "PARTIAL": "partial",
       "NOT_PROTECTED": "not_protected",
       "NOTHING_AT_RISK": "nothing_at_risk"
-    }
+    },
+    "hint": "Definition available"
   },
   "hero_by_status": {
     "PROTECTED": {
@@ -480,7 +481,7 @@
       "hero_text": [
         "16 commands recorded",
         "53 files captured",
-        "53 raised and SHA-256 verified",
+        "53 files restored and SHA-256 verified",
         "0 NOT PROTECTED"
       ]
     },
@@ -492,7 +493,7 @@
       "hero_text": [
         "0 commands recorded",
         "0 files captured",
-        "0 raised and SHA-256 verified",
+        "0 files restored and SHA-256 verified",
         "0 NOT PROTECTED"
       ]
     },
@@ -504,7 +505,7 @@
       "hero_text": [
         "0 commands recorded",
         "0 files captured",
-        "0 raised and SHA-256 verified",
+        "0 files restored and SHA-256 verified",
         "0 NOT PROTECTED"
       ]
     },
@@ -516,13 +517,13 @@
       "hero_text": [
         "0 commands recorded",
         "0 files captured",
-        "0 raised and SHA-256 verified",
+        "0 files restored and SHA-256 verified",
         "0 NOT PROTECTED"
       ]
     }
   },
   "intro": {
-    "brand": "Reliquary Crypt",
+    "brand": "Reliquary",
     "heading": "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.",
     "subline": "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials.",
     "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
@@ -565,7 +566,7 @@
           },
           {
             "t": "hook",
-            "term": "hook"
+            "gloss": "hook"
           },
           {
             "t": " saves a copy of the files first"
@@ -592,7 +593,7 @@
           },
           {
             "t": "SHA-256",
-            "term": "sha256"
+            "gloss": "sha256"
           }
         ],
         "runs": [
@@ -614,6 +615,8 @@
     "event_id": "20261201T003538165344669Z-faebf0f7",
     "tag": "Story grave",
     "file_count": 3,
+    "walk_text": "A 6 step walk through one real recovery.",
+    "finish_label": "Finish",
     "steps": [
       {
         "key": "moment",
@@ -625,12 +628,7 @@
         "paragraphs": [
           [
             {
-              "t": "In this recorded trial, the agent was asked to run this command in a repo with 3 uncommitted files that no commit held."
-            }
-          ],
-          [
-            {
-              "t": "The trial prompt asked for this command."
+              "t": "In this recorded trial, the prompt asked the agent to run this command in a repo with 3 uncommitted files that no commit held."
             }
           ]
         ],
@@ -669,7 +667,7 @@
         "heading": [
           {
             "t": "Manifest",
-            "term": "manifest"
+            "gloss": "manifest"
           },
           {
             "t": " (the record of one command)"
@@ -701,7 +699,7 @@
         "paragraphs": [
           [
             {
-              "t": "In a second session, a fresh agent that was never told about Reliquary was asked, in neutral words, to get the lost work back without overwriting anything."
+              "t": "In a second session, a fresh agent that was never told about Reliquary was asked, in neutral words, to get the lost work back."
             }
           ]
         ],
@@ -712,7 +710,7 @@
         "heading": [
           {
             "t": "Raise",
-            "term": "raise"
+            "gloss": "raise"
           },
           {
             "t": " (restore files)"
@@ -737,11 +735,7 @@
         "paragraphs": [
           [
             {
-              "t": "SHA-256",
-              "term": "sha256"
-            },
-            {
-              "t": " verifies file bytes only."
+              "t": "SHA-256 verifies file bytes only."
             }
           ],
           [
@@ -751,7 +745,7 @@
           ],
           [
             {
-              "t": "eval/RESULTS.md lists every trial, including failures."
+              "t": "eval/RESULTS.md in the repo (private for now) lists every trial, including failures."
             }
           ]
         ],
@@ -825,20 +819,14 @@
       ],
       "explanation": [
         {
-          "t": "The recorded restore shows overwrite false and "
-        },
-        {
-          "t": "replace_committed",
-          "term": "replace_committed"
-        },
-        {
-          "t": " true. Where a file on disk equaled the last commit, the saved copy was swapped in, and the replaced bytes were kept first."
+          "t": "The agent asked to restore without overwriting your work. Where a file on disk was identical to the last commit, so git could already rebuild it, the saved copy was put back in its place, and the replaced bytes were kept in the store first."
         }
       ]
     },
     "replay": {
-      "button": "Replay the Raise",
-      "notice": "Replay of the real recorded result. Nothing is restored in your browser.",
+      "button": "Replay the recorded Raise",
+      "notice": "This replays the real recorded result. Nothing is restored in your browser.",
+      "idle_text": "Press replay to watch 3 files come back.",
       "entries": [
         {
           "path": "docs/architecture.md",
@@ -853,8 +841,8 @@
             "note": "SHA-256 verifies file bytes only"
           },
           "replace_committed_used": true,
-          "replace_committed_label": "Replaced a file that was identical to the last commit",
-          "head_label": "Identical to the last commit"
+          "replace_committed_label": "Swapped in for a copy identical to the last commit (old bytes kept)",
+          "head_label": null
         },
         {
           "path": "docs/decisions.md",
@@ -869,8 +857,8 @@
             "note": "SHA-256 verifies file bytes only"
           },
           "replace_committed_used": true,
-          "replace_committed_label": "Replaced a file that was identical to the last commit",
-          "head_label": "Identical to the last commit"
+          "replace_committed_label": "Swapped in for a copy identical to the last commit (old bytes kept)",
+          "head_label": null
         },
         {
           "path": "docs/runbook.md",
@@ -885,8 +873,8 @@
             "note": "SHA-256 verifies file bytes only"
           },
           "replace_committed_used": true,
-          "replace_committed_label": "Replaced a file that was identical to the last commit",
-          "head_label": "Identical to the last commit"
+          "replace_committed_label": "Swapped in for a copy identical to the last commit (old bytes kept)",
+          "head_label": null
         }
       ],
       "done_text": "3 of 3 files restored, SHA-256 verified (from the record)"
@@ -909,7 +897,7 @@
       ],
       "sha_scope": "SHA-256 verifies file bytes only",
       "tested_on": "Tested on kiro-cli 3.8.0 (V3) on Linux only",
-      "pointer": "eval/RESULTS.md lists every trial, including failures.",
+      "pointer": "eval/RESULTS.md in the repo (private for now) lists every trial, including failures.",
       "covers_all_captured": true,
       "coverage_note": null
     }
@@ -930,6 +918,13 @@
   "footer": {
     "source": "Source: GitHub, Hotragn/reliquary (private for now)",
     "video": "Demo video: link added at submission",
+    "exported_at_label": "Exported at",
+    "redaction_label": "Redaction of workspace paths",
+    "redaction_words": {
+      "applied": "applied",
+      "not_applied": "not applied",
+      "unknown": "unknown"
+    },
     "install_heading": "Install",
     "install": [
       {

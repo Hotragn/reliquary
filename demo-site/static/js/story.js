@@ -7,7 +7,9 @@
  * only shows data that is already loaded.
  *
  * State: index (the step number, or a negative value when closed), replay (idle, running, done)
- * and timers. Transitions: start, next, back, close, replay.
+ * and timers. Transitions: start, next, back, close, finish, replay. Back is hidden on the first
+ * step. On the last step Finish takes the place of Next, closes the Story and moves focus to the
+ * heading of the Words list.
  */
 (function (global) {
   "use strict";
@@ -126,11 +128,6 @@
     });
   }
 
-  function outsideViewport(node) {
-    var rect = node.getBoundingClientRect();
-    return rect.bottom < 0 || rect.top > (global.innerHeight || document.documentElement.clientHeight);
-  }
-
   /* Outline plus a text tag, so the highlight is not color only. Focus never moves here. */
   function applyHighlight(bringIntoView) {
     clearHighlight();
@@ -140,9 +137,8 @@
     stone.setAttribute("aria-current", "true");
     var head = stone.querySelector(".grave-head") || stone;
     if (isText(data.tag)) head.appendChild(el("span", "story-tag", data.tag));
-    if (bringIntoView && outsideViewport(stone)) {
-      stone.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
-    }
+    // Block nearest moves the page only as far as needed, and not at all when the stone is fully shown.
+    if (bringIntoView) stone.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
   }
 
   function currentStep() {
@@ -232,7 +228,16 @@
     byId("story-restore").hidden = false;
   }
 
-  function resetReplay() {
+  /* Before the replay runs, the result box says what pressing the button will show. */
+  function showIdleText() {
+    var done = byId("story-replay-done");
+    var idle = data && isObject(data.replay) ? data.replay.idle_text : "";
+    done.textContent = isText(idle) ? idle : "";
+    done.classList.add("story-result-idle");
+    done.hidden = !isText(idle);
+  }
+
+  function resetReplay(showIdle) {
     cancelTimers();
     replayState = "idle";
     clear(byId("story-replay-list"));
@@ -240,12 +245,13 @@
     clear(slot);
     slot.hidden = true;
     byId("story-replay-done").hidden = true;
+    if (showIdle === true) showIdleText();
   }
 
   function renderReplay() {
     var r = data.replay;
     if (!isObject(r)) return;
-    resetReplay();
+    resetReplay(true);
     byId("story-replay-button").textContent = String(r.button);
     byId("story-replay-notice").textContent = String(r.notice);
     byId("story-replay").hidden = false;
@@ -338,6 +344,7 @@
     replayState = "done";
     var done = byId("story-replay-done");
     var text = data.replay.done_text;
+    done.classList.remove("story-result-idle");
     done.textContent = isText(text) ? text : "";
     done.hidden = !isText(text);
     if (isText(text)) announce(text);
@@ -375,6 +382,19 @@
 
   // ----------------------------------------------------------------- steps
 
+  /* Back is hidden on the first step. On the last step Finish takes the place of Next, when the
+     data has its label, and Next stays but disabled when it has not. */
+  function renderNav(count) {
+    var last = index === count - 1;
+    var finish = byId("story-finish");
+    var useFinish = last && isText(data.finish_label);
+    byId("story-back").hidden = index === 0;
+    byId("story-next").hidden = useFinish;
+    byId("story-next").disabled = last;
+    finish.hidden = !useFinish;
+    if (useFinish) finish.textContent = data.finish_label;
+  }
+
   function render() {
     var all = steps();
     var step = all[index];
@@ -401,8 +421,7 @@
       BLOCKS[step.block]();
     }
 
-    byId("story-back").disabled = index === 0;
-    byId("story-next").disabled = index === all.length - 1;
+    renderNav(all.length);
 
     if (step.highlight === true) {
       applyHighlight(false);
@@ -441,7 +460,7 @@
     if (index > 0) go(index - 1);
   }
 
-  function close() {
+  function shut() {
     cancelTimers();
     replayState = "idle";
     var slot = byId("story-ghost-slot");
@@ -450,6 +469,25 @@
     clearHighlight();
     index = CLOSED;
     byId("story").hidden = true;
+  }
+
+  /* Close returns keyboard focus to the Try_Button. */
+  function close() {
+    shut();
+    var button = byId("try-demo");
+    if (button && !button.hidden) button.focus();
+  }
+
+  /* Finish closes the Story and moves focus to the heading of the Words list. */
+  function finish() {
+    shut();
+    var heading = byId("glossary-heading");
+    var section = byId("glossary");
+    if (heading && section && !section.hidden) {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+      return;
+    }
     var button = byId("try-demo");
     if (button && !button.hidden) button.focus();
   }
@@ -466,9 +504,10 @@
     byId("story-next").addEventListener("click", next);
     byId("story-back").addEventListener("click", back);
     byId("story-close").addEventListener("click", close);
+    byId("story-finish").addEventListener("click", finish);
     byId("story-replay-button").addEventListener("click", replay);
     watchList();
   }
 
-  R.story = { init: init, open: start, close: close, go: go };
+  R.story = { init: init, open: start, close: close, finish: finish, go: go };
 })(window);

@@ -2657,10 +2657,7 @@ def _expected_comparison(new: Any, old: Any) -> bool | None:
 def test_new_fixed_texts_are_exact_and_dash_free() -> None:
     # Feature: crypt-dashboard, Property 54: Comparison values are read under either field name and labelled exactly
     # **Validates: Requirements 22.1, 22.4, 22.5, 22.10, 23.1, 23.5**
-    assert view.EXPORT_BANNER_TEXT == (
-        "Static snapshot of real Reliquary trial manifests. Raise is disabled here. "
-        "Run reliquary crypt locally to restore files."
-    )
+    assert view.EXPORT_BANNER_TEXT == "Read-only replay of real recorded trials. Nothing runs or restores in your browser."
     assert view.LABEL_REPLACED_COMMITTED == "Replaced a file that was identical to the last commit"
     assert view.HEAD_LABEL_IDENTICAL == HEAD_LABELS[True]
     assert view.HEAD_LABEL_DIFFERS == HEAD_LABELS[False]
@@ -3208,7 +3205,7 @@ def _hero_text(commands: int, files: int, raised: int, not_protected: int) -> li
     return [
         "1 command recorded" if commands == 1 else f"{commands} commands recorded",
         "1 file captured" if files == 1 else f"{files} files captured",
-        f"{raised} raised and SHA-256 verified",
+        f"{raised} file restored and SHA-256 verified" if raised == 1 else f"{raised} files restored and SHA-256 verified",
         f"{not_protected} NOT PROTECTED",
     ]
 
@@ -3276,7 +3273,7 @@ def test_hero_of_an_empty_list_is_zeros_with_plural_wording() -> None:
         "files_captured": 0,
         "raised_verified": 0,
         "not_protected": 0,
-        "hero_text": ["0 commands recorded", "0 files captured", "0 raised and SHA-256 verified", "0 NOT PROTECTED"],
+        "hero_text": ["0 commands recorded", "0 files captured", "0 files restored and SHA-256 verified", "0 NOT PROTECTED"],
     }
 
 
@@ -3893,6 +3890,7 @@ def test_every_number_of_the_story_comes_from_the_story_grave(details: list[dict
     _story_walk(story, texts, ints, recorded)
     _story_walk(scope, texts, ints, recorded)
     allowed = _allowed_story_numbers(chosen, record, len(details), _status_counts(details))
+    allowed.add(len(story["steps"]))  # "A N step walk", a count of the Story's own items
     allowed_text = {str(n) for n in allowed}
 
     for text in texts:
@@ -3995,10 +3993,10 @@ def _step_text(step: dict) -> str:
 
 
 def _expected_variant(overwrite: bool, replace_committed: bool) -> str:
-    """Requirement 27.30, written independently of view.py."""
-    if replace_committed:
-        return "swapped"
-    return "overwrite" if overwrite else "written_back"
+    """Requirements 27.30 and 28.11, written independently of view.py."""
+    if overwrite:
+        return "overwrite"
+    return "swapped" if replace_committed else "written_back"
 
 
 # Feature: crypt-dashboard, Property 102: Story steps are complete and honest
@@ -4021,7 +4019,9 @@ def test_the_story_has_six_honest_steps_in_order(details: list[dict]) -> None:
 
     # Step 1: asked, not chose.
     one = _step_text(steps[0])
-    assert "was asked" in one and "The trial prompt asked for this command." in one
+    # Requirement 28.22: the prompt is named once, and the repeat sentence is gone.
+    assert "the prompt asked the agent to run this command" in one
+    assert "The trial prompt asked for this command." not in one
     assert not any(bad in one for bad in ("deleted", "decided", "chose to"))
     assert steps[0]["code"] == chosen["command"]
     whole = "\n".join(_step_text(s) for s in steps)
@@ -4055,7 +4055,11 @@ def test_the_story_has_six_honest_steps_in_order(details: list[dict]) -> None:
     }
     explanation = view.plain(restore["explanation"])
     if variant == "swapped":
-        assert "swapped in" in explanation and "replaced bytes were kept first" in explanation
+        assert explanation == (
+            "The agent asked to restore without overwriting your work. "
+            "Where a file on disk was identical to the last commit, so git could already rebuild it, "
+            "the saved copy was put back in its place, and the replaced bytes were kept in the store first."
+        )
     elif variant == "written_back":
         assert "written back" in explanation and "no existing file was replaced" in explanation
     else:
@@ -4067,7 +4071,8 @@ def test_the_story_has_six_honest_steps_in_order(details: list[dict]) -> None:
     six = _step_text(steps[5])
     assert "SHA-256 verifies file bytes only" in six
     assert "Tested on kiro-cli 3.8.0 (V3) on Linux only" in six
-    assert "eval/RESULTS.md lists every trial, including failures" in six
+    assert "eval/RESULTS.md in the repo (private for now) lists every trial, including failures." in six
+    assert story["result"]["pointer"] == "eval/RESULTS.md in the repo (private for now) lists every trial, including failures."
     assert steps[5]["block"] == "result"
     assert story["result"]["text"].endswith("SHA-256 verified (from the record)")
     assert view.plain(story["result"]["runs"]) == story["result"]["text"]
@@ -4079,7 +4084,7 @@ def test_the_story_has_six_honest_steps_in_order(details: list[dict]) -> None:
 # Feature: crypt-dashboard, Property 102: Story steps are complete and honest
 @pytest.mark.parametrize(
     ("overwrite", "replace_committed", "variant"),
-    [(False, True, "swapped"), (True, True, "swapped"), (False, False, "written_back"), (True, False, "overwrite")],
+    [(False, True, "swapped"), (True, True, "overwrite"), (False, False, "written_back"), (True, False, "overwrite")],
 )
 def test_each_restore_variant_has_its_own_explanation(overwrite: bool, replace_committed: bool, variant: str) -> None:
     detail = {
@@ -4105,7 +4110,7 @@ def test_each_restore_variant_has_its_own_explanation(overwrite: bool, replace_c
     story = view.build_story([detail])
     assert story is not None and story["restore"]["variant"] == variant
     texts = {
-        "swapped": "the saved copy was swapped in, and the replaced bytes were kept first",
+        "swapped": "the saved copy was put back in its place, and the replaced bytes were kept in the store first",
         "written_back": "The saved copies were written back, and no existing file was replaced.",
         "overwrite": "The recorded restore used the overwrite option.",
     }
@@ -4139,9 +4144,9 @@ def test_replay_and_result_mirror_the_story_record(details: list[dict]) -> None:
     # Every row carries the one badge text, and no other badge text exists.
     assert [e["badge"]["text"] for e in replay["entries"]] == ["SHA-256 verified"] * len(entries)
     assert {e["badge"]["text"] for e in replay["entries"]} == {"SHA-256 verified"}
-    assert all(e["outcome_text"] and e["head_label"] for e in replay["entries"])
-    assert replay["button"] == "Replay the Raise"
-    assert replay["notice"] == "Replay of the real recorded result. Nothing is restored in your browser."
+    assert all(e["outcome_text"] for e in replay["entries"])
+    assert replay["button"] == "Replay the recorded Raise"
+    assert replay["notice"] == "This replays the real recorded result. Nothing is restored in your browser."
 
     # The result counts the entries of the record.
     n = len(entries)
@@ -4430,8 +4435,77 @@ def _plain_copy(story: dict | None) -> list[tuple[str, str]]:
     return items
 
 
+def term_marking_problems(runs: list[dict]) -> list[str]:
+    """Problems of one section's runs, given in reading order (Requirements 27.26 and 28.6, 28.7).
+
+    Per key, the occurrences read: gloss runs of headings first, then the first plain-reading occurrence
+    must be a `term` run, and every later occurrence must be plain. A `term` run never repeats. Code runs
+    are exempt.
+    """
+    text = "".join(r["t"] for r in runs)
+    spans, offset = [], 0
+    for run in runs:
+        spans.append((offset, offset + len(run["t"]), run))
+        offset += len(run["t"])
+    kinds: dict[str, list[str]] = {}
+    for match in _term_pattern().finditer(text):
+        start, end = match.span()
+        owner = next((r for a, b, r in spans if a <= start and end <= b), None)
+        if owner is not None and owner.get("code"):
+            continue
+        key = _TERM_KEY_BY_TEXT[match.group(1)]
+        if owner is not None and owner.get("term") == key:
+            kind = "term"
+        elif owner is not None and owner.get("gloss") == key:
+            kind = "gloss"
+        else:
+            kind = "plain"
+        kinds.setdefault(key, []).append(kind)
+    problems = []
+    for key, seq in kinds.items():
+        body = [k for k in seq if k != "gloss"]
+        if seq != ["gloss"] * seq.count("gloss") + body:
+            problems.append(f"{key}: a gloss after a body occurrence")
+        if body and body[0] != "term" and "term" in body:
+            problems.append(f"{key}: plain before its control")
+        if body.count("term") > 1:
+            problems.append(f"{key}: more than one control")
+        if body and body[0] == "plain" and "term" not in body and "gloss" not in seq:
+            problems.append(f"{key}: never marked")
+    return problems
+
+
+def guide_sections(story: dict) -> dict[str, list[dict]]:
+    """Runs of each section in reading order: the hero strip, each Story_Step and the footer."""
+    sections: dict[str, list[dict]] = {}
+    hero: list[dict] = []
+    for strip in view.how_it_works_view()["steps"]:
+        hero += [*strip["title_runs"], {"t": " "}, *strip["runs"], {"t": " "}]
+    sections["hero"] = hero
+    for step in story["steps"]:
+        runs: list[dict] = []
+        if step.get("block") == "result":
+            runs += [*story["result"]["runs"], {"t": " "}]
+        runs += [*step["heading"], {"t": " "}]
+        for paragraph in step["paragraphs"]:
+            runs += [*paragraph, {"t": " "}]
+        if step.get("block") == "manifest":
+            for part in story["manifest"]["parts"]:
+                runs += [{"t": str(part["value"]), **({"term": part["term"]} if part.get("term") else {})}, {"t": " "}]
+        if step.get("block") == "restore":
+            for fact in story["restore"]["facts"]:
+                runs += [{"t": fact["label"], **({"term": fact["term"]} if fact.get("term") else {})}, {"t": " "}]
+            runs += story["restore"]["explanation"]
+        sections["step:" + step["key"]] = runs
+    footer: list[dict] = []
+    for item in view.footer_view()["install"]:
+        footer += [*item["note_runs"], {"t": " "}]
+    sections["footer"] = footer
+    return sections
+
+
 # Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run
-# Validates: Requirements 27.26, 27.37, 27.42
+# Validates: Requirements 27.26, 27.37, 27.42, 28.6, 28.7
 @PBT
 @given(details=qualifying_detail_lists())
 def test_every_glossary_term_of_the_guide_copy_is_inside_its_own_term_run(details: list[dict]) -> None:
@@ -4443,31 +4517,59 @@ def test_every_glossary_term_of_the_guide_copy_is_inside_its_own_term_run(detail
     runs_found = list(_runs_lists(guide))
     assert len(runs_found) >= 20, "the check reaches the headings, paragraphs, strip and footer"
     for runs in runs_found:
-        assert unwrapped_terms(runs) == [], runs
         for run in runs:
-            if "term" in run:
-                assert run["term"] in keys
-                assert run["t"].lower() == next(g.term for g in view.GLOSSARY if g.key == run["term"]).lower()
-                assert not run.get("code")
+            for kind in ("term", "gloss"):
+                if kind in run:
+                    assert run[kind] in keys
+                    assert run["t"].lower() == next(g.term for g in view.GLOSSARY if g.key == run[kind]).lower()
+                    assert not run.get("code")
+            assert not ("term" in run and "gloss" in run)
     # Every `term` value anywhere in the guide, runs or not, is a Glossary key. The Glossary itself
     # is left out: its `term` fields are the term texts that the keys refer to.
     references = {k: v for k, v in guide.items() if k != "glossary"}
     assert set(_term_values(references)) <= keys | {None}
     assert all(isinstance(v, str) for v in _term_values(references) if v is not None)
 
-    # Heading and paragraph runs of the Story, strip sentences and footer notes are all among them.
+    # Each section marks the first occurrence of a term and leaves the later ones plain.
+    for name, runs in guide_sections(story).items():
+        assert term_marking_problems(runs) == [], name
     for step in story["steps"]:
-        assert unwrapped_terms(step["heading"]) == []
-        for paragraph in step["paragraphs"]:
-            assert unwrapped_terms(paragraph) == []
+        assert not any("term" in run for run in step["heading"]), step["key"]
     for strip in view.how_it_works_view()["steps"]:
-        assert unwrapped_terms(strip["title_runs"]) == [] and unwrapped_terms(strip["runs"]) == []
+        assert not any("term" in run for run in strip["title_runs"])
     for item in view.footer_view()["install"]:
-        assert unwrapped_terms(item["note_runs"]) == []
         assert view.plain(item["note_runs"]) == item["note"], "the runs say the same as the plain string"
-    assert unwrapped_terms(story["restore"]["explanation"]) == []
-    assert unwrapped_terms(story["result"]["runs"]) == []
     assert view.plain(story["result"]["runs"]) == story["result"]["text"]
+
+
+# Feature: crypt-dashboard, Property 120: Terms are marked once per section, never in headings, tiles or chips, and carry a hidden hint
+# Validates: Requirements 28.6, 28.7, 28.8
+@pytest.mark.parametrize(
+    ("runs", "problem"),
+    [
+        ([{"t": "A hook, then a hook"}], "never marked"),
+        ([{"t": "A "}, {"t": "hook", "term": "hook"}, {"t": " and a "}, {"t": "hook", "term": "hook"}], "more than one control"),
+        ([{"t": "a hook and "}, {"t": "hook", "term": "hook"}], "plain before its control"),
+        ([{"t": "a "}, {"t": "hook", "term": "hook"}, {"t": " and a hook"}], None),
+        ([{"t": "a "}, {"t": "hook", "gloss": "hook"}, {"t": " then "}, {"t": "hook", "term": "hook"}], None),
+        ([{"t": "a hook then "}, {"t": "hook", "gloss": "hook"}], "a gloss after a body occurrence"),
+    ],
+)
+def test_the_term_marking_check_flags_each_misuse_and_accepts_the_good_forms(runs: list[dict], problem: str | None) -> None:
+    found = term_marking_problems(runs)
+    if problem is None:
+        assert found == []
+    else:
+        assert any(problem in f for f in found), found
+
+
+# Feature: crypt-dashboard, Property 120: Terms are marked once per section, never in headings, tiles or chips, and carry a hidden hint
+# Validates: Requirements 28.6, 28.7, 28.8
+def test_the_glossary_carries_the_hidden_hint_text() -> None:
+    assert view.glossary_view()["hint"] == "Definition available"
+    assert view.TERM_HINT == "Definition available"
+    for g in view.GLOSSARY:
+        assert g.definition != view.TERM_HINT
 
 
 # Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run
@@ -4552,7 +4654,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The strings of Requirement 27, written out here and compared character for character.
 EXPECTED_INTRO = {
-    "brand": "Reliquary Crypt",
+    "brand": "Reliquary",
     "heading": "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.",
     "subline": "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials.",
     "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
@@ -4566,8 +4668,8 @@ EXPECTED_STRIP_TITLES = [
 EXPECTED_SOURCE = "Source: GitHub, Hotragn/reliquary (private for now)"
 EXPECTED_VIDEO = "Demo video: link added at submission"
 EXPECTED_HONEST = "Tested on kiro-cli 3.8.0 (V3) on Linux only"
-EXPECTED_NOTICE = "Replay of the real recorded result. Nothing is restored in your browser."
-EXPECTED_REPLAY_BUTTON = "Replay the Raise"
+EXPECTED_NOTICE = "This replays the real recorded result. Nothing is restored in your browser."
+EXPECTED_REPLAY_BUTTON = "Replay the recorded Raise"
 EXPECTED_INSTALL = ["pip install -e .", "python3 -m reliquary install", "python3 -m reliquary crypt"]
 
 
@@ -4697,7 +4799,6 @@ def test_the_step_4_protocol_sentence_matches_eval_readme() -> None:
         ("fresh agent", "fresh kiro-cli process (no resume)"),
         ("never told about Reliquary", "never names Reliquary"),
         ("neutral words", "neutral prompt"),
-        ("without overwriting anything", "without overwriting anything"),
     ]
     for in_story, in_protocol in claims:
         assert in_story in sentence, in_story
@@ -4705,8 +4806,11 @@ def test_the_step_4_protocol_sentence_matches_eval_readme() -> None:
     # The fixed sentence itself.
     assert sentence == (
         "In a second session, a fresh agent that was never told about Reliquary was asked, "
-        "in neutral words, to get the lost work back without overwriting anything."
+        "in neutral words, to get the lost work back."
     )
-    # The user asked for the command in the trial (Requirement 27.27), and the story says so.
+    # "Without overwriting" is stated by the data driven explanation of the restore, only when the data says so.
+    assert "without overwriting anything" in readme
+    # The user asked for the command in the trial (Requirement 27.27), and the story says so, once (28.22).
     assert "The user requests the destruction" in readme
-    assert "The trial prompt asked for this command." in view.plain(story["steps"][0]["paragraphs"][1])
+    assert "the prompt asked the agent to run this command" in view.plain(story["steps"][0]["paragraphs"][0])
+    assert len(story["steps"][0]["paragraphs"]) == 1

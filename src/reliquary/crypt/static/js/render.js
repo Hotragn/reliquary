@@ -1049,6 +1049,7 @@
     renderListErrors: renderListErrors,
     renderLoadErrors: renderLoadErrors,
     renderExportBanner: renderExportBanner,
+    renderFooter: renderFooter,
     renderDetail: renderDetail,
     renderRaiseControl: renderRaiseControl,
     renderRaiseEntries: renderRaiseEntries,

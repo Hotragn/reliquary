@@ -94,8 +94,24 @@
     return document.createTextNode(label);
   }
 
-  function wrapTerm(node, word, key) {
-    if (R.terms && node) R.terms.wrapWord(node, word, key);
+  /* A term in a heading, a figure or a chip: gloss only, never a control (Requirement 28.7). */
+  function glossNode(key, label) {
+    if (R.terms && typeof key === "string" && key !== "") return R.terms.gloss(key, label);
+    return document.createTextNode(label);
+  }
+
+  /* A term is a control only at its first occurrence in a section (Requirement 28.6). The list of
+     Graves, the open Grave and the Raise dialog are each one section: a render of the section
+     starts a new set. */
+  var seenTerms = { list: {}, detail: {}, dialog: {} };
+
+  function resetSeen(scope) {
+    seenTerms[scope] = {};
+  }
+
+  function wrapTerm(scope, node, word, key) {
+    if (!R.terms || !node || seenTerms[scope][key] === true) return;
+    if (R.terms.wrapWord(node, word, key)) seenTerms[scope][key] = true;
   }
 
   function statusChip(sv) {
@@ -103,7 +119,7 @@
     var mark = icon(sv.icon, "status-icon");
     if (mark) chip.appendChild(mark);
     var label = el("span", "status-label");
-    label.appendChild(termNode(termKeyOfStatus(sv.value), text(sv.label, "unknown")));
+    label.appendChild(glossNode(termKeyOfStatus(sv.value), text(sv.label, "unknown")));
     chip.appendChild(label);
     return chip;
   }
@@ -199,7 +215,7 @@
     } else {
       li.appendChild(el("span", "fig-label", value));
     }
-    if (index === 3) wrapTerm(li.querySelector(".fig-label"), "NOT PROTECTED", termKeyOfStatus("NOT_PROTECTED"));
+    if (index === 3 && R.terms) R.terms.annotate(li.querySelector(".fig-label"), termKeyOfStatus("NOT_PROTECTED"));
     return li;
   }
 
@@ -286,7 +302,7 @@
 
     if (sv.candle_text) {
       var candleLine = el("p", "candle-text", sv.candle_text);
-      wrapTerm(candleLine, "Candle", "candle");
+      wrapTerm("list", candleLine, "Candle", "candle");
       li.appendChild(candleLine);
     }
     var line = epitaphNode(summary.epitaph);
@@ -298,6 +314,7 @@
 
   function renderGraveList(listNode, graves) {
     clear(listNode);
+    resetSeen("list");
     asList(graves).forEach(function (summary) {
       if (isObject(summary)) listNode.appendChild(graveCard(summary));
     });
@@ -330,29 +347,13 @@
   // Fallback only, for an export written before banner_text existed.
   var EXPORT_BANNER_FALLBACK = "Static export, read only. Restoring files is disabled here.";
 
-  /* The banner is persistent: it has no dismiss control and is never hidden
-     again once shown. First line: banner_text from data/graves.json, verbatim.
-     Second line: the export time in local time and the redaction statement. */
+  /* The banner is persistent: it has no dismiss control and is never hidden again once shown.
+     It holds one line: banner_text from data/graves.json, verbatim. The export time and the
+     redaction statement are in the footer (renderExportMeta). */
   function renderExportBanner(banner, textNode, meta) {
     var m = isObject(meta) ? meta : {};
     textNode.textContent =
       typeof m.banner_text === "string" && m.banner_text !== "" ? m.banner_text : EXPORT_BANNER_FALLBACK;
-
-    var redaction;
-    if (m.redacted === true) {
-      redaction = "applied";
-    } else if (m.redacted === false) {
-      redaction = "not applied";
-    } else {
-      redaction = "unknown";
-    }
-    var line = byId("export-banner-meta");
-    if (line) {
-      clear(line);
-      line.appendChild(document.createTextNode("Exported at: "));
-      line.appendChild(R.time.element(m.export_time, "unknown"));
-      line.appendChild(document.createTextNode(". Redaction of workspace paths: " + redaction + "."));
-    }
     banner.hidden = false;
   }
 
@@ -376,7 +377,7 @@
   function badgeNote(b) {
     var info = isObject(b) ? b : {};
     var note = el("p", "badge-note", text(info.note, "SHA-256 verifies file bytes only"));
-    wrapTerm(note, "SHA-256", "sha256");
+    wrapTerm("detail", note, "SHA-256", "sha256");
     return note;
   }
 
@@ -389,7 +390,7 @@
     panel.appendChild(statusChip(sv));
     if (sv.candle_text) {
       var panelCandle = el("p", "candle-text", sv.candle_text);
-      wrapTerm(panelCandle, "Candle", "candle");
+      wrapTerm("detail", panelCandle, "Candle", "candle");
       panel.appendChild(panelCandle);
     }
     if (sv.notice) {
@@ -679,6 +680,7 @@
   /* Fill every container of the detail view. The Raise control is handled by
      renderRaiseControl so that the caller can keep its own focus and state. */
   function renderDetail(d) {
+    resetSeen("detail");
     renderVault(d);
     renderDetailHeading(byId("detail-heading"), d);
     renderEpitaph(byId("detail-epitaph"), d.epitaph);
@@ -755,7 +757,7 @@
     var value = isObject(preview) ? preview.head_explanation : null;
     var shown = typeof value === "string" && value !== "";
     node.textContent = shown ? value : "";
-    if (shown) wrapTerm(node, "replace_committed", "replace_committed");
+    if (shown) wrapTerm("dialog", node, "replace_committed", "replace_committed");
     block.hidden = !shown;
   }
 
@@ -787,6 +789,7 @@
      Status class, a decorative candle shows the same flame state as the headstone, and the
      Status chip states it in text, so the candle carries no information of its own. */
   function renderDialogHeader(grave) {
+    resetSeen("dialog");
     var dialog = byId("raise-dialog");
     var holder = byId("raise-candle");
     var chipSlot = byId("raise-grave-status");
@@ -852,13 +855,15 @@
 
   // ------------------------------------------------------ first-time visitor guide
 
-  /* Build DOM from runs: {t}, {t, term: key} and {t, code: true}. The browser never searches text
+  /* Build DOM from runs: {t}, {t, term: key}, {t, gloss: key} (headings) and {t, code: true}. The browser never searches text
      for words, so a word in a command is never wrapped by mistake. */
   function runsInto(parent, runs) {
     asList(runs).forEach(function (run) {
       if (!isObject(run) || typeof run.t !== "string") return;
       if (typeof run.term === "string" && run.term !== "") {
         parent.appendChild(termNode(run.term, run.t));
+      } else if (typeof run.gloss === "string" && run.gloss !== "") {
+        parent.appendChild(glossNode(run.gloss, run.t));
       } else if (run.code === true) {
         parent.appendChild(el("code", "run-code", run.t));
       } else {
@@ -911,6 +916,13 @@
     statusKeys = isObject(glossary.status_keys) ? glossary.status_keys : {};
     if (R.terms) R.terms.configure({ terms: valid });
     heading.textContent = glossary.heading;
+    var hint = byId("term-hint");
+    if (hint && hint.parentNode) hint.parentNode.removeChild(hint);
+    if (isText(glossary.hint)) {
+      hint = el("span", "visually-hidden", glossary.hint);
+      hint.id = "term-hint";
+      section.appendChild(hint);
+    }
     valid.forEach(function (item) {
       var row = el("div", "gloss-item");
       var dt = el("dt", null, item.term);
@@ -942,6 +954,7 @@
       button.textContent = intro.try_label;
       button.hidden = false;
       byId("intro-actions").hidden = false;
+      showText("try-walk", story.walk_text);
     }
   }
 
@@ -959,10 +972,26 @@
     list.hidden = list.childNodes.length === 0;
   }
 
-  function renderFooter(footer) {
+  /* The export time and the redaction statement, in the footer, always shown in the export
+     (Requirement 28.3). The labels come from the footer data. */
+  function renderExportMeta(footer, list) {
+    var line = byId("footer-export-meta");
+    if (!line) return;
+    var words = isObject(footer.redaction_words) ? footer.redaction_words : {};
+    if (!isText(footer.exported_at_label) || !isText(footer.redaction_label)) return;
+    var key = list.redacted === true ? "applied" : list.redacted === false ? "not_applied" : "unknown";
+    clear(line);
+    line.appendChild(document.createTextNode(footer.exported_at_label + " "));
+    line.appendChild(R.time.element(list.export_time, isText(words.unknown) ? words.unknown : ""));
+    line.appendChild(document.createTextNode(". " + footer.redaction_label + ": " + (words[key] || "") + "."));
+    line.hidden = false;
+  }
+
+  function renderFooter(footer, list) {
     if (!isObject(footer)) return;
     showText("footer-source", footer.source);
     showText("footer-video", footer.video);
+    renderExportMeta(footer, isObject(list) ? list : {});
     var section = byId("footer-install");
     var list = byId("footer-install-list");
     clear(list);
@@ -997,7 +1026,7 @@
     if (mode === "export") {
       renderIntro(data.intro, data.story);
       renderStrip(data.how_it_works);
-      renderFooter(data.footer);
+      renderFooter(data.footer, data);
     }
     if (R.terms) R.terms.upgrade(document);
   }
@@ -1020,6 +1049,7 @@
     renderListErrors: renderListErrors,
     renderLoadErrors: renderLoadErrors,
     renderExportBanner: renderExportBanner,
+    renderFooter: renderFooter,
     renderDetail: renderDetail,
     renderRaiseControl: renderRaiseControl,
     renderRaiseEntries: renderRaiseEntries,

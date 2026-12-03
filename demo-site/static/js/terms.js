@@ -7,9 +7,13 @@
  * Escape, on a click outside, and when the pointer and focus have left. The popover is
  * aria-hidden, so a screen reader reads the definition once, through aria-describedby.
  *
+ * A control shows no marker besides its dotted underline. A heading, a hero figure or a status chip
+ * never holds a control: it carries the gloss as a title and an aria-describedby (annotate, gloss).
+ *
  * This file has no network, storage or cookie access and holds no sentence. The glossary text
- * comes from the page (rendered by render.js from the data). Terms are never guessed: only a
- * span[data-term] with a known key, or a call with a fixed word and key, becomes a control.
+ * and the screen reader hint come from the page (rendered by render.js from the data). Terms are
+ * never guessed: only a span[data-term] with a known key, or a call with a fixed word and key,
+ * becomes a control.
  */
 (function (global) {
   "use strict";
@@ -20,8 +24,8 @@
   var EDGE_PX = 8;
   var GAP_PX = 6;
 
-  // Never place a control inside these (Requirement 27.40). The Words_List explains them.
-  var FORBIDDEN = "a, button, summary, option, label";
+  // Never place a control inside these (Requirements 27.40 and 28.7). The Words_List explains them.
+  var FORBIDDEN = "a, button, summary, option, label, h1, h2, h3, h4, h5, h6";
 
   var keys = null; // set of Glossary keys, or null until configure() is called
   var open = null; // null or {key, control, pinned}
@@ -57,6 +61,33 @@
     list.forEach(function (item) {
       if (item && typeof item.key === "string" && item.key !== "") keys[item.key] = true;
     });
+  }
+
+  // ------------------------------------------------------------------- gloss
+
+  function definitionText(key) {
+    var node = byId("gloss-def-" + key);
+    return node ? node.textContent : "";
+  }
+
+  /* The gloss of a term without a control: a title with the definition and an aria-describedby
+     that names the definition element. Nothing is added to the visible text. */
+  function annotate(node, key) {
+    if (!node || !known(key)) return node;
+    node.setAttribute("data-gloss", key);
+    node.setAttribute("aria-describedby", "gloss-def-" + key);
+    var definition = definitionText(key);
+    if (definition !== "") node.setAttribute("title", definition);
+    return node;
+  }
+
+  function gloss(key, label) {
+    var shown = typeof label === "string" ? label : "";
+    if (!known(key)) return document.createTextNode(shown);
+    var span = document.createElement("span");
+    span.className = "gloss-term";
+    span.textContent = shown;
+    return annotate(span, key);
   }
 
   // ----------------------------------------------------------------- popover
@@ -191,7 +222,8 @@
     button.className = "term-btn";
     button.textContent = shown;
     button.setAttribute("data-term-key", key);
-    button.setAttribute("aria-describedby", "gloss-def-" + key);
+    // The hint ("Definition available") is read first, then the definition itself.
+    button.setAttribute("aria-describedby", (byId("term-hint") ? "term-hint " : "") + "gloss-def-" + key);
     button.setAttribute("aria-expanded", "false");
     button.addEventListener("pointerenter", function () {
       overControl = true;
@@ -226,9 +258,12 @@
   }
 
   /* Turn each span[data-term] under root into a control. A span inside a link, button,
-     summary, option or label stays text. */
+     summary, option, label or heading stays text. A span[data-gloss] gets its gloss. */
   function upgrade(root) {
     var scope = root && root.querySelectorAll ? root : document;
+    Array.prototype.forEach.call(scope.querySelectorAll("span[data-gloss]"), function (span) {
+      annotate(span, span.getAttribute("data-gloss"));
+    });
     var spans = Array.prototype.slice.call(scope.querySelectorAll("span[data-term]"));
     spans.forEach(function (span) {
       var key = span.getAttribute("data-term");
@@ -267,6 +302,8 @@
   R.terms = {
     configure: configure,
     control: control,
+    gloss: gloss,
+    annotate: annotate,
     upgrade: upgrade,
     wrapWord: wrapWord,
     closeAll: closePopover

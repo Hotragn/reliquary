@@ -1613,31 +1613,49 @@ result = payload.metas.map((meta) => {
   const line = document.getElementById("export-banner-text");
   banner.hidden = true;
   R.render.renderExportBanner(banner, line, meta);
-  return { hidden: banner.hidden, first: line.textContent, meta: ser(document.getElementById("export-banner-meta")) };
+  return { hidden: banner.hidden, first: line.textContent };
+});
+"""
+
+_FOOTER_SCENARIO = r"""
+result = payload.cases.map((c) => {
+  const line = document.getElementById("footer-export-meta");
+  line.hidden = true;
+  R.render.renderFooter(payload.footer, c);
+  return { hidden: line.hidden, meta: ser(line) };
 });
 """
 
 
 # Feature: crypt-dashboard, Property 72: The export banner is persistent, export-only and verbatim
-# Validates: Requirements 18.3, 21.1, 23.1, 23.2, 23.3
+# Validates: Requirements 23.1, 23.2, 23.3, 28.1, 28.2
+@needs_node
+@PBT_NODE
+@given(banner=st.text(st.characters(blacklist_categories=("Cs",), blacklist_characters=DASHES), min_size=1, max_size=120))
+def test_node_banner_is_the_banner_text_verbatim_and_nothing_else(banner: str) -> None:
+    out = run_node(_BANNER_SCENARIO, {"metas": [{"banner_text": banner, "redacted": True}]})[0]
+    assert out["hidden"] is False
+    assert out["first"] == banner
+    assert set(out) == {"hidden", "first"}, "the banner holds no export time and no redaction statement"
+
+
+# Feature: crypt-dashboard, Property 119: The export banner is short and exact, and the export time and redaction statement sit in the footer
+# Validates: Requirements 18.3, 21.1, 28.2, 28.3
 @needs_node
 @PBT_NODE
 @given(
-    banner=st.text(st.characters(blacklist_categories=("Cs",), blacklist_characters=DASHES), min_size=1, max_size=120),
     redacted=st.sampled_from([True, False, None]),
     export_time=st.one_of(st.just("2026-03-02T19:05:09Z"), st.just("not a time"), st.none()),
 )
-def test_node_banner_first_line_is_banner_text_verbatim_then_time_and_redaction(
-    banner: str, redacted: Any, export_time: Any
-) -> None:
-    meta = {"banner_text": banner, "redacted": redacted, "export_time": export_time}
-    out = run_node(_BANNER_SCENARIO, {"metas": [meta]}, tz="Asia/Kolkata")[0]
+def test_node_footer_line_holds_the_export_time_and_the_redaction_statement(redacted: Any, export_time: Any) -> None:
+    footer = view.footer_view()
+    cases = [{"export_time": export_time, "redacted": redacted}]
+    out = run_node(_FOOTER_SCENARIO, {"footer": footer, "cases": cases}, tz="Asia/Kolkata")[0]
     assert out["hidden"] is False
-    assert out["first"] == banner
     line = text_of(out["meta"])
-    assert line.startswith("Exported at: ")
+    assert line.startswith("Exported at ")
     word = {True: "applied", False: "not applied", None: "unknown"}[redacted]
-    assert line.endswith(f"Redaction of workspace paths: {word}.")
+    assert line.endswith(f". Redaction of workspace paths: {word}.")
     times = [n for n in walk(out["meta"]) if n["tag"] == "time"]
     if export_time == "2026-03-02T19:05:09Z":
         assert times and times[0]["attrs"]["datetime"] == export_time
@@ -1645,7 +1663,16 @@ def test_node_banner_first_line_is_banner_text_verbatim_then_time_and_redaction(
     elif export_time == "not a time":
         assert export_time in line and "datetime" not in times[0]["attrs"]
     else:
-        assert not times and "Exported at: unknown." in line
+        assert not times and line.startswith("Exported at unknown.")
+
+
+# Feature: crypt-dashboard, Property 119: The export banner is short and exact, and the export time and redaction statement sit in the footer
+# Validates: Requirements 28.3
+@needs_node
+def test_node_footer_line_stays_hidden_when_the_data_has_no_labels() -> None:
+    footer = {k: v for k, v in view.footer_view().items() if k not in ("exported_at_label", "redaction_label")}
+    out = run_node(_FOOTER_SCENARIO, {"footer": footer, "cases": [{"export_time": "x", "redacted": True}]})[0]
+    assert out["hidden"] is True and text_of(out["meta"]) == ""
 
 
 @needs_node
@@ -1667,11 +1694,30 @@ def test_banner_is_the_first_element_of_the_page_above_header_and_heading() -> N
     assert shell < banner < html.index('class="crypt-banner"') < html.index("<h1") < html.index("<main")
     block = html[banner : html.index("</div>", banner)]
     assert re.search(r"\bhidden\b", html[html.rfind("<div", 0, banner) : html.index(">", banner)])
-    assert 'id="export-banner-text"' in block and 'id="export-banner-meta"' in block
-    assert block.index("export-banner-text") < block.index("export-banner-meta")
+    assert 'id="export-banner-text"' in block and 'export-banner-meta' not in html
+    assert block.count("<p") == 1, "the banner is one paragraph (Requirement 28.2)"
     assert not re.search(r"<(?:button|input|a)\b", block, re.IGNORECASE)
     assert "dismiss" not in block.lower() and "close" not in block.lower()
     assert "x-reliquary" not in html.lower()
+
+
+# Feature: crypt-dashboard, Property 119: The export banner is short and exact, and the export time and redaction statement sit in the footer
+# Validates: Requirements 28.1, 28.2, 28.3
+def test_footer_holds_the_export_line_and_the_banner_is_plain_weight_at_body_size() -> None:
+    html = html_without_comments()
+    footer = html[html.index('<footer id="site-footer"') : html.index("</footer>")]
+    line = footer[footer.index('id="footer-export-meta"') :]
+    assert re.search(r"\bhidden\b", line[: line.index(">")]), "hidden until export data shows it"
+    assert footer.index("footer-export-meta") < footer.index('id="honest-statement"')
+    assert not re.search(r"<(?:button|input|a)\b", footer[footer.index("footer-export-meta") - 40 : footer.index("footer-install")])
+    css = read_asset("css/theme.css")
+    block = css_block(css, ".export-banner {")
+    assert re.search(r"font-weight:\s*400", block) and re.search(r"font-size:\s*1rem", block)
+    assert not re.search(r"font-weight:\s*(?:[5-9]00|bold)", css_block(css, ".export-banner-text {"))
+    assert ".export-banner-meta" not in css
+    render = strip_js_comments(read_asset("js/render.js"))
+    assert "footer.exported_at_label" in render and "footer.redaction_label" in render
+    assert "Exported at" not in render and "Redaction of workspace" not in render
 
 
 def test_banner_is_shown_only_in_export_mode_and_reads_banner_text_from_data() -> None:
@@ -1699,10 +1745,7 @@ def test_exported_data_carries_the_banner_text_the_front_end_reads(tmp_path, mon
     dest = _build_export(synth)
     listing = _read_json(dest / "data" / "graves.json")
     assert listing["banner_text"] == view.EXPORT_BANNER_TEXT
-    assert listing["banner_text"] == (
-        "Static snapshot of real Reliquary trial manifests. Raise is disabled here. "
-        "Run reliquary crypt locally to restore files."
-    )
+    assert listing["banner_text"] == "Read-only replay of real recorded trials. Nothing runs or restores in your browser."
     assert (dest / "static" / "js" / "time.js").is_file()
 
 
@@ -2199,7 +2242,7 @@ def test_base_styles_are_complete_without_the_motion_guard() -> None:
     removing the guard removes motion only, never content or shape."""
     css = css_text()
     base = css[: css.index(MOTION_GUARD)]
-    for selector in (".fog-layer", ".banner-moon", ".grave-candle", ".candle-flame", ".candle-smoke", ".candle-wax", ".ghost", ".ghost-slot", ".epitaph", ".head-block", ".export-banner-meta"):
+    for selector in (".fog-layer", ".banner-moon", ".grave-candle", ".candle-flame", ".candle-smoke", ".candle-wax", ".ghost", ".ghost-slot", ".epitaph", ".head-block", ".export-banner-text"):
         assert re.search(re.escape(selector) + r"[^{}]*\{", base), f"{selector} has no base style"
     # The only things the guard may add are movement: no display, color or content declarations.
     inside = css[css.index(MOTION_GUARD) :]
@@ -3625,6 +3668,10 @@ def test_guide_parts_are_hidden_by_default_so_a_missing_data_key_shows_nothing(e
 
 #: Elements whose text is not a place for a Term_Control (Requirement 27.40), and the Words_List itself.
 _NO_TERM_CONTROL_TAGS = frozenset({"a", "button", "summary", "option", "label"})
+#: Headings hold a gloss, never a control (Requirement 28.7).
+_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+#: The static sections of index.html, each of which marks a term at its first occurrence only.
+_STATIC_SECTIONS = ("site-header", "detail-view", "raise-dialog", "site-footer", "list-view")
 #: Elements that hold no visible page text.
 _NOT_VISIBLE_TAGS = frozenset({"script", "style", "head", "title", "svg", "template"})
 
@@ -3651,11 +3698,19 @@ def visible_text_nodes(root: Node) -> Iterator[tuple[str, Node]]:
 
 
 def term_key_of(node: Node) -> str | None:
-    """The data-term key of the nearest element that has one, or None."""
+    """The data-term or data-gloss key of the nearest element that has one, or None."""
     for element in (node, *node.ancestors()):
-        if "data-term" in element.attrs:
-            return element.attrs["data-term"]
+        for name in ("data-term", "data-gloss"):
+            if name in element.attrs:
+                return element.attrs[name]
     return None
+
+
+def section_of(node: Node) -> str:
+    for element in (node, *node.ancestors()):
+        if element.id in _STATIC_SECTIONS:
+            return element.id
+    return ""
 
 
 def unmarked_terms(root: Node) -> list[tuple[str, str]]:
@@ -3663,13 +3718,22 @@ def unmarked_terms(root: Node) -> list[tuple[str, str]]:
     pattern = glossary_pattern()
     keys = glossary_terms()
     bad: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
     for text, owner in visible_text_nodes(root):
         chain = (owner, *owner.ancestors())
         if any(n.tag in _NO_TERM_CONTROL_TAGS or n.id == "glossary" for n in chain):
             continue
         for match in pattern.finditer(text):
-            if term_key_of(owner) != keys[match.group(1)]:
-                bad.append((match.group(1), text.strip()))
+            key = keys[match.group(1)]
+            if term_key_of(owner) == key:
+                if any(e.attrs.get("data-term") == key for e in chain):
+                    seen.add((section_of(owner), key))
+                continue
+            # Requirement 28.6: only the first occurrence in a section is marked, so a later one is plain.
+            if (section_of(owner), key) in seen or any(n.tag in _HEADING_TAGS for n in chain):
+                continue
+            bad.append((match.group(1), text.strip()))
+            seen.add((section_of(owner), key))
     return bad
 
 
@@ -3694,14 +3758,18 @@ def test_every_data_term_of_the_page_is_a_glossary_key() -> None:
     root, _ = page_dom()
     keys = {g.key for g in view.GLOSSARY}
     marked = [n for n in root.descendants() if "data-term" in n.attrs]
-    assert len(marked) >= 8, "the page marks its static terms"
-    for node in marked:
-        assert node.attrs["data-term"] in keys, node.attrs
+    assert len(marked) >= 7, "the page marks its static terms"
+    for node in [*marked, *(n for n in root.descendants() if "data-gloss" in n.attrs)]:
+        name = "data-term" if "data-term" in node.attrs else "data-gloss"
+        assert node.attrs[name] in keys, node.attrs
         assert node.tag == "span", "terms.js turns a span into the control"
         # Not inside a link, button, summary, option or label, where no control may be placed.
         assert not any(a.tag in _NO_TERM_CONTROL_TAGS for a in node.ancestors()), node.attrs
+        # A heading holds a gloss only, and a control is never in a heading (Requirement 28.7).
+        in_heading = any(a.tag in _HEADING_TAGS for a in node.ancestors())
+        assert in_heading == (name == "data-gloss"), node.attrs
         # The span text is the term itself, so the control's accessible name equals the term text.
-        assert node.text().strip() == next(g.term for g in view.GLOSSARY if g.key == node.attrs["data-term"])
+        assert node.text().strip() == next(g.term for g in view.GLOSSARY if g.key == node.attrs[name])
 
 
 # Feature: crypt-dashboard, Property 113: Static terms are marked and headings carry the gloss
@@ -3982,7 +4050,7 @@ def files_holding(constants: list[str]) -> list[tuple[str, str]]:
 def test_no_guide_constant_longer_than_12_characters_is_written_in_the_page_scripts_or_css() -> None:
     constants = guide_constants()
     assert len(constants) >= 40, "the check covers the intro, strip, Story, Glossary definitions and footer"
-    assert any("Replay of the real recorded result" in c for c in constants)
+    assert any("This replays the real recorded result" in c for c in constants)
     assert any(g.definition in constants for g in view.GLOSSARY)
     assert files_holding(constants) == []
 
