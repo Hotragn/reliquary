@@ -559,7 +559,7 @@ Key decisions carried from the design:
 
     _Requirements: 27.1, 27.2, 27.4, 27.11, 27.21, 27.25, 27.28, 27.41, 27.43, 27.44, 27.45_
 
-  - [ ]* 15.12 Write test for Property 100: Story selection is deterministic and correct
+  - [x]* 15.12 Write test for Property 100: Story selection is deterministic and correct
     - **Property 100: Story selection is deterministic and correct**
     - Generate sets of Grave detail dicts (random Status, pattern ids, `created_at`, restore records with random outcomes and `verified` values) and compare with a brute-force oracle
     - `select_story` is `None` exactly when no detail has Status `PROTECTED` and a non-empty record with every entry `restored_verified` and `verified` true; otherwise it returns the newest considered detail with `git_reset_hard` when one exists, else the newest considered; ties by greater Event_Id; shuffling the input never changes the result; `story_record` of the result is its newest candidate record
@@ -569,7 +569,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.16, 27.17, 27.18, 27.19**
 
-  - [ ]* 15.13 Write test for Property 101: Story values come only from the Story_Grave's data
+  - [x]* 15.13 Write test for Property 101: Story values come only from the Story_Grave's data
     - **Property 101: Story values come only from the Story_Grave's data**
     - Use an independent oracle that renders the expected numbers from the detail: remove the recorded strings (paths, digests, command, Event_Id, restore id, times) from `plain()` of every heading, paragraph, part, fact, replay row, result and scope text, and assert every remaining digit sequence is the Captured_File count, a candidate or skipped count, a file size, the entry count, the total of exported Graves, or a number of the fixed step counter and copy
     - Every path and digest of the Story equals one in the detail; changing the detail's counts changes the Story's numbers; no value of a different detail remains
@@ -579,7 +579,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.3, 27.20, 27.51**
 
-  - [ ]* 15.14 Write test for Property 102: Story steps are complete and honest
+  - [x]* 15.14 Write test for Property 102: Story steps are complete and honest
     - **Property 102: Story steps are complete and honest**
     - Generate details with all three variants. Assert exactly six steps in the order `STORY_STEP_KEYS`, each with a non-empty heading; step 1 says "was asked", holds "The trial prompt asked for this command." and none of "deleted", "decided", "chose to"; only step 2 has `highlight`; step 3 has the Status, found, captured and skipped parts with labels and one file row per captured file; step 4 picks `swapped`, `written_back` or `overwrite` strictly from `replace_committed` and `overwrite` and shows both values; step 6 holds the four honesty statements
     - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 102: Story steps are complete and honest`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -634,7 +634,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.6, 27.7, 27.8, 27.9, 27.30, 27.31, 27.49, 27.50**
 
-  - [ ]* 15.20 Write test for Property 108: The export carries the Guide_Data faithfully
+  - [x]* 15.20 Write test for Property 108: The export carries the Guide_Data faithfully
     - **Property 108: The export carries the Guide_Data faithfully**
     - Build real exports in `tmp_path` from generated Manifests. `data/graves.json` has `intro`, `how_it_works`, `glossary` and `footer` equal to the `view.py` values, `story` equal to `view.build_story` over the exported `data/graves/<id>.json` files read back from disk, `scope` equal to `view.scope_view` of them; `story` and `scope` are null, and stderr holds only the one qualifying note, when no Grave qualifies; the live `to_grave_list` response has the same `glossary`
     - Put in `tests/test_export.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 108: The export carries the Guide_Data faithfully`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -643,7 +643,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.1, 27.3, 27.11, 27.19, 27.20, 27.36**
 
-  - [ ]* 15.21 Write test for Property 109: The Guide_Data holds no file content and no workspace path
+  - [x]* 15.21 Write test for Property 109: The Guide_Data holds no file content and no workspace path
     - **Property 109: The Guide_Data holds no file content and no workspace path**
     - Use a canary byte string as file content and a Workspace_Prefix inside paths, statuses and warnings. With redaction on, no string of `data/graves.json` outside the recorded `command` and `short_command` fields contains the canary or the prefix; with redaction off the Story never contains the canary
     - Put in `tests/test_export.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 109: The Guide_Data holds no file content and no workspace path`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -662,7 +662,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.51, 27.53, 27.54**
 
-  - [ ]* 15.23 Write test for Property 111: Live_Mode carries the Glossary and nothing else of the guide
+  - [x]* 15.23 Write test for Property 111: Live_Mode carries the Glossary and nothing else of the guide
     - **Property 111: Live_Mode carries the Glossary and nothing else of the guide**
     - Example based against the in-process server on an ephemeral 127.0.0.1 port, started once per module: `GET /api/graves` on a Store with qualifying Graves returns `glossary` equal to `glossary_view()` and none of `story`, `scope`, `intro`, `how_it_works`, `footer`
     - `GET /` holds no copy string of `intro`, `how_it_works`, `story` or `footer`, still has `#raise-button` and `#app-intro`, and the Raise routes behave as in the existing properties

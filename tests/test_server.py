@@ -3046,3 +3046,156 @@ def test_property_65_epitaph_and_ghost_follow_the_real_restore(
         status, again = _post(live, g2.event_id, "raise", {"paths": None})
     assert status == 200
     assert again["ghost"] is False
+
+
+# ---------------------------------------------------------------------------
+# Task 15.23: Property 111 (Live_Mode carries the Glossary and nothing else of the guide)
+# ---------------------------------------------------------------------------
+
+_GUIDE_KEYS_NOT_IN_LIVE = ("story", "scope", "intro", "how_it_works", "footer")
+_LIVE_LIST_KEYS = {
+    "graves", "total", "shown", "limit", "status_filter", "errors",
+    "count_text", "empty", "empty_text", "hero", "honest_statement", "glossary",
+}
+
+
+@dataclass
+class GuideStore:
+    home: Path
+    workspace: Path
+    story_id: str
+    other_id: str
+    raise_id: str
+
+
+@pytest.fixture(scope="module")
+def guide_store(tmp_path_factory: pytest.TempPathFactory) -> GuideStore:
+    """A Store with a Grave that qualifies for the Story, an unprotected one and one to raise.
+
+    The Story_Grave has a verified Restore_Record, so an export of this Store would hold a
+    Story. RELIQUARY_HOME is selected per call with `use_home`.
+    """
+    from crypt_helpers import scratch_store
+    from reliquary.manifest import Outcome, RestoreEntry, RestoreRecord
+
+    with scratch_store(tmp_path_factory.mktemp("guide_store")) as syn:
+        paths = ["g/a.txt", "g/b.txt"]
+        entries = [RestoreEntry(path=p, outcome=Outcome.RESTORED_VERIFIED, outcome_reason=None, verified=True) for p in paths]
+        record = RestoreRecord(
+            restore_id="r-guide",
+            created_at="2026-01-01T00:30:00Z",
+            overwrite=False,
+            requested_paths=None,
+            summary={o.value: sum(1 for e in entries if e.outcome is o) for o in Outcome},
+            entries=entries,
+            replace_committed=True,
+        )
+        story = syn.add_grave(
+            {p: f"synthetic guide {p}".encode() for p in paths},
+            command="git reset --hard",
+            pattern_ids=["git_reset_hard"],
+            restore_records=[record],
+        )
+        other = syn.add_grave({}, failed=True, command="rm -rf synthetic-other")
+        to_raise = syn.add_grave({"q/z.txt": b"synthetic raise"}, command="rm q/z.txt")
+        return GuideStore(syn.home, syn.workspace, story.event_id, other.event_id, to_raise.event_id)
+
+
+def _copy_strings(node: Any) -> Iterator[str]:
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _copy_strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _copy_strings(value)
+
+
+def _guide_copy(guide_store: GuideStore) -> list[str]:
+    """Every guide sentence of the intro, strip, Story and footer that is longer than 12 characters."""
+    with use_home(guide_store.home):
+        details = [
+            view.to_grave_detail(m, blob_present={})
+            for m in manifest_mod.read_all()
+            if isinstance(m, manifest_mod.Manifest)
+        ]
+    story = view.build_story(details)
+    assert story is not None, "the fixture Store must hold a qualifying Grave"
+    footer = {k: v for k, v in view.footer_view().items() if k != "honest"}  # the honest statement stays in Live_Mode
+    strings = [*_copy_strings(view.intro_view()), *_copy_strings(view.how_it_works_view()), *_copy_strings(footer)]
+    for step in story["steps"]:
+        strings.append(view.plain(step["heading"]))
+        strings.extend(view.plain(p) for p in step["paragraphs"])
+    strings.extend([story["replay"]["button"], story["replay"]["notice"], story["result"]["text"], story["result"]["pointer"]])
+    strings.extend(view.plain(f) for f in [story["restore"]["explanation"]])
+    return sorted({s for s in strings if len(s) > 12})
+
+
+class TestLiveModeCarriesOnlyTheGlossary:
+    # Feature: crypt-dashboard, Property 111: Live_Mode carries the Glossary and nothing else of the guide
+    def test_list_response_has_the_glossary_and_no_other_guide_key(self, live: Live, guide_store: GuideStore) -> None:
+        for path in ("/api/graves", "/api/graves?status=PROTECTED", "/api/graves?limit=1", "/api/graves?status=NOT_PROTECTED"):
+            with use_home(guide_store.home):
+                status, body = get_json(live, path)
+            assert status == 200
+            assert body["glossary"] == view.glossary_view()
+            assert set(body) == _LIVE_LIST_KEYS
+            assert not any(key in body for key in _GUIDE_KEYS_NOT_IN_LIVE)
+            assert len(body["glossary"]["terms"]) == 11
+
+    # Feature: crypt-dashboard, Property 111: Live_Mode carries the Glossary and nothing else of the guide
+    def test_glossary_is_present_on_an_empty_store_and_with_a_workspace_scope(self, live: Live) -> None:
+        status, body = get_json(live, "/api/graves")
+        assert status == 200 and body["glossary"] == view.glossary_view()
+        assert not any(key in body for key in _GUIDE_KEYS_NOT_IN_LIVE)
+        with running_server("/synthetic/not-a-workspace") as scoped:
+            status, scoped_body = get_json(scoped, "/api/graves")
+        assert status == 200 and scoped_body["empty"] is True
+        assert scoped_body["glossary"] == view.glossary_view()
+        assert not any(key in scoped_body for key in _GUIDE_KEYS_NOT_IN_LIVE)
+
+    # Feature: crypt-dashboard, Property 111: Live_Mode carries the Glossary and nothing else of the guide
+    def test_detail_response_has_no_guide_key(self, live: Live, guide_store: GuideStore) -> None:
+        with use_home(guide_store.home):
+            status, body = get_json(live, f"/api/graves/{guide_store.story_id}")
+        assert status == 200 and body["event_id"] == guide_store.story_id
+        assert not any(key in body for key in (*_GUIDE_KEYS_NOT_IN_LIVE, "glossary"))
+
+    # Feature: crypt-dashboard, Property 111: Live_Mode carries the Glossary and nothing else of the guide
+    def test_root_page_holds_no_guide_copy_and_keeps_the_live_controls(self, live: Live, guide_store: GuideStore) -> None:
+        copy = _guide_copy(guide_store)
+        assert len(copy) > 20  # the check is not vacuous
+        status, headers, data = request(live, "GET", "/")
+        assert status == 200 and headers["content-type"].startswith("text/html")
+        page = data.decode("utf-8")
+        # The page <title> is the existing page name, shared by both modes, not Intro_Plaque copy.
+        body_only = re.sub(r"<title>.*?</title>", "", page, flags=re.S)
+        assert [s for s in copy if s in body_only] == []
+        for marker in ('id="raise-button"', 'id="app-intro"'):
+            assert marker in page
+        assert '"mode": "live"' in page or '"mode":"live"' in page
+        # The honest statement of Requirement 16.1 is kept for Live_Mode.
+        assert f">{view.HONEST_STATEMENT}<" in page
+        # The Try_Button stays hidden by default and no Story or Scope_Control text is served.
+        assert re.search(r'<button[^>]*id="try-demo"[^>]*\shidden', page)
+        assert "Showing 1 of" not in page and "Show all" not in page
+
+    # Feature: crypt-dashboard, Property 111: Live_Mode carries the Glossary and nothing else of the guide
+    def test_raise_routes_behave_as_before_and_carry_no_guide_key(self, live: Live, guide_store: GuideStore) -> None:
+        headers = _json_post_headers(live)
+        route = f"/api/graves/{guide_store.raise_id}"
+        with use_home(guide_store.home):
+            # Overwrite true is refused, as for Property 17.
+            status, _h, raw = request(live, "POST", f"{route}/raise", headers=headers, body=b'{"paths": null, "overwrite": true}')
+            assert status == 400 and "error" in json.loads(raw)
+            # A request without the session token is refused before any work.
+            bare = {k: v for k, v in headers.items() if k.lower() != "x-reliquary-session-token"}
+            assert request(live, "POST", f"{route}/raise", headers=bare, body=b'{"paths": null}')[0] in (401, 403)
+            assert not (guide_store.workspace / "q" / "z.txt").exists()
+            status, preview = _post(live, guide_store.raise_id, "preview", {"paths": None})
+            assert status == 200 and not any(k in preview for k in (*_GUIDE_KEYS_NOT_IN_LIVE, "glossary"))
+            status, raised = _post(live, guide_store.raise_id, "raise", {"paths": None})
+        assert status == 200 and not any(k in raised for k in (*_GUIDE_KEYS_NOT_IN_LIVE, "glossary"))
+        assert raised["all_selected_verified"] is True
+        assert (guide_store.workspace / "q" / "z.txt").read_bytes() == b"synthetic raise"

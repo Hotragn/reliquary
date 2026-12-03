@@ -3549,3 +3549,557 @@ def test_not_a_git_reset_case_is_a_fixed_dash_free_text_and_head_label_is_unchan
         {"path": "d", "outcome": "failed", "outcome_reason": "not_captured"},
     ]
     assert [e["head_label"] for e in view.to_raise_preview({"entries": others}, captured_count=2)["entries"]] == [HEAD_LABELS[None]] * 2
+
+
+# ---------------------------------------------------------------------------
+# Task 15: first-time visitor guide (Properties 100 to 107)
+#
+# The helpers below build Grave detail dicts through the real
+# `to_grave_detail`, from synthetic Manifests whose restore records are drawn
+# here. Nothing touches the Store or the file system.
+# ---------------------------------------------------------------------------
+
+import datetime as _dt  # noqa: E402
+import json  # noqa: E402
+
+from reliquary.manifest import RestoreEntry, RestoreRecord  # noqa: E402
+
+# Canonical times: equal instants have equal text, so "ties by later position" is unambiguous.
+STORY_TIMES = (
+    "2026-01-01T00:00:00Z",
+    "2026-01-01T00:00:01Z",
+    "2026-01-01T00:00:02Z",
+    "2026-01-01T00:00:03Z",
+    "not a time",  # unparsable, sorts as the oldest
+)
+STORY_PATTERNS = ("git_reset_hard", "git_clean", "rm", "mv_overwrite", "find_delete")
+
+
+def _oracle_instant(text: Any) -> float:
+    """The instant of a recorded time. Written here, not taken from view.py."""
+    if not isinstance(text, str):
+        return float("-inf")
+    try:
+        parsed = _dt.datetime.fromisoformat(text)
+    except ValueError:
+        return float("-inf")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+    return parsed.timestamp()
+
+
+def _is_candidate(record: Any) -> bool:
+    entries = record.get("entries") if isinstance(record, dict) else None
+    return bool(entries) and all(e["outcome"] == "restored_verified" and e["verified"] is True for e in entries)
+
+
+def oracle_story_record(detail: dict) -> dict | None:
+    """Brute force: the candidate record with the greatest (instant, list position)."""
+    best = None
+    for pos, rec in enumerate(detail.get("restore_records") or []):
+        if _is_candidate(rec):
+            key = (_oracle_instant(rec["created_at"]), pos)
+            if best is None or key > best[0]:
+                best = (key, rec)
+    return best[1] if best else None
+
+
+def oracle_select_story(details: list[dict]) -> dict | None:
+    """Brute force selection of Requirement 27.16 to 27.18, one pass over every pair."""
+    considered = [d for d in details if d["status"]["value"] == "PROTECTED" and oracle_story_record(d) is not None]
+    if not considered:
+        return None
+    resets = [d for d in considered if "git_reset_hard" in d["pattern_ids"]]
+    pool = resets or considered
+
+    def newer(a: dict, b: dict) -> bool:
+        ka = (_oracle_instant(a["created_at"]), a["event_id"])
+        kb = (_oracle_instant(b["created_at"]), b["event_id"])
+        return ka > kb
+
+    return next(d for d in pool if not any(newer(o, d) for o in pool))
+
+
+@st.composite
+def _story_entries(draw: Any, paths: list[str], kind: str) -> list[RestoreEntry]:
+    if kind == "empty" or not paths:
+        return []
+    chosen = draw(st.lists(st.sampled_from(paths), min_size=1, max_size=len(paths), unique=True))
+    bad_index = draw(st.integers(0, len(chosen) - 1)) if kind == "bad" else -1
+    entries: list[RestoreEntry] = []
+    for index, path in enumerate(chosen):
+        used = draw(st.sampled_from([True, False, None]))
+        matches = draw(st.sampled_from([True, False, None]))
+        if index != bad_index:
+            outcome, reason, verified = Outcome.RESTORED_VERIFIED, None, True
+        else:
+            outcome = draw(st.sampled_from(list(Outcome)))
+            verified = draw(st.sampled_from([True, False, None]))
+            if outcome is Outcome.RESTORED_VERIFIED:
+                verified = draw(st.sampled_from([False, None]))
+            reason = None if outcome is Outcome.RESTORED_VERIFIED else draw(st.sampled_from(list(OutcomeReason)))
+        entries.append(
+            RestoreEntry(
+                path=path,
+                outcome=outcome,
+                outcome_reason=reason,
+                verified=verified,
+                current_file_matches_head=matches,
+                replace_committed_used=used,
+            )
+        )
+    return entries
+
+
+@st.composite
+def _story_records(draw: Any, paths: list[str]) -> RestoreRecord:
+    kind = draw(st.sampled_from(["good", "good", "good", "empty", "bad"]))
+    entries = draw(_story_entries(paths, kind))
+    return RestoreRecord(
+        restore_id=draw(st.text(alphabet="abcdef0123456789", min_size=3, max_size=8)),
+        created_at=draw(st.sampled_from(STORY_TIMES)),
+        overwrite=draw(st.booleans()),
+        requested_paths=None,
+        summary={o.value: sum(1 for e in entries if e.outcome is o) for o in Outcome},
+        entries=entries,
+        replace_committed=draw(st.booleans()),
+    )
+
+
+@st.composite
+def story_details(draw: Any, statuses: tuple[Status, ...] = tuple(Status), min_records: int = 0) -> dict:
+    """One synthetic Grave detail, built by the real `to_grave_detail`, with story-shaped records."""
+    m = draw(ch.manifest_objects(statuses=statuses, with_restore_records=False))
+    paths = [c.path for c in m.captured_files]
+    records = [draw(_story_records(paths)) for _ in range(draw(st.integers(min_records, 3)))]
+    patterns = draw(st.lists(st.sampled_from(STORY_PATTERNS), max_size=3, unique=True))
+    m = dataclasses.replace(
+        m,
+        created_at=draw(st.sampled_from(STORY_TIMES)),
+        pattern_ids=patterns,
+        restore_records=records,
+    )
+    return view.to_grave_detail(m, None, blob_present={})
+
+
+@st.composite
+def story_detail_lists(draw: Any, max_size: int = 5) -> list[dict]:
+    """Details with unique Event_Ids, repeated times and mostly PROTECTED Graves."""
+    n = draw(st.integers(0, max_size))
+    ids = draw(st.lists(st.text(alphabet="abc012", min_size=1, max_size=3), min_size=n, max_size=n, unique=True))
+    out = []
+    for event_id in ids:
+        statuses = draw(st.sampled_from([(Status.PROTECTED,)] * 3 + [tuple(Status)]))
+        out.append({**draw(story_details(statuses=statuses)), "event_id": event_id})
+    return out
+
+
+@st.composite
+def qualifying_detail_lists(draw: Any, max_size: int = 4) -> list[dict]:
+    """Non-empty lists where the first detail is PROTECTED with at least one candidate record."""
+    first = draw(story_details(statuses=(Status.PROTECTED,)))
+    paths = [c["path"] for c in first["captured_files"]]
+    rec = draw(_story_records(paths))
+    good = view._restore_record_view(
+        dataclasses.replace(rec, entries=[RestoreEntry(p, Outcome.RESTORED_VERIFIED, None, True) for p in paths])
+    )
+    first = {**first, "restore_records": [*first["restore_records"], good], "event_id": "zz0"}
+    rest = draw(story_detail_lists(max_size=max_size - 1))
+    rest = [{**d, "event_id": "a" + d["event_id"]} for d in rest]
+    return draw(st.permutations([first, *rest]))
+
+
+# Feature: crypt-dashboard, Property 100: Story selection is deterministic and correct
+# Validates: Requirements 27.16, 27.17, 27.18, 27.19
+@PBT
+@given(details=story_detail_lists(), data=st.data())
+def test_story_selection_matches_a_brute_force_oracle_for_any_order(details: list[dict], data: st.DataObject) -> None:
+    expected = oracle_select_story(details)
+    chosen = view.select_story(details)
+    if expected is None:
+        assert chosen is None
+        assert view.build_story(details) is None
+    else:
+        assert chosen is not None and chosen["event_id"] == expected["event_id"]
+        assert view.story_record(chosen) == oracle_story_record(expected)
+        assert view.build_story(details)["event_id"] == expected["event_id"]
+    # Shuffling the input never changes the result, and neither does reversing it.
+    shuffled = data.draw(st.permutations(details))
+    again = view.select_story(shuffled)
+    assert (again["event_id"] if again else None) == (expected["event_id"] if expected else None)
+    assert view.build_story(shuffled) == view.build_story(details)
+    assert view.build_story(list(reversed(details))) == view.build_story(details)
+
+
+# Feature: crypt-dashboard, Property 100: Story selection is deterministic and correct
+@PBT
+@given(detail=story_details(), time_pool=st.lists(st.sampled_from(STORY_TIMES), min_size=0, max_size=4))
+def test_story_record_is_the_newest_candidate_and_ties_go_to_the_later_position(detail: dict, time_pool: list[str]) -> None:
+    records = [{**r, "created_at": time_pool[i % len(time_pool)]} if time_pool else r for i, r in enumerate(detail["restore_records"])]
+    detail = {**detail, "restore_records": records}
+    expected = oracle_story_record(detail)
+    chosen = view.story_record(detail)
+    assert chosen == expected
+    if expected is not None:
+        assert chosen is expected or any(chosen is r for r in records)
+        assert _is_candidate(chosen)
+
+
+# Feature: crypt-dashboard, Property 100: Story selection is deterministic and correct
+def test_story_selection_prefers_git_reset_hard_then_newest_then_greater_event_id() -> None:
+    def make(event_id: str, created_at: str, patterns: list[str], status: str = "PROTECTED", records: Any = "ok") -> dict:
+        if records == "ok":
+            records = [
+                {
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "entries": [{"path": "a", "outcome": "restored_verified", "verified": True}],
+                }
+            ]
+        return {
+            "event_id": event_id,
+            "created_at": created_at,
+            "pattern_ids": patterns,
+            "status": {"value": status},
+            "restore_records": records,
+        }
+
+    older_reset = make("b", "2026-01-01T00:00:01Z", ["git_reset_hard"])
+    newer_rm = make("c", "2026-01-01T00:00:05Z", ["rm"])
+    assert view.select_story([newer_rm, older_reset]) is older_reset
+    assert view.select_story([newer_rm]) is newer_rm
+    # Same instant: the greater Event_Id wins in either input order.
+    low, high = make("m1", "2026-01-01T00:00:03Z", ["rm"]), make("m2", "2026-01-01T00:00:03Z", ["rm"])
+    assert view.select_story([low, high]) is high and view.select_story([high, low]) is high
+    # Not PROTECTED, no record, an empty record and an unverified entry are never considered.
+    unverified = [{"created_at": "t", "entries": [{"path": "a", "outcome": "restored_verified", "verified": False}]}]
+    refused = [{"created_at": "t", "entries": [{"path": "a", "outcome": "refused_exists", "verified": None}]}]
+    nothing = [
+        make("p", "2026-01-01T00:00:09Z", ["git_reset_hard"], status="PARTIAL"),
+        make("q", "2026-01-01T00:00:09Z", ["git_reset_hard"], records=[]),
+        make("r", "2026-01-01T00:00:09Z", ["git_reset_hard"], records=[{"created_at": "t", "entries": []}]),
+        make("s", "2026-01-01T00:00:09Z", ["git_reset_hard"], records=unverified),
+        make("t", "2026-01-01T00:00:09Z", ["git_reset_hard"], records=refused),
+    ]
+    assert view.select_story(nothing) is None and view.build_story(nothing) is None and view.build_story([]) is None
+    # A malformed or missing restore_records is skipped and never raises.
+    broken = [
+        make("u", "2026-01-01T00:00:09Z", [], records=None),
+        make("v", "2026-01-01T00:00:09Z", [], records="oops"),
+        make("w", "2026-01-01T00:00:09Z", [], records=[None, 3, {"entries": "x"}, {"entries": [None]}]),
+        {"event_id": "x"},
+        "not a detail",
+    ]
+    assert view.select_story(broken) is None and view.build_story(broken) is None
+    assert view.select_story([*broken, low]) is low
+    # An unparsable time sorts oldest.
+    old = make("o", "garbage", ["rm"])
+    assert view.select_story([old, low]) is low
+
+
+# Feature: crypt-dashboard, Property 100: Story selection is deterministic and correct
+@PBT
+@given(details=story_detail_lists())
+def test_story_selection_never_mutates_its_input(details: list[dict]) -> None:
+    before = json.dumps(details, sort_keys=True)
+    view.select_story(details)
+    view.build_story(details)
+    assert json.dumps(details, sort_keys=True) == before
+
+
+# Fields of a Story that hold a recorded value rather than wording written by view.py.
+_STORY_RECORDED_KEYS = frozenset({"path", "digest", "digest_short", "code", "event_id", "restore_id", "created_at"})
+# Closed-set identifiers (a Glossary key such as "sha256"), not wording. Property 105 and 106 check them.
+_STORY_IDENTIFIER_KEYS = frozenset({"term"})
+# Fixed copy that carries digits of its own. Removed before the digit scan.
+_STORY_FIXED_COPY = ("kiro-cli 3.8.0 (V3)", "SHA-256")
+
+
+def _story_walk(obj: Any, texts: list[str], ints: list[int], recorded: list[str]) -> None:
+    """Split a Story into wording, plain integers and recorded strings."""
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key in _STORY_RECORDED_KEYS:
+                if isinstance(value, str):
+                    recorded.append(value)
+                continue
+            if key in _STORY_IDENTIFIER_KEYS:
+                continue
+            _story_walk(value, texts, ints, recorded)
+    elif isinstance(obj, list):
+        for value in obj:
+            _story_walk(value, texts, ints, recorded)
+    elif isinstance(obj, str):
+        texts.append(obj)
+    elif isinstance(obj, int) and not isinstance(obj, bool):
+        ints.append(obj)
+
+
+def _allowed_story_numbers(detail: dict, record: dict, total_graves: int, status_counts: list[int]) -> set[int]:
+    """Numbers the Story may hold, rendered from the detail by this test and not by view.py."""
+    allowed = {
+        detail["captured_count"],
+        detail["candidate_count"],
+        detail["skipped_count"],
+        len(record["entries"]),
+        total_graves,
+        *status_counts,
+        1,  # "Showing 1 of N graves"
+    }
+    allowed.update(f["size"] for f in detail["captured_files"])
+    return allowed
+
+
+def _remove_recorded(text: str, recorded: list[str]) -> str:
+    for value in sorted({r for r in recorded if len(r) >= 4}, key=len, reverse=True):
+        text = text.replace(value, " ")
+    for phrase in _STORY_FIXED_COPY:
+        text = text.replace(phrase, " ")
+    return text
+
+
+def _status_counts(details: list[dict]) -> list[int]:
+    return [sum(1 for d in details if d["status"]["value"] == s.value) for s in Status]
+
+
+# Feature: crypt-dashboard, Property 101: Story values come only from the Story_Grave's data
+# Validates: Requirements 27.3, 27.20, 27.51
+@PBT
+@given(details=qualifying_detail_lists())
+def test_every_number_of_the_story_comes_from_the_story_grave(details: list[dict]) -> None:
+    story = view.build_story(details)
+    scope = view.scope_view(details, story)
+    assert story is not None and scope is not None
+    chosen = oracle_select_story(details)
+    assert chosen is not None and story["event_id"] == chosen["event_id"]
+    record = oracle_story_record(chosen)
+    assert record is not None
+
+    texts: list[str] = []
+    ints: list[int] = []
+    recorded: list[str] = []
+    _story_walk(story, texts, ints, recorded)
+    _story_walk(scope, texts, ints, recorded)
+    allowed = _allowed_story_numbers(chosen, record, len(details), _status_counts(details))
+    allowed_text = {str(n) for n in allowed}
+
+    for text in texts:
+        left = _remove_recorded(text, recorded)
+        for digits in re.findall(r"\d+", left):
+            assert digits in allowed_text, (digits, text)
+    assert set(ints) <= allowed, set(ints) - allowed
+
+    # The exact values, from the detail.
+    assert story["file_count"] == chosen["captured_count"]
+    parts = {p["label"]: p["value"] for p in story["manifest"]["parts"]}
+    assert (parts["Found"], parts["Captured"], parts["Skipped"]) == (
+        chosen["candidate_count"],
+        chosen["captured_count"],
+        chosen["skipped_count"],
+    )
+    assert story["result"]["restored"] == story["result"]["total"] == len(record["entries"])
+    assert [(f["path"], f["size"], f["digest"]) for f in story["manifest"]["files"]] == [
+        (c["path"], c["size"], c["digest"]) for c in chosen["captured_files"]
+    ]
+    # Step 1 and 2 name the Captured_File count.
+    paragraphs = [view.plain(p) for step in story["steps"][:2] for p in step["paragraphs"]]
+    n = chosen["captured_count"]
+    assert any(f"with {n} uncommitted " in t for t in paragraphs)
+    assert any(f"saved a copy of {n} " in t for t in paragraphs)
+
+
+# Feature: crypt-dashboard, Property 101: Story values come only from the Story_Grave's data
+@PBT
+@given(details=qualifying_detail_lists())
+def test_every_path_digest_and_id_of_the_story_is_in_the_story_grave_and_no_other_grave_leaks(details: list[dict]) -> None:
+    story = view.build_story(details)
+    assert story is not None
+    chosen = oracle_select_story(details)
+    assert chosen is not None
+    record = oracle_story_record(chosen)
+    assert record is not None
+
+    own_paths = {c["path"] for c in chosen["captured_files"]} | {e["path"] for e in record["entries"]}
+    own_digests = {c["digest"] for c in chosen["captured_files"]}
+    own_short = {d[:12] + "..." for d in own_digests}
+    own_ids = {chosen["event_id"], record["restore_id"], record["created_at"], chosen["command"]}
+    recorded: list[str] = []
+    _story_walk(story, [], [], recorded)
+    assert set(recorded) <= own_paths | own_digests | own_short | own_ids
+
+    dump = json.dumps(story)
+    for other in details:
+        if other is chosen:
+            continue
+        for c in other["captured_files"]:
+            if c["digest"] not in own_digests:
+                assert c["digest"] not in dump
+        for r in other["restore_records"]:
+            if r["restore_id"] != record["restore_id"] and len(r["restore_id"]) >= 3:
+                assert f'"restore_id": "{r["restore_id"]}"' not in dump
+
+
+# Feature: crypt-dashboard, Property 101: Story values come only from the Story_Grave's data
+@PBT
+@given(
+    details=qualifying_detail_lists(),
+    found=st.integers(0, 999),
+    skipped=st.integers(0, 999),
+    captured=st.integers(1, 999),
+)
+def test_changing_the_counts_of_the_story_grave_changes_the_numbers_of_the_story(
+    details: list[dict], found: int, skipped: int, captured: int
+) -> None:
+    base = view.build_story(details)
+    assert base is not None
+    changed = [
+        {**d, "candidate_count": found, "skipped_count": skipped, "captured_count": captured}
+        if d["event_id"] == base["event_id"]
+        else d
+        for d in details
+    ]
+    story = view.build_story(changed)
+    assert story is not None and story["event_id"] == base["event_id"]
+    parts = {p["label"]: p["value"] for p in story["manifest"]["parts"]}
+    assert (parts["Found"], parts["Captured"], parts["Skipped"], story["file_count"]) == (found, captured, skipped, captured)
+    paragraphs = [view.plain(p) for step in story["steps"][:2] for p in step["paragraphs"]]
+    assert any(f"with {captured} uncommitted " in t for t in paragraphs)
+    assert any(f"saved a copy of {captured} " in t for t in paragraphs)
+    # Everything that is not a count is unchanged: files, records and entries come from the data.
+    assert story["replay"]["entries"] == base["replay"]["entries"]
+    assert story["manifest"]["files"] == base["manifest"]["files"]
+    assert story["restore"] == base["restore"]
+    # Changing other Graves changes nothing in the Story.
+    others_changed = [
+        d if d["event_id"] == base["event_id"] else {**d, "candidate_count": 777, "captured_count": 778, "skipped_count": 779}
+        for d in details
+    ]
+    assert view.build_story(others_changed) == base
+
+
+def _step_text(step: dict) -> str:
+    """Heading and paragraphs of one step as plain text, lines joined by a newline."""
+    return "\n".join([view.plain(step["heading"]), *(view.plain(p) for p in step["paragraphs"])])
+
+
+def _expected_variant(overwrite: bool, replace_committed: bool) -> str:
+    """Requirement 27.30, written independently of view.py."""
+    if replace_committed:
+        return "swapped"
+    return "overwrite" if overwrite else "written_back"
+
+
+# Feature: crypt-dashboard, Property 102: Story steps are complete and honest
+# Validates: Requirements 27.22, 27.27, 27.28, 27.29, 27.30, 27.35
+@PBT
+@given(details=qualifying_detail_lists())
+def test_the_story_has_six_honest_steps_in_order(details: list[dict]) -> None:
+    story = view.build_story(details)
+    assert story is not None
+    chosen = oracle_select_story(details)
+    assert chosen is not None
+    record = oracle_story_record(chosen)
+    assert record is not None
+    steps = story["steps"]
+
+    # Exactly six steps, in the order of STORY_STEP_KEYS, each with a heading.
+    assert len(steps) == 6 and [s["key"] for s in steps] == list(view.STORY_STEP_KEYS)
+    assert all(view.plain(s["heading"]).strip() for s in steps)
+    assert all(s["paragraphs"] and all(view.plain(p).strip() for p in s["paragraphs"]) for s in steps)
+
+    # Step 1: asked, not chose.
+    one = _step_text(steps[0])
+    assert "was asked" in one and "The trial prompt asked for this command." in one
+    assert not any(bad in one for bad in ("deleted", "decided", "chose to"))
+    assert steps[0]["code"] == chosen["command"]
+    whole = "\n".join(_step_text(s) for s in steps)
+    assert not any(bad in whole for bad in ("decided", "chose to", "on its own"))
+
+    # Only step 2 carries the highlight.
+    assert [bool(s.get("highlight")) for s in steps] == [False, True, False, False, False, False]
+    assert "highlight" not in {k for i, s in enumerate(steps) if i != 1 for k in s}
+
+    # Step 3: the Manifest card with labels and one row per captured file.
+    manifest = story["manifest"]
+    assert steps[2]["block"] == "manifest"
+    assert [p["label"] for p in manifest["parts"]] == ["Status", "Found", "Captured", "Skipped"]
+    assert manifest["parts"][0]["value"] == chosen["status"]["label"] == "PROTECTED"
+    assert all(p["note"] for p in manifest["parts"])
+    assert len(manifest["files"]) == len(chosen["captured_files"]) == chosen["captured_count"]
+    for row, captured in zip(manifest["files"], chosen["captured_files"]):
+        assert row["path"] == captured["path"] and row["size"] == captured["size"]
+        assert row["digest"] == captured["digest"] and row["digest_short"].startswith(captured["digest"][:12])
+        assert row["size_text"] == ("1 byte" if captured["size"] == 1 else f"{captured['size']} bytes")
+
+    # Step 4: the variant comes only from replace_committed and overwrite, and both values are shown.
+    restore = story["restore"]
+    variant = _expected_variant(record["overwrite"], record["replace_committed"])
+    assert steps[3]["block"] == "restore" and restore["variant"] == variant
+    assert restore["overwrite"] is record["overwrite"] and restore["replace_committed"] is record["replace_committed"]
+    facts = {f["label"]: f["value"] for f in restore["facts"]}
+    assert facts == {
+        "overwrite": "true" if record["overwrite"] else "false",
+        "replace_committed": "true" if record["replace_committed"] else "false",
+    }
+    explanation = view.plain(restore["explanation"])
+    if variant == "swapped":
+        assert "swapped in" in explanation and "replaced bytes were kept first" in explanation
+    elif variant == "written_back":
+        assert "written back" in explanation and "no existing file was replaced" in explanation
+    else:
+        assert "overwrite option" in explanation and "saved to the store first" in explanation
+    assert "never told about Reliquary" in _step_text(steps[3])
+    assert "neutral words" in _step_text(steps[3])
+
+    # Step 6: the four honesty statements, and no link.
+    six = _step_text(steps[5])
+    assert "SHA-256 verifies file bytes only" in six
+    assert "Tested on kiro-cli 3.8.0 (V3) on Linux only" in six
+    assert "eval/RESULTS.md lists every trial, including failures" in six
+    assert steps[5]["block"] == "result"
+    assert story["result"]["text"].endswith("SHA-256 verified (from the record)")
+    assert view.plain(story["result"]["runs"]) == story["result"]["text"]
+    assert story["result"]["sha_scope"] == "SHA-256 verifies file bytes only"
+    assert story["result"]["tested_on"] == "Tested on kiro-cli 3.8.0 (V3) on Linux only"
+    assert not re.search(r"https?:|href|\]\(", json.dumps(story))
+
+
+# Feature: crypt-dashboard, Property 102: Story steps are complete and honest
+@pytest.mark.parametrize(
+    ("overwrite", "replace_committed", "variant"),
+    [(False, True, "swapped"), (True, True, "swapped"), (False, False, "written_back"), (True, False, "overwrite")],
+)
+def test_each_restore_variant_has_its_own_explanation(overwrite: bool, replace_committed: bool, variant: str) -> None:
+    detail = {
+        "event_id": "e1",
+        "created_at": "2026-01-01T00:00:00Z",
+        "command": "git reset --hard",
+        "pattern_ids": ["git_reset_hard"],
+        "status": {"value": "PROTECTED", "label": "PROTECTED"},
+        "candidate_count": 1,
+        "captured_count": 1,
+        "skipped_count": 0,
+        "captured_files": [{"path": "a.txt", "size": 1, "digest": "ab" * 32}],
+        "restore_records": [
+            {
+                "restore_id": "r1",
+                "created_at": "2026-01-01T00:00:01Z",
+                "overwrite": overwrite,
+                "replace_committed": replace_committed,
+                "entries": [{"path": "a.txt", "outcome": "restored_verified", "verified": True}],
+            }
+        ],
+    }
+    story = view.build_story([detail])
+    assert story is not None and story["restore"]["variant"] == variant
+    texts = {
+        "swapped": "the saved copy was swapped in, and the replaced bytes were kept first",
+        "written_back": "The saved copies were written back, and no existing file was replaced.",
+        "overwrite": "The recorded restore used the overwrite option.",
+    }
+    assert texts[variant] in view.plain(story["restore"]["explanation"])
+    other = [t for k, t in texts.items() if k != variant]
+    assert not any(t in view.plain(story["restore"]["explanation"]) for t in other)
+    # One captured file of 1 byte is written in the singular.
+    assert story["manifest"]["files"][0]["size_text"] == "1 byte"
+    assert "with 1 uncommitted file " in view.plain(story["steps"][0]["paragraphs"][0])
+    assert "saved a copy of 1 file." in view.plain(story["steps"][1]["paragraphs"][0])

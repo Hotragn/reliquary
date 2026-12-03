@@ -1205,3 +1205,257 @@ def test_graves_json_carries_the_hero_figures_for_every_manifest_and_status(tmp_
             assert grave["command"] == m.command
         # Counts only: no path or command text inside the figures.
         assert set(listing["hero"]) == {"commands_recorded", "files_captured", "raised_verified", "not_protected", "hero_text"}
+
+
+# ===========================================================================
+# Task 15: first-time visitor guide (Properties 108 to 110)
+# ===========================================================================
+
+from reliquary.manifest import Outcome, RestoreEntry, RestoreRecord, Status  # noqa: E402
+
+NO_STORY_NOTE = "no Grave qualifies for the story"
+_NEUTRAL_COMMAND = "git reset --hard HEAD"
+
+
+def _verified_record(m, restore_id: str, replace_committed: bool, overwrite: bool) -> RestoreRecord:
+    """A candidate Restore_Record: one restored_verified entry per captured file."""
+    entries = [RestoreEntry(path=c.path, outcome=Outcome.RESTORED_VERIFIED, outcome_reason=None, verified=True) for c in m.captured_files]
+    return RestoreRecord(
+        restore_id=restore_id,
+        created_at=m.created_at,
+        overwrite=overwrite,
+        requested_paths=None,
+        summary={o.value: sum(1 for e in entries if e.outcome is o) for o in Outcome},
+        entries=entries,
+        replace_committed=replace_committed,
+    )
+
+
+@st.composite
+def guide_manifests(draw, min_size: int = 0, max_size: int = 4, workspaces=None, qualify: bool | None = None):
+    """Manifest lists where some PROTECTED Graves hold a candidate Restore_Record.
+
+    The command is neutral so that stderr holds only the notes the tests expect.
+    `qualify` True forces at least one qualifying Grave, False forces none.
+    """
+    drawn = draw(
+        helpers.manifest_lists(
+            min_size=min_size if qualify is not True else max(1, min_size),
+            max_size=max_size,
+            workspaces=workspaces,
+            with_restore_records=True,
+            statuses=(Status.PROTECTED,) if qualify is True else tuple(Status),
+        )
+    )
+    out = []
+    for index, m in enumerate(drawn):
+        m = replace(m, command=_NEUTRAL_COMMAND)
+        wants = qualify is True and index == 0 or (qualify is None and draw(st.booleans()))
+        if qualify is False:
+            m = replace(m, restore_records=[r for r in m.restore_records if not _all_verified(r)])
+        elif wants and m.status is Status.PROTECTED and m.captured_files:
+            rec = _verified_record(m, f"r{index}", draw(st.booleans()), draw(st.booleans()))
+            m = replace(m, restore_records=[*m.restore_records, rec])
+        out.append(m)
+    return out
+
+
+def _all_verified(record: RestoreRecord) -> bool:
+    return bool(record.entries) and all(e.outcome is Outcome.RESTORED_VERIFIED and e.verified is True for e in record.entries)
+
+
+def _read_export(dest: Path) -> tuple[dict, list[dict]]:
+    listing = json.loads((dest / "data" / "graves.json").read_text(encoding="utf-8"))
+    details = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((dest / "data" / "graves").glob("*.json"))]
+    return listing, details
+
+
+# Feature: crypt-dashboard, Property 108: The export carries the Guide_Data faithfully
+@EXPORT_SETTINGS
+@given(
+    manifests=guide_manifests(workspaces=["/synthetic/ws-main", "/synthetic/ws-other"]),
+    redact_enabled=st.booleans(),
+)
+def test_graves_json_carries_the_guide_data_built_from_the_exported_graves(tmp_path, capsys, manifests, redact_enabled):
+    """**Validates: Requirements 27.1, 27.3, 27.11, 27.19, 27.20, 27.36**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        dest = synth.root / "export"
+        capsys.readouterr()
+        summary = export.build(dest, redact_enabled=redact_enabled)
+        err_lines = [ln for ln in capsys.readouterr().err.splitlines() if ln.strip()]
+        assert summary.ok and summary.exit_code == 0
+
+        listing, details = _read_export(dest)
+        assert len(details) == len(manifests)
+        # The fixed parts equal the view.py values, whatever the data.
+        assert listing["intro"] == view.intro_view()
+        assert listing["how_it_works"] == view.how_it_works_view()
+        assert listing["glossary"] == view.glossary_view()
+        assert listing["footer"] == view.footer_view()
+        # The Story and the scope are rebuilt from the exported detail files read back from disk.
+        story = view.build_story(details)
+        assert listing["story"] == story
+        assert listing["scope"] == view.scope_view(details, story)
+        assert set(listing) >= {"intro", "how_it_works", "story", "scope", "glossary", "footer", "hero", "banner_text"}
+
+        if story is None:
+            assert listing["story"] is None and listing["scope"] is None
+            # Exactly one qualifying note, and nothing else besides the redaction warning.
+            others = [ln for ln in err_lines if not ln.startswith("Warning: this export contains absolute")]
+            assert others == [NO_STORY_NOTE]
+        else:
+            assert NO_STORY_NOTE not in err_lines
+            assert story["event_id"] in {d["event_id"] for d in details}
+            assert listing["scope"]["texts"]["all"] == f"Showing all {len(details)} graves"
+            assert listing["scope"]["texts"]["story"] == f"Showing 1 of {len(details)} graves"
+
+        # The live list response carries the same Glossary.
+        live = view.to_grave_list(manifests, None, view.MAX_LIMIT)
+        assert live["glossary"] == listing["glossary"]
+        assert live["glossary"] is view.glossary_view()
+        for key in ("story", "scope", "intro", "how_it_works", "footer"):
+            assert key not in live
+
+
+# Feature: crypt-dashboard, Property 108: The export carries the Guide_Data faithfully
+@EXPORT_SETTINGS
+@given(manifests=guide_manifests(min_size=1, qualify=True), redact_enabled=st.booleans())
+def test_a_qualifying_grave_gives_a_story_and_a_scope_in_the_export(tmp_path, capsys, manifests, redact_enabled):
+    """**Validates: Requirements 27.1, 27.19, 27.20**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        dest = synth.root / "export"
+        capsys.readouterr()
+        assert export.build(dest, redact_enabled=redact_enabled).ok
+        assert NO_STORY_NOTE not in capsys.readouterr().err
+        listing, details = _read_export(dest)
+        assert listing["story"] is not None and listing["story"] == view.build_story(details)
+        assert listing["scope"] == view.scope_view(details, listing["story"])
+        assert listing["story"]["result"]["total"] == listing["story"]["result"]["restored"] >= 1
+
+
+# Feature: crypt-dashboard, Property 108: The export carries the Guide_Data faithfully
+@EXPORT_SETTINGS
+@given(manifests=guide_manifests(min_size=0, qualify=False))
+def test_no_qualifying_grave_gives_null_story_and_scope_and_one_note(tmp_path, capsys, manifests):
+    """**Validates: Requirements 27.11, 27.19**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        dest = synth.root / "export"
+        capsys.readouterr()
+        summary = export.build(dest)
+        err_lines = [ln for ln in capsys.readouterr().err.splitlines() if ln.strip()]
+        assert summary.ok and summary.exit_code == 0
+        listing, _ = _read_export(dest)
+        assert listing["story"] is None and listing["scope"] is None
+        assert err_lines == [NO_STORY_NOTE]
+        # The four other parts are present even for zero Graves.
+        for key in ("intro", "how_it_works", "glossary", "footer"):
+            assert listing[key]
+
+
+def _string_leaves(node, path=()):
+    """Every (key path, string) of a parsed JSON value. Dict keys are part of the path."""
+    if isinstance(node, str):
+        yield path, node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from _string_leaves(value, path + (key,))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from _string_leaves(value, path + (index,))
+
+
+# The recorded command and the cut of it that the list shows. The Story repeats the command in step 1.
+_RECORDED_COMMAND_KEYS = frozenset({"command", "short_command"})
+
+
+def _is_recorded_command(path: tuple) -> bool:
+    if path and path[-1] in _RECORDED_COMMAND_KEYS:
+        return True
+    # story.steps[0].code is the recorded command of the Story_Grave.
+    return len(path) == 4 and path[:2] == ("story", "steps") and path[2] == 0 and path[3] == "code"
+
+
+def _guide_store(synth, canary: bytes, n_files: int, command_has_prefix: bool):
+    """One PROTECTED Grave with absolute paths and canary bytes, one with the prefix in its reasons."""
+    prefix = os.path.realpath(synth.workspace)
+    files = {f"{prefix}/src/f{i}.txt": canary + str(i).encode() for i in range(n_files)}
+    command = f"git reset --hard && echo {prefix}/build" if command_has_prefix else _NEUTRAL_COMMAND
+    entries = [RestoreEntry(path=p, outcome=Outcome.RESTORED_VERIFIED, outcome_reason=None, verified=True) for p in files]
+    record = RestoreRecord(
+        restore_id="r-canary",
+        created_at="2026-01-01T00:10:00Z",
+        overwrite=False,
+        requested_paths=None,
+        summary={o.value: sum(1 for e in entries if e.outcome is o) for o in Outcome},
+        entries=entries,
+    )
+    story_grave = synth.add_grave(files, command=command, pattern_ids=["git_reset_hard"], restore_records=[record])
+    # A second Grave with the prefix in its Status_Reason, warnings, skipped path and candidates.
+    other = synth.add_grave(skipped={f"{prefix}/dist/out.bin": manifest_mod.ReasonCode.TOO_LARGE}, command=_NEUTRAL_COMMAND)
+    other = replace(
+        other,
+        warnings=[f"synthetic note about {prefix}/dist/out.bin"],
+        status_reasons=[replace(r, message=f"cannot read {prefix}: denied", detail=f"{prefix}/dist") for r in other.status_reasons],
+    )
+    synth.write_manifest(other)
+    return prefix, story_grave, other
+
+
+# Feature: crypt-dashboard, Property 109: The Guide_Data holds no file content and no workspace path
+@EXPORT_SETTINGS
+@given(
+    suffix=st.binary(min_size=4, max_size=12).map(bytes.hex),
+    n_files=st.integers(1, 3),
+    command_has_prefix=st.booleans(),
+)
+def test_guide_data_has_no_canary_and_no_workspace_prefix_when_redacted(tmp_path, capsys, suffix, n_files, command_has_prefix):
+    """**Validates: Requirements 27.20, 27.52**"""
+    canary = b"RQ-CANARY-" + suffix.encode()
+    with helpers.scratch_store(tmp_path) as synth:
+        prefix, story_grave, _ = _guide_store(synth, canary, n_files, command_has_prefix)
+        dest = synth.root / "export"
+        capsys.readouterr()
+        assert export.build(dest, redact_enabled=True).ok
+        capsys.readouterr()
+
+        listing, details = _read_export(dest)
+        assert listing["story"] is not None and listing["story"]["event_id"] == story_grave.event_id
+        leaves = list(_string_leaves(listing))
+        assert any(p[:1] == ("story",) for p, _ in leaves)
+        for path, text in leaves:
+            assert canary.decode() not in text, path
+            if not _is_recorded_command(path):
+                assert prefix not in text, (path, text)
+        # The Story names the files by their redacted paths.
+        story_paths = [f["path"] for f in listing["story"]["manifest"]["files"]]
+        assert story_paths == [f"<workspace>/src/f{i}.txt" for i in range(n_files)]
+        # No exported file at all holds the canary.
+        for rel, data in files_under(dest).items():
+            assert canary not in data, rel
+
+
+# Feature: crypt-dashboard, Property 109: The Guide_Data holds no file content and no workspace path
+@EXPORT_SETTINGS
+@given(suffix=st.binary(min_size=4, max_size=12).map(bytes.hex), n_files=st.integers(1, 3))
+def test_the_story_never_holds_the_canary_even_when_redaction_is_off(tmp_path, capsys, suffix, n_files):
+    """**Validates: Requirements 27.20, 27.52**"""
+    canary = b"RQ-CANARY-" + suffix.encode()
+    with helpers.scratch_store(tmp_path) as synth:
+        prefix, story_grave, _ = _guide_store(synth, canary, n_files, command_has_prefix=False)
+        dest = synth.root / "export"
+        capsys.readouterr()
+        assert export.build(dest, redact_enabled=False).ok
+        capsys.readouterr()
+        listing, _ = _read_export(dest)
+        story = listing["story"]
+        assert story is not None and story["event_id"] == story_grave.event_id
+        assert canary.decode() not in json.dumps(listing)
+        # Redaction off keeps the recorded absolute paths, so the prefix is expected here.
+        assert story["manifest"]["files"][0]["path"].startswith(prefix)
+        assert canary.decode() not in json.dumps(story)
