@@ -223,7 +223,7 @@ ul { margin: 0; padding: 0; }
 
 .crypt-banner {
   position: relative;
-  height: 24rem;
+  height: calc(clamp(80px, 11vh, 120px) + 60px);
   overflow: hidden;
   background:
     radial-gradient(ellipse 70% 55% at 76% 18%, rgba(160, 178, 230, 0.30), rgba(0, 0, 0, 0) 70%),
@@ -1356,6 +1356,345 @@ a.grave-command:hover { background: #151519; }
   border-radius: 0.2rem;
 }
 
+
+/* First-time visitor guide (task 15, Requirement 27). Everything below reuses the tokens above, so
+   no new color pair exists: plaque text and muted text sit on --stone-slab, term underline and
+   focus ring are --candle-partial, the popover is --stone-raised, boundaries are --stone-edge.
+   Every animation, transition and smooth scroll for these rules is in the reduced motion guard. */
+
+/* The Intro_Plaque: solid stone drawn over the lower part of the gate art, no text over the art */
+
+.site-header.plaque {
+  position: relative;
+  z-index: 2;
+  width: min(62rem, calc(100% - 1.5rem));
+  margin: -60px auto 1rem;
+  padding: 1rem 1.25rem 0.6rem;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0) 45%),
+    repeating-conic-gradient(rgb(255 255 255 / var(--grain-alpha)) 0 25%, rgba(0, 0, 0, 0) 0 50%) 0 0 / 3px 3px,
+    var(--stone-slab);
+  border: 4px double var(--stone-edge);
+  border-radius: 0.5rem;
+  color: var(--parchment-text);
+  box-shadow: inset 0 -3px 8px rgba(0, 0, 0, 0.55), 0 10px 22px rgba(0, 0, 0, 0.7);
+}
+
+.site-header.plaque > * { min-width: 0; overflow-wrap: anywhere; }
+
+.site-header.plaque h1 { font-size: 1.75rem; margin: 0 0 0.4rem; max-width: 58rem; }
+.site-header.plaque .intro { font-size: 1rem; }
+
+.brand-line {
+  margin: 0 0 0.2rem;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--candle-partial);
+}
+
+.intro-subline { margin: 0 0 0.3rem; max-width: 58rem; font-size: 1.05rem; color: var(--parchment-text); }
+.intro-recorded { margin: 0 0 0.5rem; font-size: 1rem; color: var(--parchment-muted); }
+.intro-actions { margin: 0 0 0.7rem; }
+
+#try-demo {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.55rem 1.6rem;
+  font-size: 1.1rem;
+}
+
+.how-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 0.8rem;
+  padding: 0;
+}
+
+.how-step {
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  background: var(--stone-well);
+  border: 2px solid var(--stone-edge);
+  border-radius: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.how-title {
+  display: block;
+  margin: 0 0 0.25rem;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--parchment-text);
+}
+
+.how-body { margin: 0; font-size: 1rem; line-height: 1.4; color: var(--parchment-muted); }
+.run-code { padding: 0 0.25em; background: var(--stone-slab); border-radius: 0.2rem; overflow-wrap: anywhere; }
+
+/* The four figures now sit inside the plaque, below the strip */
+
+.site-header .hero-plaque {
+  width: auto;
+  margin: 0 0 0.8rem;
+  padding: 0.5rem 0.6rem 0.6rem;
+  background: var(--stone-bg);
+  border-width: 3px;
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.55);
+}
+
+.site-header .hero-plaque::before,
+.site-header .hero-plaque::after { display: none; }
+
+.site-header .legend { margin-bottom: 0.7rem; background: var(--stone-well); }
+
+/* Story panel */
+
+.story {
+  max-width: 48rem;
+  margin: 0 0 1.2rem;
+  padding: 0.9rem 1.1rem 1.1rem;
+  background:
+    repeating-conic-gradient(rgb(255 255 255 / var(--grain-alpha)) 0 25%, rgba(0, 0, 0, 0) 0 50%) 0 0 / 3px 3px,
+    var(--stone-slab);
+  border: 4px double var(--stone-edge);
+  border-radius: 0.5rem;
+  box-shadow: inset 0 -3px 8px rgba(0, 0, 0, 0.55), 0 8px 18px rgba(0, 0, 0, 0.6);
+}
+
+.story > *, .story-body > * { min-width: 0; overflow-wrap: anywhere; }
+
+.story-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin: 0 0 0.5rem; }
+.story-counter { margin: 0; font-weight: 700; color: var(--parchment-muted); }
+.story-heading { margin: 0 0 0.6rem; font-size: 1.35rem; }
+.story-text { margin: 0 0 0.7rem; font-size: 1rem; }
+
+.story-code {
+  margin: 0 0 0.8rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--stone-well);
+  border: 2px solid var(--stone-edge);
+  border-radius: 0.3rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.story-card, .story-block {
+  min-width: 0;
+  margin: 0 0 0.8rem;
+}
+
+.story-card {
+  padding: 0.7rem 0.9rem;
+  background: var(--stone-well);
+  border: 2px solid var(--stone-edge);
+  border-radius: 0.35rem;
+}
+
+.story-parts, .story-facts { display: grid; gap: 0.4rem; margin: 0 0 0.6rem; }
+.story-part, .story-fact { display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; min-width: 0; }
+.story-part dt, .story-fact dt { font-weight: 700; min-width: 0; }
+.story-part dd, .story-fact dd { margin: 0; min-width: 0; }
+.story-part-note { color: var(--parchment-muted); }
+
+.story-files { display: grid; gap: 0.5rem; margin: 0; }
+.story-file { min-width: 0; padding: 0.4rem 0; border-top: 1px solid var(--stone-edge); overflow-wrap: anywhere; }
+.story-file .file-path, .story-file .digest { overflow-wrap: anywhere; word-break: break-all; }
+.story-file .file-meta { color: var(--parchment-muted); }
+
+.story-replay-actions { margin: 0 0 0.5rem; }
+.story-notice { margin: 0 0 0.6rem; color: var(--parchment-muted); }
+
+.story-ghost-slot {
+  position: relative;
+  height: 6rem;
+  margin: 0 0 0.8rem;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(190, 200, 240, 0.18), rgba(0, 0, 0, 0) 70%),
+    var(--stone-well);
+  border: 2px solid var(--stone-edge);
+  border-radius: 0.4rem;
+  pointer-events: none;
+}
+
+.story-replay-list { display: grid; gap: 0.5rem; margin: 0 0 0.6rem; padding: 0; }
+
+.replay-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  background: var(--stone-well);
+  border: 2px solid var(--stone-edge);
+  border-radius: 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+.replay-row .file-path { overflow-wrap: anywhere; word-break: break-all; }
+
+.story-result { margin: 0 0 0.6rem; font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+
+.story-nav { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1rem 0 0; }
+.story .btn, #scope-toggle { min-height: 44px; min-width: 44px; }
+
+.story-highlight {
+  outline: 3px solid var(--candle-partial);
+  outline-offset: 4px;
+}
+
+.story-tag {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.55rem;
+  background: var(--candle-partial);
+  color: var(--on-accent);
+  border-radius: 0.2rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* Scope row */
+
+.list-count-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0 0 0.6rem; }
+.list-count-row .list-count { margin: 0; min-width: 0; }
+
+/* Term_Control and Term_Popover: a dotted underline and a small ring, so the marker is not color only */
+
+.term-btn {
+  position: relative;
+  display: inline;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: inherit;
+  background: none;
+  border: 0;
+  border-bottom: 2px dotted var(--candle-partial);
+  border-radius: 0;
+  cursor: help;
+  overflow-wrap: anywhere;
+}
+
+.term-btn::before {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.3em;
+  border: 2px solid var(--candle-partial);
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+
+/* The hit area is a positioned pseudo-element of the button, so it takes the tap */
+.term-btn::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  min-width: 44px;
+  min-height: 44px;
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%);
+}
+
+.term-popover {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-width: min(20rem, calc(100vw - 1rem));
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  background: var(--stone-raised);
+  color: var(--parchment-text);
+  border: 2px solid var(--stone-edge);
+  border-radius: 0.35rem;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.7);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* Words in plain English */
+
+.words {
+  padding: 1rem;
+  background: var(--stone-bg);
+  border-top: 4px double var(--stone-edge-dim);
+  min-width: 0;
+}
+
+.words h2 { margin: 0 0 0.7rem; }
+.words-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 0.7rem; margin: 0; }
+
+.gloss-item {
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  background: var(--stone-slab);
+  border: 2px solid var(--stone-edge);
+  border-radius: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.gloss-item dt { font-weight: 700; }
+.gloss-item .plain-term { font-size: 0.95rem; }
+.gloss-item dd { margin: 0.25rem 0 0; }
+
+/* Footer lines and install steps */
+
+.footer-line { margin: 0 0 0.5rem; color: var(--parchment-muted); overflow-wrap: anywhere; }
+.footer-install { margin: 0.6rem 0 1rem; }
+.footer-install h2 { font-size: 1.2rem; margin: 0 0 0.5rem; }
+.footer-install-list { display: grid; gap: 0.7rem; margin: 0; padding: 0; }
+.install-step { min-width: 0; overflow-wrap: anywhere; }
+
+.cmd {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.2rem 0.55rem;
+  background: var(--stone-well);
+  border: 1px solid var(--stone-edge);
+  border-radius: 0.25rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cmd-note { display: block; margin-top: 0.25rem; color: var(--parchment-muted); overflow-wrap: anywhere; }
+
+/* Narrow screens: the strip, figures, story nav and scope row stack in one column */
+
+@media (max-width: 40rem) {
+  .crypt-banner { height: calc(clamp(64px, 9vh, 96px) + 24px); }
+  .site-header.plaque { margin-top: -24px; padding: 0.8rem 0.8rem 0.5rem; }
+  .site-header.plaque h1 { font-size: clamp(1.25rem, 5.4vw, 1.5rem); line-height: 1.25; }
+  .how-strip { grid-template-columns: minmax(0, 1fr); }
+  .site-header .hero-figures { grid-template-columns: minmax(0, 1fr); }
+  #try-demo { width: 100%; }
+  .story { padding: 0.7rem 0.7rem 0.9rem; }
+  .story-nav { flex-direction: column; }
+  .story-nav .btn { width: 100%; }
+  .list-count-row { flex-direction: column; align-items: stretch; }
+  #scope-toggle { width: 100%; }
+  .words-list { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Narrow screens and large text: single column, no horizontal scroll */
 
 @media (min-width: 40rem) {
@@ -1370,7 +1709,6 @@ a.grave-command:hover { background: #151519; }
 
 @media (max-width: 34rem) {
   .grave-list { grid-template-columns: minmax(0, 1fr); padding-left: 0.6rem; padding-right: 0.6rem; }
-  .crypt-banner { height: 19rem; }
   .hero-art { left: 50%; width: 150%; transform: translateX(-50%); }
   .banner-moon { width: 3.6rem; height: 3.6rem; right: 7%; top: 1rem; }
   .hero-plaque { margin-top: -4rem; }
@@ -1485,6 +1823,21 @@ a.grave-command:hover { background: #151519; }
   .grave:nth-child(3) { animation-delay: 0.12s; }
   .grave:nth-child(4) { animation-delay: 0.18s; }
   .grave:nth-child(n+5) { animation-delay: 0.24s; }
+
+  @keyframes row-reveal {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes popover-fade {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+
+  .replay-row { animation: row-reveal 0.35s ease-out both; }
+  .story-ghost-slot .ghost { animation: ghost-rise 2.4s ease-out forwards; }
+  .term-popover { animation: popover-fade 0.12s ease-out both; }
+  .term-btn { transition: border-color 0.15s ease-out; }
 
   .btn { transition: background-color 0.15s ease-out, transform 0.1s ease-out; }
   .btn:not([disabled]):hover { transform: translateY(-1px); }

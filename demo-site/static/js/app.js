@@ -9,6 +9,11 @@
  * the checked paths, confirm disabled while a request is in flight, one ARIA
  * announcement, then exactly one reload of the Grave. The client never sends an
  * extra request field and holds no restore logic: the server decides every outcome.
+ *
+ * First-time visitor guide (Requirement 27): after the list file loads, render.renderGuide shows
+ * the Glossary in both modes and the intro, strip and footer lines in Export_Mode only, and
+ * story.init wires the Story in Export_Mode only. The Scope_Control keeps the list on the Story
+ * Grave until the visitor asks for all Graves or picks a Status.
  */
 (function (global) {
   "use strict";
@@ -29,6 +34,10 @@
   var state = {
     mode: "export",
     filter: "",
+    scope: "all", // "story" shows the Story Grave alone (Export_Mode with a Story), "all" shows the filtered list
+    story: null, // the Story object of the data, or null
+    scopeData: null, // the scope texts of the data, or null
+    guideDone: false,
     exportList: null, // parsed data/graves.json, once loaded
     exportMeta: null,
     listToken: 0,
@@ -117,12 +126,50 @@
 
   // --------------------------------------------------------------- list view
 
+  /* The Scope_Control exists only in Export_Mode with a Story and its scope texts. It keeps focus
+     when pressed, because only its text changes. */
+  function updateScopeToggle() {
+    var button = byId("scope-toggle");
+    var scope = state.scopeData;
+    var usable =
+      state.mode === "export" &&
+      scope !== null &&
+      typeof scope.show_all_label === "string" &&
+      typeof scope.show_story_label === "string";
+    button.hidden = !usable;
+    if (usable) button.textContent = state.scope === "story" ? scope.show_all_label : scope.show_story_label;
+  }
+
+  function scopeCountText() {
+    var texts = state.scopeData && state.scopeData.texts;
+    if (state.mode !== "export" || !texts || typeof texts !== "object") return "";
+    var key = state.scope === "story" ? "story" : state.filter === "" ? "all" : state.filter;
+    return typeof texts[key] === "string" ? texts[key] : "";
+  }
+
+  function isObjectValue(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+
+  /* Read the guide parts of the list file once, then render them and wire the Story. */
+  function startGuide(list) {
+    if (state.guideDone) return;
+    state.guideDone = true;
+    render.renderGuide(list, state.mode);
+    if (state.mode !== "export") return;
+    state.story = isObjectValue(list.story) ? list.story : null;
+    state.scopeData = state.story !== null && isObjectValue(list.scope) ? list.scope : null;
+    state.scope = state.scopeData !== null ? "story" : "all";
+    if (state.story !== null) R.story.init(state.story);
+  }
+
   function applyList(result) {
     var graves = Array.isArray(result.graves) ? result.graves : [];
     render.renderGraveList(byId("grave-list"), graves);
     render.renderListErrors(byId("list-errors-wrap"), byId("list-errors"), result.errors);
     render.renderHero(byId("hero-plaque"), result.loaded === false ? null : result.hero);
     byId("list-count").textContent = typeof result.count_text === "string" ? result.count_text : "";
+    updateScopeToggle();
 
     var empty = byId("list-empty");
     if (result.loaded === false) {
@@ -148,6 +195,7 @@
       applyList({ graves: [], errors: [], count_text: "", loaded: false });
     } else {
       result.loaded = true;
+      startGuide(result);
       applyList(result);
     }
   }
@@ -172,6 +220,7 @@
           export_time: loaded.data.export_time, redacted: loaded.data.redacted, banner_text: loaded.data.banner_text
         };
         render.renderExportBanner(byId("export-banner"), byId("export-banner-text"), state.exportMeta);
+        startGuide(loaded.data);
       }
     }
     if (token !== state.listToken) return;
@@ -181,12 +230,18 @@
     }
     var all = state.exportList.graves;
     var shown = all.filter(function (g) {
+      if (state.scope === "story") return g && state.story && g.event_id === state.story.event_id;
       return state.filter === "" || (g && g.status === state.filter);
     });
+    if (state.scope === "story" && shown.length === 0) {
+      // The Story Grave is not in the list file: never show an empty list under a Story count.
+      state.scope = "all";
+      shown = all;
+    }
     applyList({
       graves: shown,
       errors: state.exportList.errors,
-      count_text: "",
+      count_text: scopeCountText(),
       loaded: true,
       hero: exportHero(state.exportList, state.filter),
       empty_text: all.length > 0 && state.filter !== "" ? EMPTY_FILTER_FALLBACK : state.exportList.empty_text
@@ -616,6 +671,13 @@
     });
     byId("status-filter").addEventListener("change", function (event) {
       state.filter = event.target.value;
+      if (state.filter !== "") state.scope = "all"; // a Status choice shows every Grave of that Status
+      loadList();
+    });
+    byId("scope-toggle").addEventListener("click", function () {
+      state.scope = state.scope === "story" ? "all" : "story";
+      state.filter = "";
+      byId("status-filter").value = "";
       loadList();
     });
     byId("grave-list").addEventListener("click", function (event) {

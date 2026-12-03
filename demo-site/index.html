@@ -18,9 +18,10 @@ CONFIG
 
 STATIC LANDMARKS AND TEXT (do not rebuild, only show or hide)
   a.skip-link                 skip to main content
-  header#site-header          banner; contains h1#app-title and p#app-intro
+  header#site-header          banner and Intro_Plaque, inside div.hero; contains h1#app-title,
+                              p#app-intro, the figures and the legend
   div.hero                    graveyard hero, inside div.shell below the export
-                              banner and above header#site-header. Holds two things:
+                              banner. Holds div.crypt-banner and header#site-header:
   div.crypt-banner [aria-hidden]  decorative night sky: span.hero-stars, span.banner-moon,
                               span.hero-fog (top, mid, low) and an inline svg.hero-art
                               (wrought-iron gate, pillars, trees, tombstones). No text.
@@ -179,7 +180,44 @@ CLASSES USED WHEN BUILDING DOM (all styled in css/theme.css)
            never depends on color.
   Buttons: button.btn, plus .btn-primary for Raise and confirm.
 
-Script order (all deferred): api.js, data.js, time.js, render.js, app.js.
+FIRST-TIME VISITOR GUIDE (task 15, Requirement 27). The copy comes from the Guide_Data of
+data/graves.json (written by view.py) and this file holds none of it. Every id below is hidden by
+default and shown by render.js only when the data has the part it feeds.
+  STRUCTURE CHANGE: header#site-header (class site-header plaque) now sits inside div.hero,
+  directly after div.crypt-banner, and is the Intro_Plaque: solid, drawn over the gate art.
+  section#hero-plaque (the four figures) sits inside it after the strip. details#legend and the
+  noscript stay in it.
+  INTRO PLAQUE (export mode only)
+    p#brand-line            brand line above the h1
+    h1#app-title            live mode keeps its static text, export mode sets intro.heading
+    p#app-intro             live text, hidden in export mode when the data has an intro
+    p#intro-subline         intro.subline
+    p#intro-recorded        intro.recorded_on
+    div#intro-actions > button#try-demo   a real button, shown only when story is not null
+    ol#how-strip            one li.how-step per step: span.how-title and p.how-body
+  STORY  section#story (role region, aria-labelledby story-step-heading), first child of
+    section#list-view:
+    p#story-counter ("Step i of n"), button#story-close, h3#story-step-heading (tabindex -1),
+    div#story-body holding div#story-result (p#story-result-text, p#story-result-note),
+    div#story-text (paragraphs and the command), div#story-manifest (dl#story-parts,
+    ul#story-files), div#story-restore (dl#story-restore-facts, p#story-restore-note) and
+    div#story-replay (button#story-replay-button, p#story-replay-notice, div#story-ghost-slot
+    [aria-hidden], ol#story-replay-list, p#story-replay-done); then nav.story-nav with
+    button#story-back and button#story-next. The blocks are shown one at a time by story.js.
+    li.grave.story-highlight with aria-current and span.story-tag marks the headstone.
+  SCOPE  div.list-count-row holds p#list-count (role status) and button#scope-toggle.
+  WORDS AND TERMS
+    section#glossary (aria-labelledby glossary-heading) > h2#glossary-heading and
+    dl#glossary-list: div.gloss-item > dt#gloss-term-KEY and dd#gloss-def-KEY, shown in both modes.
+    span[data-term="KEY"] marks a static Glossary_Term. terms.js turns it into
+    button.term-btn[type=button] with aria-describedby gloss-def-KEY and aria-expanded, only
+    outside a, button, summary, option and label. div#term-popover (hidden, aria-hidden) is the
+    last child of body, and terms.js moves it into an open dialog so it shows above the backdrop.
+  FOOTER  p#footer-source, p#footer-video (plain text, no hyperlink), section#footer-install >
+    h2#footer-install-heading and ol#footer-install-list (li > code.cmd and span.cmd-note),
+    then p#honest-statement as before.
+
+Script order (all deferred): api.js, data.js, time.js, terms.js, render.js, story.js, app.js.
 
 HIDING: use the hidden attribute only. Never use inline style.
 -->
@@ -447,41 +485,81 @@ HIDING: use the hidden attribute only. Never use inline style.
       <span class="hero-fog hero-fog-low"></span>
       <span class="hero-fog hero-fog-mid"></span>
     </div>
-    <section id="hero-plaque" class="hero-plaque" role="region" aria-label="Summary of recorded commands" hidden>
-      <ul id="hero-figures" class="hero-figures plain-list"></ul>
-    </section>
+    <header id="site-header" class="site-header plaque">
+      <p id="brand-line" class="brand-line" hidden></p>
+      <h1 id="app-title">Reliquary <span class="title-crypt">Crypt</span> <span class="plain-term">(recorded commands)</span></h1>
+      <p id="app-intro" class="intro">Each <strong><span data-term="grave">Grave</span></strong> <span class="plain-term">(destructive command)</span> below is a shell command the <span data-term="hook">hook</span> recorded. A <strong><span data-term="raise">Raise</span></strong> <span class="plain-term">(restore files)</span> brings back captured files and never overwrites an existing file.</p>
+      <p id="intro-subline" class="intro-subline" hidden></p>
+      <p id="intro-recorded" class="intro-recorded" hidden></p>
+      <div id="intro-actions" class="intro-actions" hidden>
+        <button id="try-demo" type="button" class="btn btn-primary" hidden></button>
+      </div>
+      <ol id="how-strip" class="how-strip plain-list" hidden></ol>
+      <section id="hero-plaque" class="hero-plaque" role="region" aria-label="Summary of recorded commands" hidden>
+        <ul id="hero-figures" class="hero-figures plain-list"></ul>
+      </section>
+      <details id="legend" class="legend">
+        <summary>What the candle means</summary>
+        <ul class="legend-list">
+          <li class="legend-item status-protected">
+            <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-protected"></use></svg>
+            <span><strong><span data-term="protected">PROTECTED</span></strong>: candle lit and steady. Every file at risk was captured.</span>
+          </li>
+          <li class="legend-item status-partial">
+            <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-partial"></use></svg>
+            <span><strong><span data-term="partial">PARTIAL</span></strong>: candle guttering. Some files were captured and some were skipped.</span>
+          </li>
+          <li class="legend-item status-not-protected">
+            <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-not-protected"></use></svg>
+            <span><strong><span data-term="not_protected">NOT PROTECTED</span></strong>: candle extinguished. Nothing from this command can be relied on.</span>
+          </li>
+          <li class="legend-item status-nothing-at-risk">
+            <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-nothing-at-risk"></use></svg>
+            <span><strong><span data-term="nothing_at_risk">NOTHING AT RISK</span></strong>: candle unlit, no marker. No files were at risk.</span>
+          </li>
+        </ul>
+      </details>
+      <noscript><p class="alert">Error: this page needs JavaScript to list the recorded commands.</p></noscript>
+    </header>
   </div>
-
-  <header id="site-header" class="site-header">
-    <h1 id="app-title">Reliquary <span class="title-crypt">Crypt</span> <span class="plain-term">(recorded commands)</span></h1>
-    <p id="app-intro" class="intro">Each <strong>Grave</strong> <span class="plain-term">(destructive command)</span> below is a shell command the hook recorded. A <strong>Raise</strong> <span class="plain-term">(restore files)</span> brings back captured files and never overwrites an existing file.</p>
-    <details id="legend" class="legend">
-      <summary>What the candle means</summary>
-      <ul class="legend-list">
-        <li class="legend-item status-protected">
-          <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-protected"></use></svg>
-          <span><strong>PROTECTED</strong>: candle lit and steady. Every file at risk was captured.</span>
-        </li>
-        <li class="legend-item status-partial">
-          <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-partial"></use></svg>
-          <span><strong>PARTIAL</strong>: candle guttering. Some files were captured and some were skipped.</span>
-        </li>
-        <li class="legend-item status-not-protected">
-          <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-not-protected"></use></svg>
-          <span><strong>NOT PROTECTED</strong>: candle extinguished. Nothing from this command can be relied on.</span>
-        </li>
-        <li class="legend-item status-nothing-at-risk">
-          <svg class="icon status-icon" aria-hidden="true" focusable="false"><use href="#icon-nothing-at-risk"></use></svg>
-          <span><strong>NOTHING AT RISK</strong>: candle unlit, no marker. No files were at risk.</span>
-        </li>
-      </ul>
-    </details>
-    <noscript><p class="alert">Error: this page needs JavaScript to list the recorded commands.</p></noscript>
-  </header>
 
   <main id="main" class="main" tabindex="-1">
 
     <section id="list-view" class="view" aria-labelledby="list-heading">
+      <section id="story" class="story" role="region" aria-labelledby="story-step-heading" hidden>
+        <div class="story-bar">
+          <p id="story-counter" class="story-counter"></p>
+          <button id="story-close" type="button" class="btn">Close</button>
+        </div>
+        <h3 id="story-step-heading" class="story-heading" tabindex="-1"></h3>
+        <div id="story-body" class="story-body">
+          <div id="story-result" class="story-block" hidden>
+            <p id="story-result-text" class="story-result"></p>
+            <p id="story-result-note" class="statement" hidden></p>
+          </div>
+          <div id="story-text" class="story-text-wrap"></div>
+          <div id="story-manifest" class="story-card story-block" hidden>
+            <dl id="story-parts" class="story-parts"></dl>
+            <ul id="story-files" class="story-files plain-list"></ul>
+          </div>
+          <div id="story-restore" class="story-block" hidden>
+            <dl id="story-restore-facts" class="story-facts"></dl>
+            <p id="story-restore-note" class="story-text"></p>
+          </div>
+          <div id="story-replay" class="story-block" hidden>
+            <p class="story-replay-actions"><button id="story-replay-button" type="button" class="btn btn-primary"></button></p>
+            <p id="story-replay-notice" class="story-notice"></p>
+            <div id="story-ghost-slot" class="story-ghost-slot" aria-hidden="true" hidden></div>
+            <ol id="story-replay-list" class="story-replay-list plain-list"></ol>
+            <p id="story-replay-done" class="story-result" hidden></p>
+          </div>
+        </div>
+        <nav class="story-nav" aria-label="Story steps">
+          <button id="story-back" type="button" class="btn">Back</button>
+          <button id="story-next" type="button" class="btn btn-primary">Next</button>
+        </nav>
+      </section>
+
       <div class="list-bar">
       <h2 id="list-heading">Graves</h2>
 
@@ -497,7 +575,10 @@ HIDING: use the hidden attribute only. Never use inline style.
       </form>
       </div>
 
-      <p id="list-count" class="list-count" role="status"></p>
+      <div class="list-count-row">
+        <p id="list-count" class="list-count" role="status"></p>
+        <button id="scope-toggle" type="button" class="btn" hidden></button>
+      </div>
       <p id="loading" class="muted" hidden>Loading recorded commands.</p>
       <p id="list-empty" class="empty" hidden>No destructive commands have been recorded.</p>
 
@@ -529,7 +610,7 @@ HIDING: use the hidden attribute only. Never use inline style.
         <div class="vault-frame">
           <span class="vault-keystone" aria-hidden="true"></span>
           <span id="vault-arch-candle" class="vault-arch-candle" aria-hidden="true"></span>
-          <h2 id="detail-heading" class="vault-title" tabindex="-1">Grave</h2>
+          <h2 id="detail-heading" class="vault-title" tabindex="-1"><span data-term="grave">Grave</span> <span class="plain-term">(destructive command)</span></h2>
           <p id="detail-epitaph" class="epitaph epitaph-detail" hidden></p>
 
           <div id="detail-status"></div>
@@ -543,7 +624,7 @@ HIDING: use the hidden attribute only. Never use inline style.
       </div>
 
       <section class="detail-section" aria-labelledby="meta-heading">
-        <h3 id="meta-heading">Details</h3>
+        <h3 id="meta-heading"><span data-term="manifest">Manifest</span> <span class="plain-term">(the record of one command)</span></h3>
         <dl id="detail-meta" class="meta-list"></dl>
         <div id="detail-warnings" class="warning-box" hidden></div>
       </section>
@@ -567,7 +648,7 @@ HIDING: use the hidden attribute only. Never use inline style.
       </section>
 
       <section class="detail-section raise-panel" aria-labelledby="raise-heading">
-        <h3 id="raise-heading">Raise <span class="plain-term">(restore files)</span></h3>
+        <h3 id="raise-heading"><span data-term="raise">Raise</span> <span class="plain-term">(restore files)</span></h3>
         <p><button id="raise-button" type="button" class="btn btn-primary">Raise files</button></p>
         <p id="raise-note" class="muted"></p>
       </section>
@@ -582,7 +663,18 @@ HIDING: use the hidden attribute only. Never use inline style.
 
   </main>
 
+  <section id="glossary" class="words" aria-labelledby="glossary-heading" hidden>
+    <h2 id="glossary-heading"></h2>
+    <dl id="glossary-list" class="words-list"></dl>
+  </section>
+
   <footer id="site-footer" class="site-footer">
+    <p id="footer-source" class="footer-line" hidden></p>
+    <p id="footer-video" class="footer-line" hidden></p>
+    <section id="footer-install" class="footer-install" aria-labelledby="footer-install-heading" hidden>
+      <h2 id="footer-install-heading"></h2>
+      <ol id="footer-install-list" class="footer-install-list plain-list"></ol>
+    </section>
     <p id="honest-statement" class="honest">Tested on kiro-cli 3.8.0 (V3) on Linux only</p>
   </footer>
 
@@ -592,7 +684,7 @@ HIDING: use the hidden attribute only. Never use inline style.
   <div class="dialog-body">
     <div class="dialog-head">
       <span id="raise-candle" class="dialog-candle" aria-hidden="true"></span>
-      <h2 id="raise-dialog-title" class="dialog-title"><span class="engraving">Raise</span> <span class="plain-term">(restore files)</span></h2>
+      <h2 id="raise-dialog-title" class="dialog-title"><span class="engraving"><span data-term="raise">Raise</span></span> <span class="plain-term">(restore files)</span></h2>
       <div id="raise-grave-status" class="dialog-status" hidden></div>
     </div>
     <p id="raise-dialog-desc" class="muted">Review what will happen, choose files, then confirm.</p>
@@ -623,7 +715,12 @@ HIDING: use the hidden attribute only. Never use inline style.
 <script src="static/js/api.js" defer></script>
 <script src="static/js/data.js" defer></script>
 <script src="static/js/time.js" defer></script>
+<script src="static/js/terms.js" defer></script>
 <script src="static/js/render.js" defer></script>
+<script src="static/js/story.js" defer></script>
 <script src="static/js/app.js" defer></script>
+
+<!-- Term_Popover: text only, moved into the open dialog by terms.js when its control is inside one. -->
+<div id="term-popover" class="term-popover" role="presentation" aria-hidden="true" hidden></div>
 </body>
 </html>

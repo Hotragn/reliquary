@@ -61,6 +61,7 @@
       "restore_id": "20261201T001222407004158Z-1512f80a",
       "created_at": "2026-12-01T00:12:22.407Z",
       "overwrite": false,
+      "replace_committed": false,
       "requested_paths": null,
       "summary": {
         "restored_verified": 3,

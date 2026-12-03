@@ -79,11 +79,32 @@
     return { value: raw, label: raw, css_class: "", icon: "" };
   }
 
+  /* Glossary key of a Status value, from the key table that view.py sends with the glossary.
+     Without the table there is no key, so no control is built. */
+  var statusKeys = {};
+
+  function termKeyOfStatus(value) {
+    return typeof value === "string" && typeof statusKeys[value] === "string" ? statusKeys[value] : "";
+  }
+
+  /* A Term_Control for a Glossary_Term shown as run-time text, or plain text when the page has no
+     Glossary or the key is unknown (Requirement 27.4, 27.37). */
+  function termNode(key, label) {
+    if (R.terms && typeof key === "string" && key !== "") return R.terms.control(key, label);
+    return document.createTextNode(label);
+  }
+
+  function wrapTerm(node, word, key) {
+    if (R.terms && node) R.terms.wrapWord(node, word, key);
+  }
+
   function statusChip(sv) {
     var chip = el("span", joinClass("status-chip", sv.css_class));
     var mark = icon(sv.icon, "status-icon");
     if (mark) chip.appendChild(mark);
-    chip.appendChild(el("span", "status-label", text(sv.label, "unknown")));
+    var label = el("span", "status-label");
+    label.appendChild(termNode(termKeyOfStatus(sv.value), text(sv.label, "unknown")));
+    chip.appendChild(label);
     return chip;
   }
 
@@ -178,6 +199,7 @@
     } else {
       li.appendChild(el("span", "fig-label", value));
     }
+    if (index === 3) wrapTerm(li.querySelector(".fig-label"), "NOT PROTECTED", termKeyOfStatus("NOT_PROTECTED"));
     return li;
   }
 
@@ -262,7 +284,11 @@
     counts.appendChild(countItem("Skipped files", summary.skipped_count));
     li.appendChild(counts);
 
-    if (sv.candle_text) li.appendChild(el("p", "candle-text", sv.candle_text));
+    if (sv.candle_text) {
+      var candleLine = el("p", "candle-text", sv.candle_text);
+      wrapTerm(candleLine, "Candle", "candle");
+      li.appendChild(candleLine);
+    }
     var line = epitaphNode(summary.epitaph);
     if (line) li.appendChild(line);
     li.appendChild(decoration("grave-weeds"));
@@ -349,7 +375,9 @@
 
   function badgeNote(b) {
     var info = isObject(b) ? b : {};
-    return el("p", "badge-note", text(info.note, "SHA-256 verifies file bytes only"));
+    var note = el("p", "badge-note", text(info.note, "SHA-256 verifies file bytes only"));
+    wrapTerm(note, "SHA-256", "sha256");
+    return note;
   }
 
   function renderStatusPanel(container, d) {
@@ -359,7 +387,11 @@
     var panel = el("div", joinClass("status-panel", sv.css_class));
     panel.appendChild(candle());
     panel.appendChild(statusChip(sv));
-    if (sv.candle_text) panel.appendChild(el("p", "candle-text", sv.candle_text));
+    if (sv.candle_text) {
+      var panelCandle = el("p", "candle-text", sv.candle_text);
+      wrapTerm(panelCandle, "Candle", "candle");
+      panel.appendChild(panelCandle);
+    }
     if (sv.notice) {
       panel.appendChild(
         notProtected ? el("div", "not-protected-notice", sv.notice) : el("p", "statement", sv.notice)
@@ -723,6 +755,7 @@
     var value = isObject(preview) ? preview.head_explanation : null;
     var shown = typeof value === "string" && value !== "";
     node.textContent = shown ? value : "";
+    if (shown) wrapTerm(node, "replace_committed", "replace_committed");
     block.hidden = !shown;
   }
 
@@ -817,8 +850,164 @@
     listNode.hidden = listNode.childNodes.length === 0;
   }
 
+  // ------------------------------------------------------ first-time visitor guide
+
+  /* Build DOM from runs: {t}, {t, term: key} and {t, code: true}. The browser never searches text
+     for words, so a word in a command is never wrapped by mistake. */
+  function runsInto(parent, runs) {
+    asList(runs).forEach(function (run) {
+      if (!isObject(run) || typeof run.t !== "string") return;
+      if (typeof run.term === "string" && run.term !== "") {
+        parent.appendChild(termNode(run.term, run.t));
+      } else if (run.code === true) {
+        parent.appendChild(el("code", "run-code", run.t));
+      } else {
+        parent.appendChild(document.createTextNode(run.t));
+      }
+    });
+    return parent;
+  }
+
+  function plainRuns(runs) {
+    return asList(runs)
+      .map(function (run) {
+        return isObject(run) && typeof run.t === "string" ? run.t : "";
+      })
+      .join("");
+  }
+
+  function isText(value) {
+    return typeof value === "string" && value !== "";
+  }
+
+  function showText(id, value) {
+    var node = byId(id);
+    if (!node) return false;
+    if (!isText(value)) return false;
+    node.textContent = value;
+    node.hidden = false;
+    return true;
+  }
+
+  /* "Words in plain English": every Glossary_Term with its definition, in both modes. */
+  function renderGlossary(glossary) {
+    var section = byId("glossary");
+    var list = byId("glossary-list");
+    var heading = byId("glossary-heading");
+    if (!section || !list || !heading) return;
+    var terms = isObject(glossary) ? asList(glossary.terms) : [];
+    var valid = terms.filter(function (item) {
+      return (
+        isObject(item) && /^[a-z0-9_]+$/.test(String(item.key)) && isText(item.term) && isText(item.definition)
+      );
+    });
+    clear(list);
+    if (valid.length === 0 || !isText(glossary.heading)) {
+      statusKeys = {};
+      if (R.terms) R.terms.configure(null);
+      section.hidden = true;
+      return;
+    }
+    statusKeys = isObject(glossary.status_keys) ? glossary.status_keys : {};
+    if (R.terms) R.terms.configure({ terms: valid });
+    heading.textContent = glossary.heading;
+    valid.forEach(function (item) {
+      var row = el("div", "gloss-item");
+      var dt = el("dt", null, item.term);
+      dt.id = "gloss-term-" + item.key;
+      if (isText(item.gloss)) {
+        dt.appendChild(document.createTextNode(" "));
+        dt.appendChild(el("span", "plain-term", "(" + item.gloss + ")"));
+      }
+      var dd = el("dd", null, item.definition);
+      dd.id = "gloss-def-" + item.key;
+      row.appendChild(dt);
+      row.appendChild(dd);
+      list.appendChild(row);
+    });
+    section.hidden = false;
+  }
+
+  function renderIntro(intro, story) {
+    if (!isObject(intro)) return;
+    showText("brand-line", intro.brand);
+    if (isText(intro.heading)) {
+      byId("app-title").textContent = intro.heading;
+      byId("app-intro").hidden = true;
+    }
+    showText("intro-subline", intro.subline);
+    showText("intro-recorded", intro.recorded_on);
+    var button = byId("try-demo");
+    if (isObject(story) && isText(intro.try_label)) {
+      button.textContent = intro.try_label;
+      button.hidden = false;
+      byId("intro-actions").hidden = false;
+    }
+  }
+
+  function renderStrip(strip) {
+    var list = byId("how-strip");
+    clear(list);
+    var steps = isObject(strip) ? asList(strip.steps) : [];
+    steps.forEach(function (step) {
+      if (!isObject(step) || asList(step.title_runs).length === 0 || asList(step.runs).length === 0) return;
+      var li = el("li", "how-step");
+      li.appendChild(runsInto(el("span", "how-title"), step.title_runs));
+      li.appendChild(runsInto(el("p", "how-body"), step.runs));
+      list.appendChild(li);
+    });
+    list.hidden = list.childNodes.length === 0;
+  }
+
+  function renderFooter(footer) {
+    if (!isObject(footer)) return;
+    showText("footer-source", footer.source);
+    showText("footer-video", footer.video);
+    var section = byId("footer-install");
+    var list = byId("footer-install-list");
+    clear(list);
+    asList(footer.install).forEach(function (item) {
+      if (!isObject(item) || !isText(item.command)) return;
+      var li = el("li", "install-step");
+      li.appendChild(el("code", "cmd", item.command));
+      var note = el("span", "cmd-note");
+      if (asList(item.note_runs).length > 0) {
+        runsInto(note, item.note_runs);
+      } else if (isText(item.note)) {
+        note.textContent = item.note;
+      }
+      li.appendChild(document.createTextNode(" "));
+      li.appendChild(note);
+      list.appendChild(li);
+    });
+    if (list.childNodes.length > 0 && isText(footer.install_heading)) {
+      byId("footer-install-heading").textContent = footer.install_heading;
+      section.hidden = false;
+    } else {
+      section.hidden = true;
+    }
+  }
+
+  /* Render the guide from the list data. Only what the data carries is shown, and a missing or
+     malformed key removes only its part. The Glossary is shown in both modes. The intro, the
+     strip and the footer lines are Export_Mode only (Requirement 27.2). */
+  function renderGuide(list, mode) {
+    var data = isObject(list) ? list : {};
+    renderGlossary(data.glossary);
+    if (mode === "export") {
+      renderIntro(data.intro, data.story);
+      renderStrip(data.how_it_works);
+      renderFooter(data.footer);
+    }
+    if (R.terms) R.terms.upgrade(document);
+  }
+
   R.render = {
     byId: byId,
+    runsInto: runsInto,
+    plainRuns: plainRuns,
+    termNode: termNode,
+    renderGuide: renderGuide,
     el: el,
     clear: clear,
     statusChip: statusChip,

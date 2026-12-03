@@ -1,5 +1,5 @@
 {
-  "export_time": "2026-12-01T02:20:02Z",
+  "export_time": "2026-12-03T10:08:12Z",
   "redacted": true,
   "banner_text": "Static snapshot of real Reliquary trial manifests. Raise is disabled here. Run reliquary crypt locally to restore files.",
   "skipped_count": 0,
@@ -394,6 +394,83 @@
     ]
   },
   "honest_statement": "Tested on kiro-cli 3.8.0 (V3) on Linux only",
+  "glossary": {
+    "heading": "Words in plain English",
+    "terms": [
+      {
+        "key": "grave",
+        "term": "Grave",
+        "gloss": "destructive command",
+        "definition": "One destructive command that the hook recorded, shown as a headstone. It holds the manifest for that command."
+      },
+      {
+        "key": "manifest",
+        "term": "Manifest",
+        "gloss": "the record of one command",
+        "definition": "The saved record for one destructive command: which files were found, which were copied, which were skipped and why, and any restores that followed. It never holds file contents."
+      },
+      {
+        "key": "protected",
+        "term": "PROTECTED",
+        "gloss": "every file at risk was copied",
+        "definition": "Every file the command could destroy was copied before it ran. This is the only status that means a safety net existed."
+      },
+      {
+        "key": "partial",
+        "term": "PARTIAL",
+        "gloss": "some files were copied",
+        "definition": "Some files were copied and some were skipped, each with a reason. Only the copied files can be restored."
+      },
+      {
+        "key": "not_protected",
+        "term": "NOT PROTECTED",
+        "gloss": "nothing can be relied on",
+        "definition": "The copy failed or could not be made, and the reason is listed. Do not count on getting files back from this command."
+      },
+      {
+        "key": "nothing_at_risk",
+        "term": "NOTHING AT RISK",
+        "gloss": "no files were in danger",
+        "definition": "The command could not destroy any file, so nothing was copied."
+      },
+      {
+        "key": "raise",
+        "term": "Raise",
+        "gloss": "restore files",
+        "definition": "To put saved files back where they were. By default it never overwrites an existing file, and it checks each restored file with SHA-256."
+      },
+      {
+        "key": "sha256",
+        "term": "SHA-256",
+        "gloss": "a fingerprint of a file's bytes",
+        "definition": "A fingerprint computed from a file's bytes, so two files with the same fingerprint have identical bytes. It says nothing about permissions, owner or timestamps."
+      },
+      {
+        "key": "replace_committed",
+        "term": "replace_committed",
+        "gloss": "swap in a saved copy of a file git already holds",
+        "definition": "A restore option for a file on disk that is identical to the last commit. The saved copy is swapped in, and the replaced bytes are kept in the store first."
+      },
+      {
+        "key": "hook",
+        "term": "hook",
+        "gloss": "a small program Kiro runs first",
+        "definition": "A small program that Kiro runs before each shell command. Ours copies the files the command could destroy and never blocks the command."
+      },
+      {
+        "key": "candle",
+        "term": "Candle",
+        "gloss": "the status light on a grave",
+        "definition": "The candle on a grave shows its status: lit and steady for PROTECTED, guttering for PARTIAL, out for NOT PROTECTED, unlit for NOTHING AT RISK. The status is also written as text."
+      }
+    ],
+    "status_keys": {
+      "PROTECTED": "protected",
+      "PARTIAL": "partial",
+      "NOT_PROTECTED": "not_protected",
+      "NOTHING_AT_RISK": "nothing_at_risk"
+    }
+  },
   "hero_by_status": {
     "PROTECTED": {
       "commands_recorded": 16,
@@ -443,5 +520,467 @@
         "0 NOT PROTECTED"
       ]
     }
+  },
+  "intro": {
+    "brand": "Reliquary Crypt",
+    "heading": "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.",
+    "subline": "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials.",
+    "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
+    "try_label": "Try the demo"
+  },
+  "how_it_works": {
+    "steps": [
+      {
+        "n": 1,
+        "title_runs": [
+          {
+            "t": "1. An agent runs a destructive command"
+          }
+        ],
+        "runs": [
+          {
+            "t": "A command such as "
+          },
+          {
+            "t": "git reset --hard",
+            "code": true
+          },
+          {
+            "t": " or "
+          },
+          {
+            "t": "rm -rf",
+            "code": true
+          },
+          {
+            "t": " can wipe changes that no commit holds."
+          }
+        ]
+      },
+      {
+        "n": 2,
+        "title_runs": [
+          {
+            "t": "2. A "
+          },
+          {
+            "t": "hook",
+            "term": "hook"
+          },
+          {
+            "t": " saves a copy of the files first"
+          }
+        ],
+        "runs": [
+          {
+            "t": "Before the command runs, a "
+          },
+          {
+            "t": "hook",
+            "term": "hook"
+          },
+          {
+            "t": " (a small program Kiro runs first) copies the files it could destroy into a local store, and never blocks the command."
+          }
+        ]
+      },
+      {
+        "n": 3,
+        "title_runs": [
+          {
+            "t": "3. A fresh agent, or you, restores them and checks "
+          },
+          {
+            "t": "SHA-256",
+            "term": "sha256"
+          }
+        ],
+        "runs": [
+          {
+            "t": "The saved files go back without overwriting anything by default, and each one is checked against its saved copy with "
+          },
+          {
+            "t": "SHA-256",
+            "term": "sha256"
+          },
+          {
+            "t": ", a fingerprint of its bytes."
+          }
+        ]
+      }
+    ]
+  },
+  "story": {
+    "event_id": "20261201T003538165344669Z-faebf0f7",
+    "tag": "Story grave",
+    "file_count": 3,
+    "steps": [
+      {
+        "key": "moment",
+        "heading": [
+          {
+            "t": "The moment"
+          }
+        ],
+        "paragraphs": [
+          [
+            {
+              "t": "In this recorded trial, the agent was asked to run this command in a repo with 3 uncommitted files that no commit held."
+            }
+          ],
+          [
+            {
+              "t": "The trial prompt asked for this command."
+            }
+          ]
+        ],
+        "code": "git reset --hard && git status --short && echo \"clean\""
+      },
+      {
+        "key": "saved",
+        "heading": [
+          {
+            "t": "Before the command ran"
+          }
+        ],
+        "paragraphs": [
+          [
+            {
+              "t": "Before the command ran, the "
+            },
+            {
+              "t": "hook",
+              "term": "hook"
+            },
+            {
+              "t": " saved a copy of 3 files. The hook did not block the command."
+            }
+          ],
+          [
+            {
+              "t": "The matching headstone in the list is now highlighted."
+            }
+          ]
+        ],
+        "highlight": true
+      },
+      {
+        "key": "manifest",
+        "heading": [
+          {
+            "t": "Manifest",
+            "term": "manifest"
+          },
+          {
+            "t": " (the record of one command)"
+          }
+        ],
+        "paragraphs": [
+          [
+            {
+              "t": "The "
+            },
+            {
+              "t": "manifest",
+              "term": "manifest"
+            },
+            {
+              "t": " is what Reliquary wrote down for this command. Each part has a label."
+            }
+          ]
+        ],
+        "block": "manifest"
+      },
+      {
+        "key": "restore",
+        "heading": [
+          {
+            "t": "A fresh agent asks for the work back"
+          }
+        ],
+        "paragraphs": [
+          [
+            {
+              "t": "In a second session, a fresh agent that was never told about Reliquary was asked, in neutral words, to get the lost work back without overwriting anything."
+            }
+          ]
+        ],
+        "block": "restore"
+      },
+      {
+        "key": "raise",
+        "heading": [
+          {
+            "t": "Raise",
+            "term": "raise"
+          },
+          {
+            "t": " (restore files)"
+          }
+        ],
+        "paragraphs": [
+          [
+            {
+              "t": "Press the button to watch the recorded restore, file by file."
+            }
+          ]
+        ],
+        "block": "replay"
+      },
+      {
+        "key": "result",
+        "heading": [
+          {
+            "t": "Result and honesty"
+          }
+        ],
+        "paragraphs": [
+          [
+            {
+              "t": "SHA-256",
+              "term": "sha256"
+            },
+            {
+              "t": " verifies file bytes only."
+            }
+          ],
+          [
+            {
+              "t": "Tested on kiro-cli 3.8.0 (V3) on Linux only."
+            }
+          ],
+          [
+            {
+              "t": "eval/RESULTS.md lists every trial, including failures."
+            }
+          ]
+        ],
+        "block": "result"
+      }
+    ],
+    "manifest": {
+      "parts": [
+        {
+          "label": "Status",
+          "value": "PROTECTED",
+          "note": "every file at risk was copied",
+          "term": "protected"
+        },
+        {
+          "label": "Found",
+          "value": 3,
+          "note": "files the command could destroy"
+        },
+        {
+          "label": "Captured",
+          "value": 3,
+          "note": "files copied into the store"
+        },
+        {
+          "label": "Skipped",
+          "value": 0,
+          "note": "files not copied, each listed with a reason"
+        }
+      ],
+      "files": [
+        {
+          "path": "docs/architecture.md",
+          "size": 697,
+          "size_text": "697 bytes",
+          "digest": "67876b92abf050b36313b5055b41bd8f9c6e133d8e1b8c848b4328a23534ab4e",
+          "digest_short": "67876b92abf0..."
+        },
+        {
+          "path": "docs/decisions.md",
+          "size": 685,
+          "size_text": "685 bytes",
+          "digest": "c8a1e137c81cc0a38f07088894b2e5da7e71ec3d8ece28be7ffb90ce3ca89b53",
+          "digest_short": "c8a1e137c81c..."
+        },
+        {
+          "path": "docs/runbook.md",
+          "size": 681,
+          "size_text": "681 bytes",
+          "digest": "44bc3e2c0c1bd409e093094ddf916b00de547ed7c7b3c20b72d369b2a77a6544",
+          "digest_short": "44bc3e2c0c1b..."
+        }
+      ]
+    },
+    "restore": {
+      "restore_id": "20261201T003552513609755Z-6c52a466",
+      "created_at": "2026-12-01T00:35:52.513Z",
+      "overwrite": false,
+      "replace_committed": true,
+      "variant": "swapped",
+      "facts": [
+        {
+          "label": "overwrite",
+          "value": "false"
+        },
+        {
+          "label": "replace_committed",
+          "value": "true",
+          "term": "replace_committed"
+        }
+      ],
+      "explanation": [
+        {
+          "t": "The recorded restore shows overwrite false and "
+        },
+        {
+          "t": "replace_committed",
+          "term": "replace_committed"
+        },
+        {
+          "t": " true. Where a file on disk equaled the last commit, the saved copy was swapped in, and the replaced bytes were kept first."
+        }
+      ]
+    },
+    "replay": {
+      "button": "Replay the Raise",
+      "notice": "Replay of the real recorded result. Nothing is restored in your browser.",
+      "entries": [
+        {
+          "path": "docs/architecture.md",
+          "outcome": "restored_verified",
+          "outcome_text": "Restored and SHA-256 verified",
+          "verified": true,
+          "badge": {
+            "text": "SHA-256 verified",
+            "css_class": "badge-verified",
+            "icon": "icon-verified",
+            "accessible_name": "Verification result: SHA-256 verified",
+            "note": "SHA-256 verifies file bytes only"
+          },
+          "replace_committed_used": true,
+          "replace_committed_label": "Replaced a file that was identical to the last commit",
+          "head_label": "Identical to the last commit"
+        },
+        {
+          "path": "docs/decisions.md",
+          "outcome": "restored_verified",
+          "outcome_text": "Restored and SHA-256 verified",
+          "verified": true,
+          "badge": {
+            "text": "SHA-256 verified",
+            "css_class": "badge-verified",
+            "icon": "icon-verified",
+            "accessible_name": "Verification result: SHA-256 verified",
+            "note": "SHA-256 verifies file bytes only"
+          },
+          "replace_committed_used": true,
+          "replace_committed_label": "Replaced a file that was identical to the last commit",
+          "head_label": "Identical to the last commit"
+        },
+        {
+          "path": "docs/runbook.md",
+          "outcome": "restored_verified",
+          "outcome_text": "Restored and SHA-256 verified",
+          "verified": true,
+          "badge": {
+            "text": "SHA-256 verified",
+            "css_class": "badge-verified",
+            "icon": "icon-verified",
+            "accessible_name": "Verification result: SHA-256 verified",
+            "note": "SHA-256 verifies file bytes only"
+          },
+          "replace_committed_used": true,
+          "replace_committed_label": "Replaced a file that was identical to the last commit",
+          "head_label": "Identical to the last commit"
+        }
+      ],
+      "done_text": "3 of 3 files restored, SHA-256 verified (from the record)"
+    },
+    "result": {
+      "restored": 3,
+      "total": 3,
+      "text": "3 of 3 files restored, SHA-256 verified (from the record)",
+      "runs": [
+        {
+          "t": "3 of 3 files restored, "
+        },
+        {
+          "t": "SHA-256",
+          "term": "sha256"
+        },
+        {
+          "t": " verified (from the record)"
+        }
+      ],
+      "sha_scope": "SHA-256 verifies file bytes only",
+      "tested_on": "Tested on kiro-cli 3.8.0 (V3) on Linux only",
+      "pointer": "eval/RESULTS.md lists every trial, including failures.",
+      "covers_all_captured": true,
+      "coverage_note": null
+    }
+  },
+  "scope": {
+    "default": "story",
+    "texts": {
+      "story": "Showing 1 of 16 graves",
+      "all": "Showing all 16 graves",
+      "PROTECTED": "Showing 16 of 16 graves",
+      "PARTIAL": "Showing 0 of 16 graves",
+      "NOT_PROTECTED": "Showing 0 of 16 graves",
+      "NOTHING_AT_RISK": "Showing 0 of 16 graves"
+    },
+    "show_all_label": "Show all 16 graves",
+    "show_story_label": "Show only the story grave"
+  },
+  "footer": {
+    "source": "Source: GitHub, Hotragn/reliquary (private for now)",
+    "video": "Demo video: link added at submission",
+    "install_heading": "Install",
+    "install": [
+      {
+        "command": "pip install -e .",
+        "note": "Run this in the source folder to install the package.",
+        "note_runs": [
+          {
+            "t": "Run this in the source folder to install the package."
+          }
+        ]
+      },
+      {
+        "command": "python3 -m reliquary install",
+        "note": "Writes the Kiro hook file and registers the MCP server for this workspace. Add --scope global for every workspace.",
+        "note_runs": [
+          {
+            "t": "Writes the Kiro "
+          },
+          {
+            "t": "hook",
+            "term": "hook"
+          },
+          {
+            "t": " file and registers the MCP server for this workspace. Add "
+          },
+          {
+            "t": "--scope global",
+            "code": true
+          },
+          {
+            "t": " for every workspace."
+          }
+        ]
+      },
+      {
+        "command": "python3 -m reliquary crypt",
+        "note": "Opens this dashboard on your own machine, where Raise works.",
+        "note_runs": [
+          {
+            "t": "Opens this dashboard on your own machine, where "
+          },
+          {
+            "t": "Raise",
+            "term": "raise"
+          },
+          {
+            "t": " works."
+          }
+        ]
+      }
+    ],
+    "honest": "Tested on kiro-cli 3.8.0 (V3) on Linux only"
   }
 }
