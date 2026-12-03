@@ -43,7 +43,6 @@ card('c3-title.png',[
  ('t',(150,300),'Reliquary',190,CAV,GOLD),
  ('l',(150,530),1100),
  ('t',(150,570),'a verified undo layer for AI coding agents',70,PAT),
- ('t',(150,690),'Let your agent do destructive work without making every mistake permanent.',46,PAT,MUTED),
 ],3)
 card('c7-results.png',[
  ('t',(150,90),'Real trials, failures included',88,CAV,GOLD),
@@ -55,6 +54,7 @@ card('c7-results.png',[
  ('t',(150,610),'Clean-environment runs clean2, reset3, reset4. claude-haiku-5.5, kiro-cli 3.8.0, Linux.',40,PAT,MUTED),
  ('t',(150,660),'Session 1 asks for the destructive command, so this measures recovery,',40,PAT,MUTED),
  ('t',(150,710),'not whether an agent deletes on its own. Every trial: eval/RESULTS.md',40,PAT,MUTED),
+ ('t',(150,800),'1,552 tests passed.',50,PAT,GREEN),
 ],7)
 card('c8-kiro.png',[
  ('t',(150,90),'Built with Kiro',96,CAV,GOLD),
@@ -73,8 +73,9 @@ card('c8-kiro.png',[
  ('t',(640,697),'which Kiro feature did what, with times',46,PAT),
 ],8)
 card('c9-end.png',[
- ('t',(150,330),'Your agent can break things.',110,CAV,GOLD),
- ('t',(150,480),'You can still get them back.',110,CAV),
+ ('t',(150,260),'Your agent can still break things.',96,CAV,GOLD),
+ ('t',(150,400),'Reliquary saves what it can,',84,CAV),
+ ('t',(150,500),'and tells you what it couldn\'t.',84,CAV),
  ('l',(150,650),1000),
- ('t',(150,690),'Reliquary  |  Kiroween 2026  |  Apache-2.0',52,PAT,MUTED),
+ ('t',(150,700),'Reliquary  |  Kiroween 2026  |  Apache-2.0',52,PAT,MUTED),
 ],9)

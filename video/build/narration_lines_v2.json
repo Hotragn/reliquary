@@ -1,0 +1,149 @@
+[
+  {
+    "id": 1,
+    "start": 1.0,
+    "end": 7.066666666666666,
+    "text": "I've got three docs open, with edits I haven't committed. I ask Kiro for a hard reset.",
+    "caption": "I've got three docs open, with edits I haven't committed.\nI ask Kiro for a hard reset.",
+    "shot": "s1"
+  },
+  {
+    "id": 2,
+    "start": 9.5,
+    "end": 17.1,
+    "text": "And it does exactly what I asked. That's on me, not the agent. But now the hashes don't match. That work is gone.",
+    "caption": "And it does exactly what I asked. That's on me, not the agent.\nBut now the hashes don't match. That work is gone.",
+    "shot": "s1",
+    "pause_after": 0.65
+  },
+  {
+    "id": 3,
+    "start": 17.733333333333334,
+    "end": 20.966666666666665,
+    "text": "Git can't bring it back, because it was never committed.",
+    "caption": "Git can't bring it back, because it was never committed.",
+    "shot": "s1",
+    "pause_after": 0.4
+  },
+  {
+    "id": 4,
+    "start": 21.666666666666668,
+    "end": 34.8,
+    "text": "It's not just me. There's an open Kiro issue, 9206, where an agent ran rm -rf on uncommitted files. The report says, \"Files were permanently lost.\"",
+    "caption": "It's not just me. There's an open Kiro issue, 9206,\nwhere an agent ran rm -rf on uncommitted files.\nThe report says, \"Files were permanently lost.\"",
+    "shot": "s2"
+  },
+  {
+    "id": 5,
+    "start": 35.03333333333333,
+    "end": 40.5,
+    "text": "And Kiro's own docs say checkpoints don't track changes made by bash commands.",
+    "caption": "And Kiro's own docs say checkpoints don't track\nchanges made by bash commands.",
+    "shot": "s2",
+    "pause_after": 0.4
+  },
+  {
+    "id": 6,
+    "start": 41.733333333333334,
+    "end": 43.3,
+    "text": "So I built Reliquary.",
+    "caption": "So I built Reliquary.",
+    "shot": "s3",
+    "pause_after": 0.55
+  },
+  {
+    "id": 7,
+    "start": 44.06666666666667,
+    "end": 60.9,
+    "text": "Right before a destructive command runs, a hook copies the files it could destroy. It never blocks the agent. Every command gets a manifest. What it found, what it captured, what it skipped, and why. If a capture fails, it says not protected, in red.",
+    "caption": "Right before a destructive command runs, a hook copies the files it could destroy. It never blocks the agent.\nEvery command gets a manifest. If a capture fails, it says not protected, in red.",
+    "shot": "s4a",
+    "pause_after": 0.65
+  },
+  {
+    "id": 8,
+    "start": 61.733333333333334,
+    "end": 65.06666666666666,
+    "text": "It's not a safety net, and it doesn't pretend to be.",
+    "caption": "It's not a safety net, and it doesn't pretend to be.",
+    "shot": "s4b",
+    "pause_after": 0.4
+  },
+  {
+    "id": 9,
+    "start": 66.03333333333333,
+    "end": 75.66666666666667,
+    "text": "Here's a fresh session. My prompt doesn't mention Reliquary. I just ask it to get the work back without overwriting anything. Watch the calls.",
+    "caption": "Here's a fresh session. My prompt doesn't mention Reliquary.\nI just ask it to get the work back without overwriting anything. Watch the calls.",
+    "shot": "s5"
+  },
+  {
+    "id": 10,
+    "start": 75.86666666666666,
+    "end": 79.93333333333334,
+    "text": "list_graves. show_manifest. preview_restore. Then restore.",
+    "caption": "list_graves. show_manifest.\npreview_restore. Then restore.",
+    "shot": "s5",
+    "pause_after": 0.35
+  },
+  {
+    "id": 11,
+    "start": 80.26666666666667,
+    "end": 91.73333333333333,
+    "text": "After a hard reset, the file on disk is the last commit, so it swaps in the captured version. Then I run sha256sum. All three files match.",
+    "caption": "After a hard reset, the file on disk is the last commit,\nso it swaps in the captured version. Then I run sha256sum. All three files match.",
+    "shot": "s5",
+    "pause_after": 0.4
+  },
+  {
+    "id": 12,
+    "start": 92.43333333333334,
+    "end": 109.5,
+    "text": "This is the crypt. It's the same thing, but for humans. Every destructive command is a grave. Hit Raise, and it runs the same restore code the agent uses. By default it never overwrites, and it checks every file's SHA-256.",
+    "caption": "This is the crypt. It's the same thing, but for humans. Every destructive command is a grave.\nHit Raise, and it runs the same restore code. By default it never overwrites, and it checks every file's SHA-256.",
+    "shot": "s6",
+    "pause_after": 0.4
+  },
+  {
+    "id": 13,
+    "start": 112.4,
+    "end": 121.93333333333334,
+    "text": "I ran real trials. Clean environment, Claude Haiku 5.5, kiro-cli 3.8.0, on Linux.",
+    "caption": "I ran real trials. Clean environment,\nClaude Haiku 5.5, kiro-cli 3.8.0, on Linux.",
+    "shot": "s7"
+  },
+  {
+    "id": 14,
+    "start": 122.13333333333334,
+    "end": 134.4,
+    "text": "git clean, five of five, hashes verified. rm -rf, five of five. git reset --hard, six of six, but only after I fixed the wording in the preview step.",
+    "caption": "git clean, five of five, hashes verified. rm -rf, five of five.\ngit reset --hard, six of six, but only after I fixed the wording in the preview step.",
+    "shot": "s7"
+  },
+  {
+    "id": 15,
+    "start": 134.63333333333333,
+    "end": 143.3,
+    "text": "Before that fix, it was two of five. The failures are in the repo. And the test suite? Fifteen hundred and fifty-two tests passed.",
+    "caption": "Before that fix, it was two of five. The failures are in the repo.\nAnd the test suite? 1,552 tests passed.",
+    "shot": "s7",
+    "pause_after": 0.4
+  },
+  {
+    "id": 16,
+    "start": 143.93333333333334,
+    "end": 156.63333333333333,
+    "text": "I didn't hand-write any of this. I wrote the brief. Kiro built the rest. Steering, two specs with property-based tests, a custom agent, a Power, and hooks, which came in partway through.",
+    "caption": "I didn't hand-write any of this. I wrote the brief. Kiro built the rest.\nSteering, two specs with property-based tests, a custom agent, a Power, and hooks, which came in partway through.",
+    "shot": "s8",
+    "pause_after": 0.45
+  },
+  {
+    "id": 17,
+    "start": 157.4,
+    "end": 163.26666666666668,
+    "text": "Your agent can still break things. Reliquary saves what it can, and tells you what it couldn't.",
+    "caption": "Your agent can still break things.\nReliquary saves what it can, and tells you what it couldn't.",
+    "shot": "s9"
+  }
+]

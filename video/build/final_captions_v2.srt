@@ -1,0 +1,83 @@
+1
+00:00:01,000 --> 00:00:07,067
+I've got three docs open, with edits I haven't committed.
+I ask Kiro for a hard reset.
+
+2
+00:00:09,500 --> 00:00:17,100
+And it does exactly what I asked. That's on me, not the agent.
+But now the hashes don't match. That work is gone.
+
+3
+00:00:17,733 --> 00:00:20,967
+Git can't bring it back, because it was never committed.
+
+4
+00:00:21,667 --> 00:00:34,800
+It's not just me. There's an open Kiro issue, 9206,
+where an agent ran rm -rf on uncommitted files.
+The report says, "Files were permanently lost."
+
+5
+00:00:35,033 --> 00:00:40,500
+And Kiro's own docs say checkpoints don't track
+changes made by bash commands.
+
+6
+00:00:41,733 --> 00:00:43,300
+So I built Reliquary.
+
+7
+00:00:44,067 --> 00:01:00,900
+Right before a destructive command runs, a hook copies the files it could destroy. It never blocks the agent.
+Every command gets a manifest. If a capture fails, it says not protected, in red.
+
+8
+00:01:01,733 --> 00:01:05,067
+It's not a safety net, and it doesn't pretend to be.
+
+9
+00:01:06,033 --> 00:01:15,667
+Here's a fresh session. My prompt doesn't mention Reliquary.
+I just ask it to get the work back without overwriting anything. Watch the calls.
+
+10
+00:01:15,867 --> 00:01:19,933
+list_graves. show_manifest.
+preview_restore. Then restore.
+
+11
+00:01:20,267 --> 00:01:31,733
+After a hard reset, the file on disk is the last commit,
+so it swaps in the captured version. Then I run sha256sum. All three files match.
+
+12
+00:01:32,433 --> 00:01:49,500
+This is the crypt. It's the same thing, but for humans. Every destructive command is a grave.
+Hit Raise, and it runs the same restore code. By default it never overwrites, and it checks every file's SHA-256.
+
+13
+00:01:52,400 --> 00:02:01,933
+I ran real trials. Clean environment,
+Claude Haiku 5.5, kiro-cli 3.8.0, on Linux.
+
+14
+00:02:02,133 --> 00:02:14,400
+git clean, five of five, hashes verified. rm -rf, five of five.
+git reset --hard, six of six, but only after I fixed the wording in the preview step.
+
+15
+00:02:14,633 --> 00:02:23,300
+Before that fix, it was two of five. The failures are in the repo.
+And the test suite? 1,552 tests passed.
+
+16
+00:02:23,933 --> 00:02:36,633
+I didn't hand-write any of this. I wrote the brief. Kiro built the rest.
+Steering, two specs with property-based tests, a custom agent, a Power, and hooks, which came in partway through.
+
+17
+00:02:37,400 --> 00:02:43,267
+Your agent can still break things.
+Reliquary saves what it can, and tells you what it couldn't.
+

@@ -17,9 +17,18 @@ from kokoro_onnx import Kokoro
 # Spoken-only respellings so technical terms come out clearly.
 RESPELL = {
     "SHA-256": "S H A two fifty-six",
+    "sha256sum": "S H A two fifty-six sum",
     "MCP": "M C P",
     "rm -rf": "R M dash R F",
     "NOT PROTECTED": "not protected",
+    "list_graves": "list graves",
+    "show_manifest": "show manifest",
+    "preview_restore": "preview restore",
+    "kiro-cli": "kiro C L I",
+    "3.8.0": "three point eight point oh",
+    "5.5": "five point five",
+    "9206": "nine two oh six",
+    "git reset --hard": "git reset hard",
 }
 
 
@@ -40,6 +49,7 @@ def main() -> int:
     ap.add_argument("--lang", default="en-us")
     ap.add_argument("--headroom", type=float, default=0.55, help="seconds left unused in each window")
     ap.add_argument("--max-speed", type=float, default=1.15)
+    ap.add_argument("--natural", action="store_true", help="keep speed at 1.0 and ignore windows")
     args = ap.parse_args()
 
     kokoro = Kokoro(str(args.model), str(args.voices))
@@ -53,7 +63,7 @@ def main() -> int:
         samples, sr = kokoro.create(text, voice=args.voice, speed=1.0, lang=args.lang)
         dur = len(samples) / sr
         speed = 1.0
-        if dur > target:
+        if (not args.natural) and dur > target:
             speed = min(args.max_speed, dur / target)
             samples, sr = kokoro.create(text, voice=args.voice, speed=speed, lang=args.lang)
             dur = len(samples) / sr

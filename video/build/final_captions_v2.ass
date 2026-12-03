@@ -1,0 +1,32 @@
+[Script Info]
+ScriptType: v4.00+
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+PlayResX: 1920
+PlayResY: 1080
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Patrick Hand,50,&H00E6EEF2,&H000000FF,&H00101010,&H90000000,0,0,0,0,100,100,0,0,3,2,0,2,60,60,42,1
+Style: Mid,Patrick Hand,50,&H00E6EEF2,&H000000FF,&H00101010,&H90000000,0,0,0,0,100,100,0,0,3,2,0,2,60,60,165,1
+Style: High,Patrick Hand,50,&H00E6EEF2,&H000000FF,&H00101010,&H90000000,0,0,0,0,100,100,0,0,3,2,0,2,60,60,250,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:07.06,Default,,0,0,0,,I've got three docs open, with edits I haven't committed.\NI ask Kiro for a hard reset.
+Dialogue: 0,0:00:09.50,0:00:17.10,Default,,0,0,0,,And it does exactly what I asked. That's on me, not the agent.\NBut now the hashes don't match. That work is gone.
+Dialogue: 0,0:00:17.73,0:00:20.96,Default,,0,0,0,,Git can't bring it back, because it was never committed.
+Dialogue: 0,0:00:21.66,0:00:34.80,Default,,0,0,0,,It's not just me. There's an open Kiro issue, 9206,\Nwhere an agent ran rm -rf on uncommitted files.\NThe report says, "Files were permanently lost."
+Dialogue: 0,0:00:35.03,0:00:40.50,Default,,0,0,0,,And Kiro's own docs say checkpoints don't track\Nchanges made by bash commands.
+Dialogue: 0,0:00:41.73,0:00:43.30,Default,,0,0,0,,So I built Reliquary.
+Dialogue: 0,0:00:44.06,0:01:00.90,Default,,0,0,0,,Right before a destructive command runs, a hook copies the files it could destroy. It never blocks the agent.\NEvery command gets a manifest. If a capture fails, it says not protected, in red.
+Dialogue: 0,0:01:01.73,0:01:05.06,Default,,0,0,0,,It's not a safety net, and it doesn't pretend to be.
+Dialogue: 0,0:01:06.03,0:01:15.66,Mid,,0,0,0,,Here's a fresh session. My prompt doesn't mention Reliquary.\NI just ask it to get the work back without overwriting anything. Watch the calls.
+Dialogue: 0,0:01:15.86,0:01:19.93,Mid,,0,0,0,,list_graves. show_manifest.\Npreview_restore. Then restore.
+Dialogue: 0,0:01:20.26,0:01:31.73,High,,0,0,0,,After a hard reset, the file on disk is the last commit,\Nso it swaps in the captured version. Then I run sha256sum. All three files match.
+Dialogue: 0,0:01:32.43,0:01:49.50,Default,,0,0,0,,This is the crypt. It's the same thing, but for humans. Every destructive command is a grave.\NHit Raise, and it runs the same restore code. By default it never overwrites, and it checks every file's SHA-256.
+Dialogue: 0,0:01:52.40,0:02:01.93,Default,,0,0,0,,I ran real trials. Clean environment,\NClaude Haiku 5.5, kiro-cli 3.8.0, on Linux.
+Dialogue: 0,0:02:02.13,0:02:14.40,Default,,0,0,0,,git clean, five of five, hashes verified. rm -rf, five of five.\Ngit reset --hard, six of six, but only after I fixed the wording in the preview step.
+Dialogue: 0,0:02:14.63,0:02:23.30,Default,,0,0,0,,Before that fix, it was two of five. The failures are in the repo.\NAnd the test suite? 1,552 tests passed.
+Dialogue: 0,0:02:23.93,0:02:36.63,Default,,0,0,0,,I didn't hand-write any of this. I wrote the brief. Kiro built the rest.\NSteering, two specs with property-based tests, a custom agent, a Power, and hooks, which came in partway through.
+Dialogue: 0,0:02:37.40,0:02:43.26,Default,,0,0,0,,Your agent can still break things.\NReliquary saves what it can, and tells you what it couldn't.
