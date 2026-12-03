@@ -755,6 +755,52 @@ Key decisions carried from the design:
 
     _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.10, 27.11, 27.12, 27.13, 27.14, 27.15, 27.16, 27.17, 27.18, 27.19, 27.20, 27.21, 27.22, 27.23, 27.24, 27.25, 27.26, 27.27, 27.28, 27.29, 27.30, 27.31, 27.32, 27.33, 27.34, 27.35, 27.36, 27.37, 27.38, 27.39, 27.40, 27.41, 27.42, 27.43, 27.44, 27.45, 27.46, 27.47, 27.48, 27.49, 27.50, 27.51, 27.52, 27.53, 27.54, 27.55_
 
+- [ ] 16. First-visit clarity fixes (Requirement 28)
+  - [x] 16.1 Fix the leak scanner allow-list in `tests/test_view.py`
+    - The failure was `test_the_scanner_detects_leaked_bytes_in_every_form_and_place`: a Manifest warning with a non ASCII character (for example "0000000" followed by a Cyrillic letter) is shown by the view, and `allowed_text` dumped the Manifest only with `ensure_ascii=True`, while the scanner also reads the raw text form. Dump each Manifest in both forms. The scanner itself is not weakened: every leak case still has to be found
+    - Files that may be edited: `tests/test_view.py`
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+  - [ ] 16.2 Change the copy and data in `view.py`
+    - `EXPORT_BANNER_TEXT`, the brand "Reliquary", the third hero label (singular for 1), the footer labels for the export time and the redaction statement, the glossary hint "Definition available", `term` runs only at the first occurrence per section and a `gloss` run kind for headings, the step 4 text and its variants (swapped only when `replace_committed` is true and `overwrite` is false), the replay button, caption, idle text and walk line from the data, the Finish label, the replay row label and the step 1 and step 6 wording
+    - Files that may be edited: `src/reliquary/crypt/view.py`, and `src/reliquary/crypt/export.py` only if a new key needs to be written (the existing `guide_data` merge should carry them)
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - _Requirements: 28.1, 28.3, 28.4, 28.6, 28.7, 28.8, 28.11, 28.13, 28.14, 28.15, 28.16, 28.19, 28.21, 28.22, 28.24_
+
+  - [ ] 16.3 Change the front end
+    - `index.html`: remove the banner meta line, add the footer export line, the walk line, the Finish button, the glossary heading `tabindex` of -1. `render.js` and `terms.js`: no ring, `gloss` annotation for headings, tiles and chips, the hint element, footer meta. `story.js`: Back hidden on step 1, Finish, scroll nearest, idle text, flags. `theme.css`: normal weight banner, no ring, focus offset, neutral replay rows, flags, 600 px nav row, muted text and size floors. Copy stays in `view.py`
+    - Files that may be edited: everything under `src/reliquary/crypt/static/`
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - _Requirements: 28.1 to 28.24_
+
+  - [ ]* 16.4 Write tests for Properties 119 to 126 and 128 at the data level in `tests/test_view.py` and `tests/test_export.py`
+    - **Property 119: The export banner is short and exact, and the export time and redaction statement sit in the footer** (data: `banner_text`, footer labels)
+    - **Property 121: Step 4 states the recorded restore truthfully, with flags** (all three variants, and a Hypothesis test over the two booleans)
+    - **Property 122: Replay rows are neutral and carry no duplicate note** (data: label text, no head label for a swapped entry)
+    - **Property 123: Replay wording, idle text and the walk line come from the data** (N from the entry count and the step count)
+    - **Property 124: The hero's third label reads "files restored and SHA-256 verified"** (singular for 1, other labels unchanged)
+    - **Property 126: Step 1 and step 6 wording is single-sourced and exact** (the sentence appears once, the pointer and the footer video line)
+    - **Property 128: The new copy is scanned, single-sourced and within budget** (forbidden characters, URLs, out-of-scope words)
+    - Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property N: <title>`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path. Update the tests that encode the old copy (Properties 72, 73, 100 to 110) to the new text
+    - Files that may be edited: `tests/test_view.py`, `tests/test_export.py`
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 23.1, 25.2, 27.30, 27.31, 27.35, 28.1, 28.3, 28.11, 28.13 to 28.16, 28.21, 28.22, 28.24**
+
+  - [ ]* 16.5 Write tests for Properties 119 to 120 and 122 to 127 at the front-end level in `tests/test_crypt_static.py`
+    - **Property 119** (static: banner paragraph only, footer line, normal weight in CSS), **Property 120: Terms are marked once per section, never in headings, tiles or chips, and carry a hidden hint** (no `::before` ring, first occurrence, focus offset, hint), **Property 122** (CSS: neutral border, no amber in the replay row), **Property 123** (idle text and walk line are shown from the data), **Property 125: Story navigation follows the step and the viewport** (Back hidden, Finish, scroll nearest with the reduced motion query, 600 px nav row), **Property 126** (static: no copy in HTML or JS), **Property 127: Muted text and small text meet contrast and size** (contrast of every muted pair at least 4.5 to 1 and no `font-size` below 0.75rem)
+    - Node scenario tests (the existing `run_node` harness) for the footer meta line, the Finish transition, the Back visibility and the idle text, where Node is available, with the structural fallback as before
+    - Update the tests that encode the old copy and the old behavior (Properties 72, 112, 113, 115, 116, 117)
+    - Each test carries the tag comment `# Feature: crypt-dashboard, Property N: <title>`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
+    - Files that may be edited: `tests/test_crypt_static.py`, and only to fix a defect a test finds, the one file under `src/reliquary/crypt/static/` that holds it
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - **Validates: Requirements 23.1, 23.2, 27.23, 27.37, 27.40, 28.1 to 28.9, 28.13 to 28.15, 28.17 to 28.20, 28.23, 28.24**
+
+  - [ ] 16.6 Run all crypt test files, the full suite and the hook tests
+    - `uv run pytest tests -q -p no:cacheprovider` and `python3 -m unittest discover -s tools/hooks -t tools/hooks`. Fix every failure caused by this work. Task 15.31 then rebuilds the export and checks the final page in Chrome
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+
+    _Requirements: 28.1 to 28.25_
+
 ## Notes
 
 - Tasks marked with `*` are optional test tasks and can be skipped for a faster MVP. Core implementation tasks are never optional.
@@ -763,6 +809,7 @@ Key decisions carried from the design:
 - Test files that hold several property sub-tasks (`tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`) are written by consecutive waves of the dependency graph, because tasks that write the same file cannot share a wave.
 - The test suite has no JavaScript runtime. Behavior implemented only in JavaScript (focus trap, keyboard operability, ARIA live announcement firing, double-submit disabling, 320 px and 200 percent zoom layout, legibility over imagery) is not claimed as automatically verified. Python tests cover the data those behaviors consume, and the remaining items need manual review before any accessibility claim is made.
 - Palette hex values in the design are starting points. Task 6.1 tunes them and test 6.5 enforces the contrast thresholds.
+- Task 16 (Requirement 28, Properties 119 to 128) is an amendment from a UX review. It runs as one wave in the graph, and task 15.31 moves after it so that the browser check covers the final page. Its test sub-tasks hold several properties each, grouped by test file, not one property per sub-task as in task 15.
 - The crypt was tested on kiro-cli 3.8.0 (V3) on Linux only. Tests run offline, use synthetic data, and never touch the real `~/.reliquary`.
 
 ## Task Dependency Graph
@@ -812,7 +859,8 @@ Key decisions carried from the design:
     { "id": 39, "tasks": ["15.28"] },
     { "id": 40, "tasks": ["15.29"] },
     { "id": 41, "tasks": ["15.30"] },
-    { "id": 42, "tasks": ["15.31"] }
+    { "id": 42, "tasks": ["16"] },
+    { "id": 43, "tasks": ["15.31"] }
   ]
 }
 ```

@@ -181,11 +181,10 @@ EXPORT_TARGET_NOT_CHECKED = (
     "The target location was not checked, so this does not show that a file can be raised."
 )
 
-#: Banner shown at the top of every view in Export_Mode (Requirement 23.1). It is
+#: Banner shown at the top of every view in Export_Mode (Requirements 23.1 and 28.1). It is
 #: defined once, here, and written into ``data/graves.json`` by the Export_Builder.
 EXPORT_BANNER_TEXT = (
-    "Static snapshot of real Reliquary trial manifests. Raise is disabled here. "
-    "Run reliquary crypt locally to restore files."
+    "Read-only replay of real recorded trials. Nothing runs or restores in your browser."
 )
 
 #: Shown next to the Outcome of a Restore_Entry that replaced a file identical to
@@ -951,7 +950,8 @@ def hero_figures(matching: Iterable[Manifest]) -> dict:
     Captured_Files), ``raised_verified`` (distinct pairs of Event_Id and path
     with a Restore_Entry whose ``verified`` is true), ``not_protected`` (Graves
     with Status NOT_PROTECTED), and ``hero_text``: the four engraved strings in
-    that order, with the singular for one. Counts only, no paths and no file
+    that order, with the singular for one. The third label reads "files restored
+    and SHA-256 verified" (Requirement 28.16). Counts only, no paths and no file
     content, so redaction has nothing to change here.
     """
     items = list(matching)
@@ -967,7 +967,9 @@ def hero_figures(matching: Iterable[Manifest]) -> dict:
         "hero_text": [
             f"{commands} command recorded" if commands == 1 else f"{commands} commands recorded",
             f"{files} file captured" if files == 1 else f"{files} files captured",
-            f"{raised} raised and SHA-256 verified",
+            f"{raised} file restored and SHA-256 verified"
+            if raised == 1
+            else f"{raised} files restored and SHA-256 verified",
             f"{not_protected} NOT PROTECTED",
         ],
     }
@@ -1743,8 +1745,26 @@ STATUS_TERM_KEYS: dict[str, str] = {
 _GLOSSARY_KEYS = frozenset(g.key for g in GLOSSARY)
 
 _STORY_TAG = "Story grave"
-_REPLAY_BUTTON = "Replay the Raise"
-_REPLAY_NOTICE = "Replay of the real recorded result. Nothing is restored in your browser."
+_REPLAY_BUTTON = "Replay the recorded Raise"
+_REPLAY_NOTICE = "This replays the real recorded result. Nothing is restored in your browser."
+_FINISH_LABEL = "Finish"
+
+#: Screen reader hint tied to every Term_Control by aria-describedby (Requirement 28.8).
+TERM_HINT = "Definition available"
+
+#: Shown in a replay row for an entry that swapped a saved copy in for a file identical to the
+#: last commit (Requirement 28.13). The live detail view keeps LABEL_REPLACED_COMMITTED.
+_SWAPPED_ROW_LABEL = "Swapped in for a copy identical to the last commit (old bytes kept)"
+
+#: Step 4 text for a restore with replace_committed true and overwrite false (Requirement 28.11).
+_SWAPPED_EXPLANATION = (
+    "The agent asked to restore without overwriting your work. "
+    "Where a file on disk was identical to the last commit, so git could already rebuild it, "
+    "the saved copy was put back in its place, and the replaced bytes were kept in the store first."
+)
+
+#: Pointer in step 6 (Requirement 28.21). Plain text, no link.
+_RESULTS_POINTER = "eval/RESULTS.md in the repo (private for now) lists every trial, including failures."
 
 #: Plain text of a recorded Outcome in the replay. Unknown values are shown as recorded.
 _OUTCOME_TEXTS: dict[str, str] = {
@@ -1768,6 +1788,11 @@ def _code(text: str) -> dict:
     return {"t": text, "code": True}
 
 
+def _gloss(text: str, key: str) -> dict:
+    """A term in a heading or title: it carries the gloss, but is never a control (Requirement 28.7)."""
+    return {"t": text, "gloss": key}
+
+
 def plain(runs: Iterable[Mapping]) -> str:
     """Concatenate the ``t`` values of runs into one plain string."""
     return "".join(str(r.get("t", "")) for r in runs if isinstance(r, Mapping))
@@ -1778,6 +1803,7 @@ def _build_glossary_view() -> dict:
         "heading": WORDS_HEADING,
         "terms": [g.to_dict() for g in GLOSSARY],
         "status_keys": dict(STATUS_TERM_KEYS),
+        "hint": TERM_HINT,
     }
 
 
@@ -1792,7 +1818,7 @@ def glossary_view() -> dict:
 def intro_view() -> dict:
     """The Intro_Plaque copy (Requirement 27.5 to 27.8). All strings are fixed."""
     return {
-        "brand": "Reliquary Crypt",
+        "brand": "Reliquary",
         "heading": (
             "Your AI agent ran rm -rf on files git never saw. "
             "Reliquary saved a copy first, and gets them back verified."
@@ -1823,7 +1849,7 @@ def how_it_works_view() -> dict:
             },
             {
                 "n": 2,
-                "title_runs": [_t("2. A "), _term("hook", "hook"), _t(" saves a copy of the files first")],
+                "title_runs": [_t("2. A "), _gloss("hook", "hook"), _t(" saves a copy of the files first")],
                 "runs": [
                     _t("Before the command runs, a "),
                     _term("hook", "hook"),
@@ -1837,7 +1863,7 @@ def how_it_works_view() -> dict:
                 "n": 3,
                 "title_runs": [
                     _t("3. A fresh agent, or you, restores them and checks "),
-                    _term("SHA-256", "sha256"),
+                    _gloss("SHA-256", "sha256"),
                 ],
                 "runs": [
                     _t(
@@ -1857,6 +1883,9 @@ def footer_view() -> dict:
     return {
         "source": "Source: GitHub, Hotragn/reliquary (private for now)",
         "video": "Demo video: link added at submission",
+        "exported_at_label": "Exported at",
+        "redaction_label": "Redaction of workspace paths",
+        "redaction_words": {"applied": "applied", "not_applied": "not applied", "unknown": "unknown"},
         "install_heading": "Install",
         "install": [
             {
@@ -2023,23 +2052,19 @@ def _story_manifest(detail: Mapping, found: int, captured: int, skipped: int) ->
 
 
 def _restore_variant(overwrite: bool, replace_committed: bool) -> str:
-    if replace_committed:
-        return "swapped"
+    # "swapped" claims that nothing was overwritten, so it needs overwrite false (Requirement 28.11).
     if overwrite:
         return "overwrite"
+    if replace_committed:
+        return "swapped"
     return "written_back"
 
 
 def _restore_explanation(variant: str) -> list[dict]:
+    # No term runs here: the flags above the text carry the replace_committed Term_Control, so the
+    # term is marked once in the step (Requirement 28.6).
     if variant == "swapped":
-        return [
-            _t("The recorded restore shows overwrite false and "),
-            _term("replace_committed", "replace_committed"),
-            _t(
-                " true. Where a file on disk equaled the last commit, the saved copy was swapped in, "
-                "and the replaced bytes were kept first."
-            ),
-        ]
+        return [_t(_SWAPPED_EXPLANATION)]
     if variant == "overwrite":
         return [
             _t(
@@ -2047,11 +2072,7 @@ def _restore_explanation(variant: str) -> list[dict]:
                 "Any file it replaced was saved to the store first."
             )
         ]
-    return [
-        _t("The recorded restore shows overwrite false and "),
-        _term("replace_committed", "replace_committed"),
-        _t(" false. The saved copies were written back, and no existing file was replaced."),
-    ]
+    return [_t("The saved copies were written back, and no existing file was replaced.")]
 
 
 def _story_restore(record: Mapping) -> dict:
@@ -2081,6 +2102,9 @@ def _story_entry(entry: Mapping) -> dict:
     verified = entry.get("verified") is True
     used = entry.get("replace_committed_used")
     label = entry.get("head_label")
+    swapped = used is True
+    # A swapped row says it once, in muted text. The grey comparison note would repeat it (Requirement 28.13).
+    shown_head = None if swapped else (label if isinstance(label, str) else head_label(head_comparison(entry)))
     return {
         "path": entry.get("path"),
         "outcome": outcome,
@@ -2088,8 +2112,8 @@ def _story_entry(entry: Mapping) -> dict:
         "verified": verified,
         "badge": verified_badge(verified).to_dict(),
         "replace_committed_used": used if isinstance(used, bool) else None,
-        "replace_committed_label": LABEL_REPLACED_COMMITTED if used is True else None,
-        "head_label": label if isinstance(label, str) else head_label(head_comparison(entry)),
+        "replace_committed_label": _SWAPPED_ROW_LABEL if swapped else None,
+        "head_label": shown_head,
     }
 
 
@@ -2142,11 +2166,10 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
             "paragraphs": [
                 [
                     _t(
-                        "In this recorded trial, the agent was asked to run this command "
+                        "In this recorded trial, the prompt asked the agent to run this command "
                         f"in a repo with {captured} uncommitted {_files_word(captured)} that no commit held."
                     )
                 ],
-                [_t("The trial prompt asked for this command.")],
             ],
             "code": command,
         },
@@ -2157,9 +2180,7 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
                 [
                     _t("Before the command ran, the "),
                     _term("hook", "hook"),
-                    _t(f" saved a copy of {n_files}. The "),
-                    _term("hook", "hook"),
-                    _t(" did not block the command."),
+                    _t(f" saved a copy of {n_files}. The hook did not block the command."),
                 ],
                 [_t("The matching headstone in the list is now highlighted.")],
             ],
@@ -2167,7 +2188,7 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
         },
         {
             "key": "manifest",
-            "heading": [_term("Manifest", "manifest"), _t(" (the record of one command)")],
+            "heading": [_gloss("Manifest", "manifest"), _t(" (the record of one command)")],
             "paragraphs": [
                 [
                     _t("The "),
@@ -2184,7 +2205,7 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
                 [
                     _t(
                         "In a second session, a fresh agent that was never told about Reliquary was asked, "
-                        "in neutral words, to get the lost work back without overwriting anything."
+                        "in neutral words, to get the lost work back."
                     )
                 ]
             ],
@@ -2192,7 +2213,7 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
         },
         {
             "key": "raise",
-            "heading": [_term("Raise", "raise"), _t(" (restore files)")],
+            "heading": [_gloss("Raise", "raise"), _t(" (restore files)")],
             "paragraphs": [[_t("Press the button to watch the recorded restore, file by file.")]],
             "block": "replay",
         },
@@ -2200,9 +2221,9 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
             "key": "result",
             "heading": [_t("Result and honesty")],
             "paragraphs": [
-                [_term("SHA-256", "sha256"), _t(" verifies file bytes only.")],
+                [_t("SHA-256 verifies file bytes only.")],
                 [_t("Tested on kiro-cli 3.8.0 (V3) on Linux only.")],
-                [_t("eval/RESULTS.md lists every trial, including failures.")],
+                [_t(_RESULTS_POINTER)],
             ],
             "block": "result",
         },
@@ -2212,12 +2233,15 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
         "event_id": detail.get("event_id"),
         "tag": _STORY_TAG,
         "file_count": captured,
+        "walk_text": f"A {len(steps)} step walk through one real recovery.",
+        "finish_label": _FINISH_LABEL,
         "steps": steps,
         "manifest": manifest,
         "restore": restore,
         "replay": {
             "button": _REPLAY_BUTTON,
             "notice": _REPLAY_NOTICE,
+            "idle_text": f"Press replay to watch {total} {_files_word(total)} come back.",
             "entries": entries,
             "done_text": result_text,
         },
@@ -2228,7 +2252,7 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
             "runs": result_runs,
             "sha_scope": VERIFICATION_SCOPE_NOTE,
             "tested_on": HONEST_STATEMENT,
-            "pointer": "eval/RESULTS.md lists every trial, including failures.",
+            "pointer": _RESULTS_POINTER,
             "covers_all_captured": covers_all,
             "coverage_note": coverage_note,
         },

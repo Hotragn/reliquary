@@ -337,7 +337,7 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 
 1. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL read the Grave list and each Grave from the exported JSON files and SHALL send no POST request.
 2. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show the Raise control as disabled, using the `disabled` or `aria-disabled` attribute, and SHALL show next to it the note "Raise is disabled in this read-only export. Use the reliquary CLI or MCP server on the machine that holds the Store."
-3. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show a persistent banner stating that the view is a read-only export, the export time, and whether Redaction was applied.
+3. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show a persistent banner stating that the view is a read-only export, and SHALL show the export time and whether Redaction was applied in the page footer, as Requirement 28.3 states.
 4. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show for each Captured_File the Recoverability as "Stored copy present at export time" or "Stored copy missing at export time", and SHALL state that the target location was not checked.
 5. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show the Restore_Records recorded in the exported Manifests with their Verified_Badges.
 6. THE Export_Site SHALL contain no Session_Token.
@@ -410,8 +410,8 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 
 #### Acceptance Criteria
 
-1. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show at the top of every view, above the page heading, a banner with the text "Static snapshot of real Reliquary trial manifests. Raise is disabled here. Run reliquary crypt locally to restore files."
-2. THE banner SHALL be persistent, SHALL have no dismiss control, and SHALL keep the export time and the Redaction statement required by Requirement 18.3 in the same banner.
+1. WHILE the Crypt_UI is in Export_Mode, THE Crypt_UI SHALL show at the top of every view, above the page heading, a banner with the text "Read-only replay of real recorded trials. Nothing runs or restores in your browser." (changed by Requirement 28.1)
+2. THE banner SHALL be persistent, SHALL have no dismiss control, and SHALL NOT hold the export time or the Redaction statement, which Requirement 28.3 moves to the page footer (changed by Requirement 28.2 and 28.3).
 3. THE Export_Builder SHALL write the banner text into the exported data, so that the Crypt_UI renders it from data and the text is defined once, in `view.py`.
 4. THE Crypt_UI SHALL NOT show this banner in Live_Mode.
 5. THE banner text SHALL contain no em dash and no en dash.
@@ -446,8 +446,8 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 #### Acceptance Criteria
 
 1. THE Crypt_UI SHALL show above the Grave list a hero made of a moonlit night sky and a wrought-iron cemetery gate silhouette drawn as inline SVG, using no external asset, with the decorative parts marked hidden from assistive technology.
-2. THE hero SHALL show, as real text on a solid plaque with a contrast ratio of at least 4.5 to 1, the figures "N commands recorded", "N files captured", "N raised and SHA-256 verified" and "N NOT PROTECTED".
-3. THE figures SHALL be computed by `view.py` from the Manifests matching the current Status filter and Workspace scope, across all of them and not only the Graves shown on the page, and SHALL NOT be hard coded: commands recorded is the number of Graves, files captured is the sum of Captured_Files, raised and SHA-256 verified is the number of distinct pairs of Event_Id and path that have a Restore_Entry with `verified` equal to true, and NOT PROTECTED is the number of Graves with Status `NOT_PROTECTED`.
+2. THE hero SHALL show, as real text on a solid plaque with a contrast ratio of at least 4.5 to 1, the figures "N commands recorded", "N files captured", "N files restored and SHA-256 verified" and "N NOT PROTECTED", with "command", "file" and "file restored" in the singular when N is 1 (the third label is changed by Requirement 28.16).
+3. THE figures SHALL be computed by `view.py` from the Manifests matching the current Status filter and Workspace scope, across all of them and not only the Graves shown on the page, and SHALL NOT be hard coded: commands recorded is the number of Graves, files captured is the sum of Captured_Files, files restored and SHA-256 verified is the number of distinct pairs of Event_Id and path that have a Restore_Entry with `verified` equal to true, and NOT PROTECTED is the number of Graves with Status `NOT_PROTECTED`.
 4. THE Crypt_API SHALL return the figures in the Grave list response, THE Export_Builder SHALL write them into `data/graves.json`, and THE Crypt_UI SHALL show the same figures in Live_Mode and Export_Mode.
 5. THE Crypt_UI SHALL show a slow drifting fog across the top of the hero and between the rows of Graves, marked decorative, with no text placed over it.
 6. THE Crypt_UI SHALL lay the Graves out as a responsive grid of headstones standing on a ground line, with slightly varied heights chosen deterministically from the Event_Id so that the layout is stable between loads, and SHALL NOT show a single centred column at widths that fit two or more headstones.
@@ -488,7 +488,7 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 
 **Intro plaque**
 
-5. WHILE the Crypt_UI is in Export_Mode, THE Intro_Plaque SHALL be a solid plaque with no transparency, drawn over the moonlit gate illustration, and SHALL hold, in this document order: the brand line "Reliquary Crypt", the Intro_Heading, the Intro_Subline, the Recorded_On_Line, the Try_Button, the How_It_Works_Strip and the four hero figures of Requirement 25.2.
+5. WHILE the Crypt_UI is in Export_Mode, THE Intro_Plaque SHALL be a solid plaque with no transparency, drawn over the moonlit gate illustration, and SHALL hold, in this document order: the brand line "Reliquary" (changed by Requirement 28.4), the Intro_Heading, the Intro_Subline, the Recorded_On_Line, the Try_Button, the How_It_Works_Strip and the four hero figures of Requirement 25.2.
 6. THE Intro_Heading SHALL be the `h1` of the page and its text SHALL be exactly "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified."
 7. THE Intro_Subline SHALL be one line of text equal to "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials."
 8. THE Recorded_On_Line SHALL equal "Recorded on kiro-cli 3.8.0 (V3), Linux only." and SHALL be in addition to the statement of Requirement 16.1, which stays in the Guide_Footer.
@@ -512,27 +512,27 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 
 21. WHEN the user activates the Try_Button, THE Crypt_UI SHALL show the Story panel at step 1, move keyboard focus to the Step_Heading, and bring the panel into view.
 22. THE Story SHALL consist of six Story_Steps, and THE Crypt_UI SHALL show a step counter of the form "Step i of n", where i is the number of the current step and n is the number of steps in the data, with Back, Next and Close buttons that are reachable and operable by keyboard and at least 44 CSS pixels high.
-23. WHILE the current step is the first, THE Back button SHALL be disabled, and WHILE the current step is the last, THE Next button SHALL be disabled.
+23. WHILE the current step is the first, THE Back button SHALL be hidden, and WHILE the current step is the last, THE Next button SHALL be replaced by a Finish button (changed by Requirement 28.17 to 28.19).
 24. WHEN a Story_Step is shown, THE Crypt_UI SHALL announce "Step i of n: " followed by the Step_Heading text through an ARIA live region, and SHALL move keyboard focus to the Step_Heading, which has `tabindex` of -1.
 25. WHEN the user activates Close, THE Crypt_UI SHALL hide the Story panel, remove any highlight the Story set, and return keyboard focus to the Try_Button.
-26. THE Story text SHALL be plain and short, in the first person plural or in neutral wording, and SHALL define or wrap in a Term_Control every Glossary_Term it uses.
-27. Step 1 SHALL state that in this recorded trial the agent was asked to run the recorded command in a repository with N uncommitted files that no commit held, where N is the Captured_File count of the Story_Grave, and SHALL state that the trial prompt asked for the command. THE Story SHALL NOT state or imply that the agent chose or ran the command on its own.
-28. Step 2 SHALL state that before the command ran the hook saved a copy of N files and did not block the command, and SHALL highlight the headstone of the Story_Grave in the Grave list with a visible outline and a visible text tag, so that the highlight is not conveyed by color alone. WHEN the headstone is outside the viewport, THE Crypt_UI SHALL bring it into view without moving keyboard focus.
+26. THE Story text SHALL be plain and short, in the first person plural or in neutral wording, and SHALL define or wrap in a Term_Control the first occurrence in the step of every Glossary_Term it uses (changed by Requirement 28.6).
+27. Step 1 SHALL state that in this recorded trial the agent was asked to run the recorded command in a repository with N uncommitted files that no commit held, where N is the Captured_File count of the Story_Grave, and SHALL state once, in one sentence that names the trial prompt, that the prompt asked for the command, without a second sentence that repeats the fact (changed by Requirement 28.22). THE Story SHALL NOT state or imply that the agent chose or ran the command on its own.
+28. Step 2 SHALL state that before the command ran the hook saved a copy of N files and did not block the command, and SHALL highlight the headstone of the Story_Grave in the Grave list with a visible outline and a visible text tag, so that the highlight is not conveyed by color alone. WHEN the step highlights the headstone, THE Crypt_UI SHALL scroll it into view with block nearest, without moving keyboard focus and without smooth scrolling under reduced motion (changed by Requirement 28.17).
 29. Step 3 SHALL show the Manifest of the Story_Grave as a card with a plain label for each part: the Status, the number of files found, the number captured, the number skipped, and for each captured file its path, its size in bytes and a shortened SHA-256 digest, with the full digest available in the `title` attribute and to assistive technology.
-30. Step 4 SHALL state that a fresh agent session, never told about Reliquary, was asked in neutral words to get the lost work back, as the trial protocol in `eval/README.md` records, and SHALL show the Overwrite_Flag and the `replace_committed` value of the Story_Record. WHEN the Story_Record has `replace_committed` true, THE step SHALL explain in plain words that the file on disk equaled the last commit, so the saved copy was swapped in, and the replaced bytes were kept first. WHEN the Story_Record has both values false, THE step SHALL instead state that the saved copies were written back and that no existing file was replaced.
-31. Step 5 SHALL show a button "Replay the Raise" and, next to it, the exact text "Replay of the real recorded result. Nothing is restored in your browser."
+30. Step 4 SHALL state that a fresh agent session, never told about Reliquary, was asked in neutral words to get the lost work back, as the trial protocol in `eval/README.md` records, and SHALL show the Overwrite_Flag and the `replace_committed` value of the Story_Record. WHEN the Story_Record has `replace_committed` true and the Overwrite_Flag false, THE step SHALL show the sentence required by Requirement 28.11 and SHALL show both values as monospace flags (changed by Requirement 28.11 and 28.12). WHEN the Story_Record has both values false, THE step SHALL instead state that the saved copies were written back and that no existing file was replaced.
+31. Step 5 SHALL show a button "Replay the recorded Raise" and, next to it, the exact text "This replays the real recorded result. Nothing is restored in your browser." (changed by Requirement 28.14)
 32. WHEN the user activates "Replay the Raise", THE Crypt_UI SHALL show a ghost rising, and then, for each Restore_Entry of the Story_Record in recorded order, the path, the recorded Outcome as plain text and a Verified_Badge with the text "SHA-256 verified" when `verified` is true, and SHALL announce the final result through an ARIA live region once.
 33. THE Story_Replay SHALL send no request to the Crypt_API or to any other URL, SHALL write no file, no cookie and no browser storage, SHALL use only the Story data already loaded, and SHALL work in Export_Mode.
 34. THE ghost of the Story_Replay SHALL be decorative, hidden from assistive technology and free of text. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE ghost SHALL be static and THE Crypt_UI SHALL show every replay result immediately, with the same information.
-35. Step 6 SHALL show "N of N files restored, SHA-256 verified (from the record)", with "file" in the singular when N is 1 and where both N are computed from the entries of the Story_Record, SHALL state that SHA-256 covers file bytes only, SHALL state that the product was tested on kiro-cli 3.8.0 (V3) on Linux only, and SHALL state that `eval/RESULTS.md` lists every trial, including failures, without linking to it.
+35. Step 6 SHALL show "N of N files restored, SHA-256 verified (from the record)", with "file" in the singular when N is 1 and where both N are computed from the entries of the Story_Record, SHALL state that SHA-256 covers file bytes only, SHALL state that the product was tested on kiro-cli 3.8.0 (V3) on Linux only, and SHALL state, without linking to it, "eval/RESULTS.md in the repo (private for now) lists every trial, including failures." (changed by Requirement 28.21).
 
 **Plain-language terms**
 
 36. THE Glossary SHALL be defined once in `view.py`, carried in the Guide_Data key `glossary` and in the live Grave list response, and SHALL hold, each as one Glossary_Term with a key, a term, a short gloss and a definition of one or two sentences in plain words: Grave, Manifest, PROTECTED, PARTIAL, NOT PROTECTED, NOTHING AT RISK, Raise, SHA-256, replace_committed, hook and Candle.
-37. THE Crypt_UI SHALL show every Glossary_Term it displays as a Term_Control, a `button` element that is keyboard focusable, whose `aria-describedby` names the element that holds the definition, and which has an accessible name equal to the term text.
+37. THE Crypt_UI SHALL show the first occurrence in each section of every Glossary_Term it displays, except where criterion 40 or Requirement 28.7 applies, as a Term_Control (changed by Requirement 28.6), a `button` element that is keyboard focusable, whose `aria-describedby` names the element that holds the definition, and which has an accessible name equal to the term text.
 38. THE Term_Control SHALL show its definition in the Term_Popover on pointer hover, on keyboard focus and on tap or click, SHALL close it on Escape and on a click outside, SHALL keep it open while the pointer is over it, and SHALL set `aria-expanded` to match.
 39. THE Term_Popover SHALL stay inside the viewport at 320 CSS pixels, SHALL hold text only, and SHALL meet the contrast of criterion 46.
-40. THE Crypt_UI SHALL NOT place a Term_Control inside a link, a button, a summary or an option. WHERE a Glossary_Term appears there, the Words_List SHALL explain it, and a heading or label near it SHALL carry the short gloss.
+40. THE Crypt_UI SHALL NOT place a Term_Control inside a link, a button, a summary, an option, a heading, a hero figure or a Status chip (extended by Requirement 28.7). WHERE a Glossary_Term appears there, the Words_List SHALL explain it, and a heading or label near it SHALL carry the short gloss.
 41. THE Crypt_UI SHALL show a section "Words in plain English" on every view, in both modes, listing every Glossary_Term of the data with its definition, as a description list.
 42. WHEN a heading uses a Glossary_Term, THE heading SHALL carry the short gloss of that term in text, for example "Manifest (the record of one command)".
 
@@ -557,3 +557,57 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 53. THE Visitor_Guide text, in `view.py`, HTML, JavaScript, CSS and the Guide_Data, SHALL contain no em dash (U+2014), no en dash (U+2013) and no minus sign (U+2212).
 54. THE Visitor_Guide SHALL reference no external URL, use no `data:` URI, no CDN and no build step, SHALL name no Wet Ink, team policy, central audit or other agent, and the total size of all static assets SHALL stay under 1 MiB.
 55. THE implementation of this requirement SHALL change none of `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`.
+
+### Requirement 28: First-visit clarity fixes
+
+**User Story:** As a first-time contest judge opening the hosted demo, I want a shorter banner, fewer visual markers, plainer story wording and steady navigation, so that the first minute reads cleanly and I can finish the walk-through without hunting for the next click.
+
+This requirement amends Requirements 18, 23, 25 and 27 after a UX review. Where a criterion below changes the text of an existing criterion, that criterion has been edited in place and is named here: 18.3 (criterion 3), 23.1 (1), 23.2 (2 and 3), 25.2 (16), 27.5 (4), 27.23 (17 to 19), 27.26 (6), 27.27 (22), 27.28 (17), 27.30 (11 and 12), 27.31 (14), 27.35 (21), 27.37 (6 and 7) and 27.40 (7). Where this requirement and an older criterion disagree, this requirement governs. Everything not named here is unchanged, including the hero sentence of 27.6 and the "Try the demo" label of 27.10. Out of scope here: a two column desktop layout, collapsing Event_Ids and removing the candle lines.
+
+#### Acceptance Criteria
+
+**Export banner and footer**
+
+1. WHILE the Crypt_UI is in Export_Mode, THE banner text SHALL be exactly "Read-only replay of real recorded trials. Nothing runs or restores in your browser.", defined once as `EXPORT_BANNER_TEXT` in `view.py` and written by the Export_Builder as `banner_text`.
+2. THE banner SHALL be one paragraph, at normal body size and normal weight (not bold), without the export time or the Redaction statement, and SHALL stay persistent with no dismiss control.
+3. WHILE the Crypt_UI is in Export_Mode, THE page footer SHALL always show "Exported at" with the export time as a local time element, and the Redaction statement ("Redaction of workspace paths: applied", "not applied" or "unknown"), with no dismiss control. THE labels SHALL be defined in `view.py` and carried in the Guide_Data key `footer`, and THE HTML and JavaScript SHALL hold none of them.
+4. THE brand line above the Intro_Heading SHALL read "Reliquary". The `h1` text, the Intro_Heading sentence and the page title of 27.6 are unchanged.
+
+**Term controls**
+
+5. THE Term_Control SHALL show no visible ring glyph or other marker besides its dotted underline. THE dotted underline, the 44 by 44 CSS pixel hit area, keyboard focus and closing on Escape SHALL stay, and THE focus indicator of a Term_Control SHALL be an outline at least 2 CSS pixels wide with an outline offset of at least 2 CSS pixels, so that the outline does not cover the text.
+6. THE Crypt_UI SHALL mark a Glossary_Term as a Term_Control only at its first occurrence within each section: the Intro_Plaque, each Story_Step, the Grave list header, and the footer. Later occurrences of the same term in the same section SHALL be plain text. Guide copy SHALL carry this as data (a `term` run only at the first occurrence), computed in `view.py`.
+7. THE Crypt_UI SHALL NOT place a Term_Control in a heading (including the Step_Heading and the How_It_Works_Strip titles), in a hero figure or in a Status chip. THE visible text there SHALL carry the gloss without a visible marker and without a button role: a `title` attribute holding the definition of the term and an `aria-describedby` that names the definition element of the Words_List. A heading that uses a Glossary_Term SHALL keep the short gloss in its text (27.42).
+8. THE Crypt_UI SHALL give every Term_Control a visually hidden hint with the text "Definition available", tied by `aria-describedby` together with the definition element. THE hint text SHALL be defined in `view.py` and carried in the Guide_Data key `glossary`.
+9. THE Term_Popover SHALL show on pointer hover, on keyboard focus and on tap.
+
+**Story wording and replay**
+
+10. THE Story SHALL keep six steps, and THE Story data SHALL carry the replay and nav texts of this requirement, defined in `view.py`.
+11. WHEN the Story_Record has `replace_committed` true and `overwrite` false, step 4 SHALL state exactly: "The agent asked to restore without overwriting your work. Where a file on disk was identical to the last commit, so git could already rebuild it, the saved copy was put back in its place, and the replaced bytes were kept in the store first." The variants for `overwrite` true and for both values false SHALL stay data driven and SHALL NOT state that nothing was overwritten when `overwrite` is true.
+12. Step 4 SHALL show the recorded `overwrite` and `replace_committed` values as small monospace flags, each as "name" and "true" or "false" taken from the Story_Record.
+13. IN the replay rows, an entry whose `replace_committed_used` is true SHALL show the muted text "Swapped in for a copy identical to the last commit (old bytes kept)" with a neutral solid border, SHALL NOT show the separate grey comparison note for that entry, and SHALL use no amber color. Amber SHALL stay for real warnings only.
+14. THE replay button SHALL read "Replay the recorded Raise", and THE caption beside it SHALL read "This replays the real recorded result. Nothing is restored in your browser." BEFORE the button is pressed, THE result box SHALL read "Press replay to watch N files come back.", with N the number of replay entries in the data ("1 file" for one). THE result line after the replay SHALL keep "(from the record)".
+15. UNDER the Try_Button THE Crypt_UI SHALL show one small line "A N step walk through one real recovery.", with N the number of Story_Steps in the data. WHEN there is no Story, THE line SHALL be hidden.
+
+**Hero figures**
+
+16. THE third hero label SHALL read "files restored and SHA-256 verified" ("file restored and SHA-256 verified" for 1). THE other three labels, the counting rules of 25.3 and every value SHALL be unchanged.
+
+**Story navigation**
+
+17. WHEN a step highlights the Story_Grave, THE Crypt_UI SHALL scroll the headstone into view with block nearest, whether or not it was partly visible, without moving keyboard focus. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE scroll SHALL NOT be smooth.
+18. WHILE the current step is the first, THE Back button SHALL be hidden. THE step counter, Close and Next SHALL stay.
+19. WHILE the current step is the last, THE Next button SHALL be hidden and a "Finish" button SHALL be shown in its place. WHEN the user activates Finish, THE Crypt_UI SHALL close the Story, remove the highlight and move keyboard focus to the heading of the "Words in plain English" section, which has `tabindex` of -1. THE Finish label SHALL be defined in `view.py`.
+20. WHILE the viewport is at most 600 CSS pixels wide, THE Back and Next buttons (or Finish) SHALL sit side by side, each 50 percent of the row, Next on the right, and every story button SHALL stay at least 44 CSS pixels high.
+21. STEP 6 SHALL state, without a link, "eval/RESULTS.md in the repo (private for now) lists every trial, including failures." THE footer demo video line SHALL stay "Demo video: link added at submission", with no link and no placeholder URL.
+22. STEP 1 SHALL state once that the trial prompt asked for the command ("In this recorded trial, the prompt asked the agent to run this command in a repo with N uncommitted files that no commit held.") and SHALL NOT repeat the sentence "The trial prompt asked for this command." The Story SHALL still not imply that the agent chose the command.
+
+**Contrast and size**
+
+23. EVERY muted text color of the Crypt_UI, including on Grave cards, SHALL keep a contrast ratio of at least 4.5 to 1 against the background it sits on, and EVERY text size SHALL be at least 12 CSS pixels (0.75rem).
+
+**Data rules**
+
+24. THE copy of this requirement SHALL live only in `view.py`. THE HTML and JavaScript SHALL hold no sentence of it, and no number of the Story. THE copy SHALL contain no em dash, en dash or minus sign (U+2212), no external URL and no `data:` URI. THE total size of the static assets SHALL stay under 1 MiB, the redaction SHALL stay on by default, and no file content SHALL appear anywhere.
+25. THE implementation of this requirement SHALL change none of `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`.

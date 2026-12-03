@@ -39,9 +39,9 @@ STATIC LANDMARKS AND TEXT (do not rebuild, only show or hide)
                               has no dismiss control and is never hidden once
                               shown. p#export-banner-text holds banner_text from
                               data/graves.json verbatim (a fixed fallback for an
-                              older export). p#export-banner-meta holds the
-                              export time as a time element in local time and
-                              the redaction statement. Live mode never shows it.
+                              older export), one short line. The export time and the redaction
+                              statement are not in the banner: p#footer-export-meta in the page
+                              footer holds them (Requirement 28.3). Live mode never shows it.
   div.fog [aria-hidden]       decorative fog layers behind the page, fixed,
                               no text, no pointer events. First child of body
                               after the sprite.
@@ -188,12 +188,13 @@ default and shown by render.js only when the data has the part it feeds.
   section#hero-plaque (the four figures) sits inside it after the strip. details#legend and the
   noscript stay in it.
   INTRO PLAQUE (export mode only)
-    p#brand-line            brand line above the h1
+    p#brand-line            brand line above the h1 (the kicker, "Reliquary")
     h1#app-title            live mode keeps its static text, export mode sets intro.heading
     p#app-intro             live text, hidden in export mode when the data has an intro
     p#intro-subline         intro.subline
     p#intro-recorded        intro.recorded_on
     div#intro-actions > button#try-demo   a real button, shown only when story is not null
+                            and p#try-walk under it, the "N step walk" line from story.walk_text
     ol#how-strip            one li.how-step per step: span.how-title and p.how-body
   STORY  section#story (role region, aria-labelledby story-step-heading), first child of
     section#list-view:
@@ -203,7 +204,9 @@ default and shown by render.js only when the data has the part it feeds.
     ul#story-files), div#story-restore (dl#story-restore-facts, p#story-restore-note) and
     div#story-replay (button#story-replay-button, p#story-replay-notice, div#story-ghost-slot
     [aria-hidden], ol#story-replay-list, p#story-replay-done); then nav.story-nav with
-    button#story-back and button#story-next. The blocks are shown one at a time by story.js.
+    button#story-back (hidden on step 1), button#story-next and button#story-finish (hidden until
+    the last step, where it replaces Next and moves focus to h2#glossary-heading, tabindex -1).
+    The blocks are shown one at a time by story.js.
     li.grave.story-highlight with aria-current and span.story-tag marks the headstone.
   SCOPE  div.list-count-row holds p#list-count (role status) and button#scope-toggle.
   WORDS AND TERMS
@@ -211,9 +214,13 @@ default and shown by render.js only when the data has the part it feeds.
     dl#glossary-list: div.gloss-item > dt#gloss-term-KEY and dd#gloss-def-KEY, shown in both modes.
     span[data-term="KEY"] marks a static Glossary_Term. terms.js turns it into
     button.term-btn[type=button] with aria-describedby gloss-def-KEY and aria-expanded, only
-    outside a, button, summary, option and label. div#term-popover (hidden, aria-hidden) is the
+    outside a, button, summary, option, label and headings. span[data-gloss="KEY"] (headings) and
+    status chips and the NOT PROTECTED figure carry only title and aria-describedby, no control.
+    span#term-hint ("Definition available", visually hidden, in section#glossary) is named by every
+    control's aria-describedby. div#term-popover (hidden, aria-hidden) is the
     last child of body, and terms.js moves it into an open dialog so it shows above the backdrop.
-  FOOTER  p#footer-source, p#footer-video (plain text, no hyperlink), section#footer-install >
+  FOOTER  p#footer-source, p#footer-video, p#footer-export-meta (export time and redaction
+    statement, export mode only, plain text, no hyperlink), section#footer-install >
     h2#footer-install-heading and ol#footer-install-list (li > code.cmd and span.cmd-note),
     then p#honest-statement as before.
 
@@ -313,7 +320,6 @@ HIDING: use the hidden attribute only. Never use inline style.
   <!-- Export mode only: persistent, no dismiss control, above the moon header and the page heading. -->
   <div id="export-banner" class="export-banner" role="region" aria-label="Static snapshot notice" hidden>
     <p id="export-banner-text" class="export-banner-text">Static export, read only. Restoring files is disabled here.</p>
-    <p id="export-banner-meta" class="export-banner-meta"></p>
   </div>
 
   <!-- Graveyard hero: a moonlit sky with a wrought-iron gate (decorative, aria-hidden, inline SVG, no external
@@ -493,6 +499,7 @@ HIDING: use the hidden attribute only. Never use inline style.
       <p id="intro-recorded" class="intro-recorded" hidden></p>
       <div id="intro-actions" class="intro-actions" hidden>
         <button id="try-demo" type="button" class="btn btn-primary" hidden></button>
+        <p id="try-walk" class="try-walk" hidden></p>
       </div>
       <ol id="how-strip" class="how-strip plain-list" hidden></ol>
       <section id="hero-plaque" class="hero-plaque" role="region" aria-label="Summary of recorded commands" hidden>
@@ -557,6 +564,7 @@ HIDING: use the hidden attribute only. Never use inline style.
         <nav class="story-nav" aria-label="Story steps">
           <button id="story-back" type="button" class="btn">Back</button>
           <button id="story-next" type="button" class="btn btn-primary">Next</button>
+          <button id="story-finish" type="button" class="btn btn-primary" hidden></button>
         </nav>
       </section>
 
@@ -610,7 +618,7 @@ HIDING: use the hidden attribute only. Never use inline style.
         <div class="vault-frame">
           <span class="vault-keystone" aria-hidden="true"></span>
           <span id="vault-arch-candle" class="vault-arch-candle" aria-hidden="true"></span>
-          <h2 id="detail-heading" class="vault-title" tabindex="-1"><span data-term="grave">Grave</span> <span class="plain-term">(destructive command)</span></h2>
+          <h2 id="detail-heading" class="vault-title" tabindex="-1"><span data-gloss="grave">Grave</span> <span class="plain-term">(destructive command)</span></h2>
           <p id="detail-epitaph" class="epitaph epitaph-detail" hidden></p>
 
           <div id="detail-status"></div>
@@ -624,7 +632,7 @@ HIDING: use the hidden attribute only. Never use inline style.
       </div>
 
       <section class="detail-section" aria-labelledby="meta-heading">
-        <h3 id="meta-heading"><span data-term="manifest">Manifest</span> <span class="plain-term">(the record of one command)</span></h3>
+        <h3 id="meta-heading"><span data-gloss="manifest">Manifest</span> <span class="plain-term">(the record of one command)</span></h3>
         <dl id="detail-meta" class="meta-list"></dl>
         <div id="detail-warnings" class="warning-box" hidden></div>
       </section>
@@ -648,7 +656,7 @@ HIDING: use the hidden attribute only. Never use inline style.
       </section>
 
       <section class="detail-section raise-panel" aria-labelledby="raise-heading">
-        <h3 id="raise-heading"><span data-term="raise">Raise</span> <span class="plain-term">(restore files)</span></h3>
+        <h3 id="raise-heading"><span data-gloss="raise">Raise</span> <span class="plain-term">(restore files)</span></h3>
         <p><button id="raise-button" type="button" class="btn btn-primary">Raise files</button></p>
         <p id="raise-note" class="muted"></p>
       </section>
@@ -664,13 +672,14 @@ HIDING: use the hidden attribute only. Never use inline style.
   </main>
 
   <section id="glossary" class="words" aria-labelledby="glossary-heading" hidden>
-    <h2 id="glossary-heading"></h2>
+    <h2 id="glossary-heading" tabindex="-1"></h2>
     <dl id="glossary-list" class="words-list"></dl>
   </section>
 
   <footer id="site-footer" class="site-footer">
     <p id="footer-source" class="footer-line" hidden></p>
     <p id="footer-video" class="footer-line" hidden></p>
+    <p id="footer-export-meta" class="footer-line" hidden></p>
     <section id="footer-install" class="footer-install" aria-labelledby="footer-install-heading" hidden>
       <h2 id="footer-install-heading"></h2>
       <ol id="footer-install-list" class="footer-install-list plain-list"></ol>
@@ -684,7 +693,7 @@ HIDING: use the hidden attribute only. Never use inline style.
   <div class="dialog-body">
     <div class="dialog-head">
       <span id="raise-candle" class="dialog-candle" aria-hidden="true"></span>
-      <h2 id="raise-dialog-title" class="dialog-title"><span class="engraving"><span data-term="raise">Raise</span></span> <span class="plain-term">(restore files)</span></h2>
+      <h2 id="raise-dialog-title" class="dialog-title"><span class="engraving"><span data-gloss="raise">Raise</span></span> <span class="plain-term">(restore files)</span></h2>
       <div id="raise-grave-status" class="dialog-status" hidden></div>
     </div>
     <p id="raise-dialog-desc" class="muted">Review what will happen, choose files, then confirm.</p>

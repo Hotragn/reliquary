@@ -37,7 +37,7 @@
   --candle-protected: #7fd48a;
   --candle-partial: #e8b44d;
   --candle-out: #e2655b;
-  --candle-unlit: #8a8a93;
+  --candle-unlit: #9a9aa3;
   /* Task 13: the red of a NOT_PROTECTED headstone (border, crack, alarm figure, red text) and its stone. */
   --blood-red: #ff6b5e;
   --stone-slab-red: #2a1b1e;
@@ -459,16 +459,16 @@ ul { margin: 0; padding: 0; }
 
 .export-banner {
   margin: 0;
-  padding: 0.75rem 1rem;
+  padding: 0.5rem 1rem;
   background: var(--stone-raised);
   border-top: 3px solid var(--candle-partial);
   border-bottom: 3px solid var(--candle-partial);
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 400;
 }
 
 .export-banner p { margin: 0; }
-.export-banner-text { font-weight: 700; }
-.export-banner-meta { margin-top: 0.25rem; font-weight: 400; }
+.export-banner-text { font-weight: 400; }
 
 /* Time: the local time is the text, the raw UTC value is one hover or one read away */
 
@@ -758,12 +758,12 @@ a.grave-command:hover { background: #151519; }
 
 .grave .grave-meta { margin: 0 0 0.5rem; gap: 0.2rem; grid-template-columns: minmax(0, 1fr); font-size: 0.9rem; }
 .grave .grave-meta .meta-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; }
-.grave .grave-meta dt { font-size: 0.72rem; }
+.grave .grave-meta dt { font-size: 0.75rem; }
 .grave .pattern-id { font-size: 0.78rem; }
 
 .grave .grave-counts { flex-wrap: nowrap; justify-content: space-between; gap: 0.3rem; padding: 0.3rem 0.5rem; background: var(--stone-well); border: 1px solid var(--stone-edge-dim); border-radius: 0.3rem; }
 .grave .count { flex-direction: column; align-items: center; text-align: center; }
-.grave .count-label { font-size: 0.62rem; line-height: 1.2; overflow-wrap: normal; letter-spacing: 0.02em; }
+.grave .count-label { font-size: 0.75rem; line-height: 1.2; overflow-wrap: normal; letter-spacing: 0; }
 .grave .count-value { font-size: 1.05rem; line-height: 1.2; }
 
 .grave .candle-text { font-size: 0.82rem; color: var(--parchment-muted); }
@@ -1398,6 +1398,7 @@ a.grave-command:hover { background: #151519; }
 .intro-subline { margin: 0 0 0.3rem; max-width: 58rem; font-size: 1.05rem; color: var(--parchment-text); }
 .intro-recorded { margin: 0 0 0.5rem; font-size: 1rem; color: var(--parchment-muted); }
 .intro-actions { margin: 0 0 0.7rem; }
+.try-walk { margin: 0.35rem 0 0; font-size: 0.875rem; color: var(--parchment-muted); }
 
 #try-demo {
   min-height: 44px;
@@ -1510,6 +1511,33 @@ a.grave-command:hover { background: #151519; }
 .story-replay-actions { margin: 0 0 0.5rem; }
 .story-notice { margin: 0 0 0.6rem; color: var(--parchment-muted); }
 
+/* Before the replay runs, the result box is a quiet prompt, not a result */
+.story-result.story-result-idle {
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--parchment-muted);
+}
+
+/* The recorded restore options as small monospace flags */
+.story-facts { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; }
+
+.story-fact {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+  align-items: baseline;
+  padding: 0.1rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  background: var(--stone-well);
+  border: 1px solid var(--stone-edge);
+  border-radius: 0.25rem;
+}
+
+.story-fact dt { font-weight: 400; }
+.story-fact dd { font-weight: 700; }
+
 .story-ghost-slot {
   position: relative;
   height: 6rem;
@@ -1542,6 +1570,18 @@ a.grave-command:hover { background: #151519; }
 
 .replay-row .file-path { overflow-wrap: anywhere; word-break: break-all; }
 
+/* A swapped-in row is a recorded fact, not a warning: neutral border, muted text, no amber */
+.replay-row .replaced-label {
+  align-self: flex-start;
+  padding: 0.1rem 0.5rem;
+  color: var(--parchment-muted);
+  font-size: 0.9rem;
+  font-weight: 400;
+  background: transparent;
+  border: 1px solid var(--stone-edge);
+  border-radius: 0.25rem;
+}
+
 .story-result { margin: 0 0 0.6rem; font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
 
 .story-nav { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1rem 0 0; }
@@ -1568,7 +1608,8 @@ a.grave-command:hover { background: #151519; }
 .list-count-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0 0 0.6rem; }
 .list-count-row .list-count { margin: 0; min-width: 0; }
 
-/* Term_Control and Term_Popover: a dotted underline and a small ring, so the marker is not color only */
+/* Term_Control and Term_Popover: a dotted underline, no ring glyph. A heading, figure or chip term is a
+   .gloss-term: a title and an aria-describedby only, with no visible marker. */
 
 .term-btn {
   position: relative;
@@ -1587,15 +1628,10 @@ a.grave-command:hover { background: #151519; }
   overflow-wrap: anywhere;
 }
 
-.term-btn::before {
-  content: "";
-  display: inline-block;
-  width: 0.55em;
-  height: 0.55em;
-  margin-right: 0.3em;
-  border: 2px solid var(--candle-partial);
-  border-radius: 50%;
-  vertical-align: baseline;
+/* The focus ring sits 2px away from the text, so it does not cover the letters */
+.term-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* The hit area is a positioned pseudo-element of the button, so it takes the tap */
@@ -1688,11 +1724,16 @@ a.grave-command:hover { background: #151519; }
   .site-header .hero-figures { grid-template-columns: minmax(0, 1fr); }
   #try-demo { width: 100%; }
   .story { padding: 0.7rem 0.7rem 0.9rem; }
-  .story-nav { flex-direction: column; }
-  .story-nav .btn { width: 100%; }
   .list-count-row { flex-direction: column; align-items: stretch; }
   #scope-toggle { width: 100%; }
   .words-list { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Phones: Back and Next (or Finish) side by side, half the row each, Next on the right */
+
+@media (max-width: 600px) {
+  .story-nav { flex-wrap: nowrap; justify-content: flex-end; gap: 0.75rem; }
+  .story-nav .btn { flex: 0 0 calc(50% - 0.375rem); width: calc(50% - 0.375rem); min-height: 44px; }
 }
 
 /* Narrow screens and large text: single column, no horizontal scroll */
