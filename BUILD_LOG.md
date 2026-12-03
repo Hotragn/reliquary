@@ -63,3 +63,4 @@ How Reliquary was built, and which Kiro feature did what. Times are America/Detr
   - The dogfood hook test is now runner-independent. Under `uv run`, the project is importable, so the old test's assumption broke.
 - 21:34. Full suite (`tests` and `tools/hooks`): 1551 passed, 1 failed. The failure is `test_no_view_output_contains_file_content` and it reproduces every time. Sent to the crypt session to find the cause.
 - 21:55. Full suite (`tests` and `tools/hooks`): 1552 passed, 0 failed (29 subtests). The earlier failure in test_view.py was a false positive and is fixed. The test's random secret matched a window of the fixed CSS class `badge-verified`, and the vocabulary check now reads nested UI constants. No view output contained file content.
+- 20:15 ET, Wed Dec 2. Video narration for `/workspace/kiroween/video/final_v1.mp4`. Kokoro-82M voice `am_michael` (Apache-2.0). Scripts are in `video/build/`. The mp4 itself is not in this repo.

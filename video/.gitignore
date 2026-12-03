@@ -1,0 +1,7 @@
+*.mp4
+*.wav
+*.onnx
+*.bin
+*.gif
+__pycache__/
+tts/lines/

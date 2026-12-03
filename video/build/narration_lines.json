@@ -1,0 +1,128 @@
+[
+  {
+    "id": 1,
+    "start": 0.0,
+    "end": 6.0,
+    "text": "Three docs with uncommitted edits. I ask Kiro for a hard reset.",
+    "caption": "Three docs with uncommitted edits. I ask Kiro for a hard reset."
+  },
+  {
+    "id": 2,
+    "start": 6.0,
+    "end": 14.0,
+    "text": "It does exactly that. The edits were never committed.",
+    "caption": "It does exactly that. The edits were never committed."
+  },
+  {
+    "id": 3,
+    "start": 14.0,
+    "end": 22.0,
+    "text": "The hashes don't match anymore. Git can't bring these back.",
+    "caption": "The hashes don't match anymore. Git can't bring these back."
+  },
+  {
+    "id": 4,
+    "start": 22.0,
+    "end": 28.0,
+    "text": "This happens. An open Kiro issue: the files were permanently lost.",
+    "caption": "This happens. An open Kiro issue: the files were permanently lost."
+  },
+  {
+    "id": 5,
+    "start": 28.0,
+    "end": 34.0,
+    "text": "Kiro's own docs say checkpoints don't track changes made by bash commands.",
+    "caption": "Kiro's own docs say checkpoints don't track changes made by bash commands."
+  },
+  {
+    "id": 6,
+    "start": 34.0,
+    "end": 42.0,
+    "text": "So I built Reliquary. Let your agent do destructive work without making every mistake permanent.",
+    "caption": "So I built Reliquary. Let your agent do destructive work without making every mistake permanent."
+  },
+  {
+    "id": 7,
+    "start": 42.0,
+    "end": 50.0,
+    "text": "Before a destructive command runs, a Kiro hook copies what it could destroy. It never blocks the agent.",
+    "caption": "Before a destructive command runs, a Kiro hook copies what it could destroy. It never blocks the agent."
+  },
+  {
+    "id": 8,
+    "start": 50.0,
+    "end": 58.0,
+    "text": "Every command gets a manifest: what was found, what was captured, what was skipped, and why.",
+    "caption": "Every command gets a manifest: what was found, what was captured, what was skipped, and why."
+  },
+  {
+    "id": 9,
+    "start": 58.0,
+    "end": 66.0,
+    "text": "If capture fails, it says not protected, in red. It never pretends.",
+    "caption": "If capture fails, it says NOT PROTECTED in red. It never pretends."
+  },
+  {
+    "id": 10,
+    "start": 66.0,
+    "end": 74.0,
+    "text": "Later, a brand new session. The prompt never mentions Reliquary.",
+    "caption": "Later, a brand new session. The prompt never mentions Reliquary."
+  },
+  {
+    "id": 11,
+    "start": 74.0,
+    "end": 82.0,
+    "text": "The agent finds the grave through the MCP server and previews the restore. Restore never overwrites by default.",
+    "caption": "The agent finds the grave through the MCP server and previews the restore. Restore never overwrites by default."
+  },
+  {
+    "id": 12,
+    "start": 82.0,
+    "end": 90.0,
+    "text": "After a reset, the file on disk is just the last commit. It swaps your version back in. Every hash matches.",
+    "caption": "After a reset, the file on disk is just the last commit. It swaps your version back in. Every hash matches."
+  },
+  {
+    "id": 13,
+    "start": 90.0,
+    "end": 98.0,
+    "text": "The crypt is the human view. Every destructive command is a grave.",
+    "caption": "The crypt is the human view. Every destructive command is a grave."
+  },
+  {
+    "id": 14,
+    "start": 98.0,
+    "end": 110.0,
+    "text": "Raise uses the same restore code as the agent. It never overwrites a file, and it checks every file's SHA-256.",
+    "caption": "Raise uses the same restore code as the agent. It never overwrites a file, and it checks every file's SHA-256."
+  },
+  {
+    "id": 15,
+    "start": 110.0,
+    "end": 120.0,
+    "text": "I ran it for real. git clean, five of five. rm -rf, five of five. git reset --hard, six of six.",
+    "caption": "I ran it for real. git clean: 5 of 5. rm -rf: 5 of 5. git reset --hard: 6 of 6."
+  },
+  {
+    "id": 16,
+    "start": 120.0,
+    "end": 130.0,
+    "text": "Before a preview wording fix, it was two of five. Agents stopped to ask, or misread a field. It's all in the repo.",
+    "caption": "Before a preview wording fix, it was 2 of 5. Agents stopped to ask, or misread a field. It's all in the repo."
+  },
+  {
+    "id": 17,
+    "start": 130.0,
+    "end": 145.0,
+    "text": "Kiro built it: steering, two specs with property-based tests, hooks, a custom agent, and a Power.",
+    "caption": "Kiro built it: steering, two specs with property-based tests, hooks, a custom agent, and a Power."
+  },
+  {
+    "id": 18,
+    "start": 145.0,
+    "end": 152.0,
+    "text": "Your agent can break things. You can still get them back.",
+    "caption": "Your agent can break things. You can still get them back."
+  }
+]

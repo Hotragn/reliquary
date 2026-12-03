@@ -1,0 +1,72 @@
+1
+00:00:00,000 --> 00:00:06,000
+Three docs with uncommitted edits. I ask Kiro for a hard reset.
+
+2
+00:00:06,000 --> 00:00:14,000
+It does exactly that. The edits were never committed.
+
+3
+00:00:14,000 --> 00:00:22,000
+The hashes don't match anymore. Git can't bring these back.
+
+4
+00:00:22,000 --> 00:00:28,000
+This happens. An open Kiro issue: the files were permanently lost.
+
+5
+00:00:28,000 --> 00:00:34,000
+Kiro's own docs say checkpoints don't track changes made by bash commands.
+
+6
+00:00:34,000 --> 00:00:42,000
+So I built Reliquary. Let your agent do destructive work without making every mistake permanent.
+
+7
+00:00:42,000 --> 00:00:50,000
+Before a destructive command runs, a Kiro hook copies what it could destroy. It never blocks the agent.
+
+8
+00:00:50,000 --> 00:00:58,000
+Every command gets a manifest: what was found, what was captured, what was skipped, and why.
+
+9
+00:00:58,000 --> 00:01:06,000
+If capture fails, it says NOT PROTECTED in red. It never pretends.
+
+10
+00:01:06,000 --> 00:01:14,000
+Later, a brand new session. The prompt never mentions Reliquary.
+
+11
+00:01:14,000 --> 00:01:22,000
+The agent finds the grave through the MCP server and previews the restore. Restore never overwrites by default.
+
+12
+00:01:22,000 --> 00:01:30,000
+After a reset, the file on disk is just the last commit. It swaps your version back in. Every hash matches.
+
+13
+00:01:30,000 --> 00:01:38,000
+The crypt is the human view. Every destructive command is a grave.
+
+14
+00:01:38,000 --> 00:01:50,000
+Raise uses the same restore code as the agent. It never overwrites a file, and it checks every file's SHA-256.
+
+15
+00:01:50,000 --> 00:02:00,000
+I ran it for real. git clean: 5 of 5. rm -rf: 5 of 5. git reset --hard: 6 of 6.
+
+16
+00:02:00,000 --> 00:02:10,000
+Before a preview wording fix, it was 2 of 5. Agents stopped to ask, or misread a field. It's all in the repo.
+
+17
+00:02:10,000 --> 00:02:25,000
+Kiro built it: steering, two specs with property-based tests, hooks, a custom agent, and a Power.
+
+18
+00:02:25,000 --> 00:02:32,000
+Your agent can break things. You can still get them back.
+
