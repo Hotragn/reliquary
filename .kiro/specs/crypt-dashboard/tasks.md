@@ -624,7 +624,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.26, 27.37, 27.42**
 
-  - [ ]* 15.19 Write test for Property 107: Fixed copy is exact and the install steps are real
+  - [x]* 15.19 Write test for Property 107: Fixed copy is exact and the install steps are real
     - **Property 107: Fixed copy is exact and the install steps are real**
     - Example based: the intro heading, subline, recorded line and button label, the three strip titles, the footer source and video lines, the honest statement, the replay notice and the replay button text equal the strings of Requirement 27 character for character; each strip sentence is one sentence of at most 30 words
     - Each footer install command, split with `shlex`, names a subcommand and options that `cli.build_parser()` accepts (import `reliquary.cli`, read only) and appears as a line of `README.md`; the protocol sentence of step 4 is present in `eval/README.md`, so the test fails when the protocol changes
@@ -701,7 +701,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.3, 27.33, 27.51**
 
-  - [ ]* 15.27 Write test for Property 115: The term, story and scope state machines are implemented as specified
+  - [x]* 15.27 Write test for Property 115: The term, story and scope state machines are implemented as specified
     - **Property 115: The term, story and scope state machines are implemented as specified**
     - Token-presence test per transition. `terms.js`: `pointerenter`, `pointerleave`, `focus`, `blur`, `click`, Escape `keydown` in the capture phase, `aria-expanded`, `aria-describedby` set to `gloss-def-` plus the key, the move of the popover into `dialog` ancestors, and no control inside `a`, `button`, `summary`, `option` or `label`
     - `story.js`: the named transitions `start`, `next`, `back`, `close`, `replay`, `disabled` on Back and Next by index, `focus()` on `story-step-heading` after each render, the live text "Step " + number + " of " + count, `matchMedia` read before any timer, and `scrollIntoView` only with a `behavior` chosen from that query. `app.js`: `scope` set to `all` when a non-empty filter is chosen, the toggle `hidden` outside Export_Mode, and story init only in export mode
@@ -712,7 +712,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.10, 27.21, 27.22, 27.23, 27.24, 27.25, 27.34, 27.38, 27.40, 27.43, 27.44, 27.45, 27.48**
 
-  - [ ]* 15.28 Write test for Property 116: New CSS respects motion, target size and reflow
+  - [x]* 15.28 Write test for Property 116: New CSS respects motion, target size and reflow
     - **Property 116: New CSS respects motion, target size and reflow**
     - CSS scan with brace matching over `theme.css`: every `animation`, `transition`, `@keyframes` and `scroll-behavior` is inside a `prefers-reduced-motion: no-preference` block; the rules for `#try-demo`, the story buttons, `#scope-toggle` and `.term-btn` (including its `::after` hit area) declare at least 44 px in both directions; a media query at or below 40rem makes the strip one column; new text containers declare `min-width: 0` and `overflow-wrap: anywhere`; the ghost slot has a fixed height and `overflow: hidden`; no `data:` URL and no `url(http`
     - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -721,7 +721,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.14, 27.34, 27.47, 27.48, 27.54**
 
-  - [ ]* 15.29 Write test for Property 117: New color pairs meet contrast
+  - [x]* 15.29 Write test for Property 117: New color pairs meet contrast
     - **Property 117: New color pairs meet contrast**
     - Parse the custom properties of `theme.css` and compute WCAG ratios for the pairs the new rules use: plaque text and muted text on the slab, plaque and popover boundaries, term underline and focus ring, popover text on the raised stone, story-tag text on its background, highlight outline; at least 4.5 to 1 for text and at least 3 to 1 for boundaries, icons and focus indicators
     - Keep a table of color pairs in the test and assert that every new rule that sets `color` has its background pair in the table, so a new pair cannot be added without a check

@@ -2417,6 +2417,13 @@ def _view_vocabulary() -> str:
 
     for value in vars(view).values():
         walk(value)
+    # Also every string constant written in the source: dict keys and text built inside functions
+    # (such as the hero keys) are fixed view wording too, and are not module level values.
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path(view.__file__).read_text(encoding="utf-8"))
+    parts.extend(n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str))
     return "\n".join(parts)
 
 
@@ -4526,3 +4533,174 @@ def test_term_run_scanner_handles_longest_first_and_whole_words() -> None:
     assert unwrapped_terms(runs) == ["Grave"]  # the bare "Grave" of the middle run, but not "Graves"
     # A term split across two runs is not wrapped as one term.
     assert unwrapped_terms([{"t": "NOT ", "term": "not_protected"}, {"t": "PROTECTED", "term": "not_protected"}]) == ["NOT PROTECTED"]
+
+
+# ---------------------------------------------------------------------------
+# Property 107: fixed copy is exact and the install steps are real
+# ---------------------------------------------------------------------------
+
+import shlex  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# The strings of Requirement 27, written out here and compared character for character.
+EXPECTED_INTRO = {
+    "brand": "Reliquary Crypt",
+    "heading": "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.",
+    "subline": "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials.",
+    "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
+    "try_label": "Try the demo",
+}
+EXPECTED_STRIP_TITLES = [
+    "1. An agent runs a destructive command",
+    "2. A hook saves a copy of the files first",
+    "3. A fresh agent, or you, restores them and checks SHA-256",
+]
+EXPECTED_SOURCE = "Source: GitHub, Hotragn/reliquary (private for now)"
+EXPECTED_VIDEO = "Demo video: link added at submission"
+EXPECTED_HONEST = "Tested on kiro-cli 3.8.0 (V3) on Linux only"
+EXPECTED_NOTICE = "Replay of the real recorded result. Nothing is restored in your browser."
+EXPECTED_REPLAY_BUTTON = "Replay the Raise"
+EXPECTED_INSTALL = ["pip install -e .", "python3 -m reliquary install", "python3 -m reliquary crypt"]
+
+
+def _guide_sample_story() -> dict:
+    detail = {
+        "event_id": "ev1",
+        "created_at": "2026-01-01T00:00:00Z",
+        "command": "git reset --hard",
+        "pattern_ids": ["git_reset_hard"],
+        "status": {"value": "PROTECTED", "label": "PROTECTED"},
+        "candidate_count": 1,
+        "captured_count": 1,
+        "skipped_count": 0,
+        "captured_files": [{"path": "a.txt", "size": 3, "digest": "ab" * 32}],
+        "restore_records": [
+            {
+                "restore_id": "r1",
+                "created_at": "2026-01-01T00:00:01Z",
+                "overwrite": False,
+                "replace_committed": False,
+                "entries": [{"path": "a.txt", "outcome": "restored_verified", "verified": True}],
+            }
+        ],
+    }
+    story = view.build_story([detail])
+    assert story is not None
+    return story
+
+
+# Feature: crypt-dashboard, Property 107: Fixed copy is exact and the install steps are real
+# Validates: Requirements 27.6, 27.7, 27.8, 27.9, 27.30, 27.31, 27.49, 27.50
+def test_intro_copy_equals_the_requirement_text_character_for_character() -> None:
+    assert view.intro_view() == EXPECTED_INTRO
+    assert set(view.intro_view()) == set(EXPECTED_INTRO)
+
+
+# Feature: crypt-dashboard, Property 107: Fixed copy is exact and the install steps are real
+def test_strip_titles_are_exact_and_each_strip_sentence_is_one_sentence_of_at_most_30_words() -> None:
+    steps = view.how_it_works_view()["steps"]
+    assert [view.plain(s["title_runs"]) for s in steps] == EXPECTED_STRIP_TITLES
+    assert [s["n"] for s in steps] == [1, 2, 3]
+    for step in steps:
+        sentence = view.plain(step["runs"])
+        assert 1 <= len(sentence.split()) <= 30, sentence
+        assert sentence.endswith(".") and _sentence_count(sentence) == 1, sentence
+        assert sentence == sentence.strip() and "  " not in sentence
+        assert sentence[0].isupper()
+
+
+# Feature: crypt-dashboard, Property 107: Fixed copy is exact and the install steps are real
+def test_footer_lines_honest_statement_replay_notice_and_button_are_exact() -> None:
+    footer = view.footer_view()
+    assert footer["source"] == EXPECTED_SOURCE
+    assert footer["video"] == EXPECTED_VIDEO
+    assert footer["honest"] == EXPECTED_HONEST == view.HONEST_STATEMENT
+    assert footer["install_heading"]
+    assert not re.search(r"https?:|www[.]|href", json.dumps(footer))
+    story = _guide_sample_story()
+    assert story["replay"]["notice"] == EXPECTED_NOTICE
+    assert story["replay"]["button"] == EXPECTED_REPLAY_BUTTON
+    assert story["result"]["tested_on"] == EXPECTED_HONEST
+
+
+# Feature: crypt-dashboard, Property 107: Fixed copy is exact and the install steps are real
+def test_footer_install_steps_are_the_three_commands_each_with_one_plain_sentence() -> None:
+    install = view.footer_view()["install"]
+    assert [i["command"] for i in install] == EXPECTED_INSTALL
+    for item in install:
+        assert item["note"].strip() and view.plain(item["note_runs"]) == item["note"]
+        assert item["note"].endswith(".")
+        assert not any(d in item["note"] for d in FORBIDDEN_DASHES)
+
+
+def _parse_with_cli(argv: list[str]) -> Any:
+    """Parse argv with the real parser. Raises AssertionError when the parser rejects it."""
+    from reliquary import cli
+
+    parser = cli.build_parser()
+    try:
+        return parser.parse_args(argv)
+    except SystemExit as exc:  # argparse exits on an unknown subcommand or option
+        raise AssertionError(f"cli.build_parser() rejects {argv!r} (exit {exc.code})") from None
+
+
+def _readme_lines() -> list[str]:
+    """README lines with a trailing shell comment cut off."""
+    text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    return [line.split("  #")[0].rstrip() for line in text.splitlines()]
+
+
+# Feature: crypt-dashboard, Property 107: Fixed copy is exact and the install steps are real
+@pytest.mark.parametrize("command", EXPECTED_INSTALL)
+def test_each_install_command_is_accepted_by_the_cli_and_documented_in_the_readme(command: str) -> None:
+    argv = shlex.split(command)
+    if argv[:3] == ["python3", "-m", "reliquary"]:
+        args = _parse_with_cli(argv[3:])
+        assert args.command == argv[3]
+        assert (REPO_ROOT / "src" / "reliquary" / "__main__.py").is_file(), "python3 -m reliquary needs a __main__"
+        # The footer sentence for `install` names --scope global: that option and value are real.
+        if args.command == "install":
+            assert _parse_with_cli(["install", "--scope", "global"]).scope == "global"
+        # The README shows the command as a line, or as the same CLI command without the `python3 -m` prefix.
+        lines = _readme_lines()
+        bare = " ".join(argv[2:])
+        assert command in lines or any(line == bare or line.startswith(bare + " ") for line in lines), command
+    else:
+        assert argv[:3] == ["pip", "install", "-e"] and argv[3] == "."
+        assert command in _readme_lines()
+        assert (REPO_ROOT / "pyproject.toml").is_file()
+
+
+# Feature: crypt-dashboard, Property 107: Fixed copy is exact and the install steps are real
+def test_the_cli_parser_check_rejects_an_unknown_subcommand_and_option() -> None:
+    for bad in (["no-such-command"], ["install", "--no-such-option"], ["install", "--scope", "nowhere"]):
+        with pytest.raises(AssertionError):
+            _parse_with_cli(bad)
+
+
+# Feature: crypt-dashboard, Property 107: Fixed copy is exact and the install steps are real
+def test_the_step_4_protocol_sentence_matches_eval_readme() -> None:
+    story = _guide_sample_story()
+    sentence = view.plain(story["steps"][3]["paragraphs"][0])
+    readme = (REPO_ROOT / "eval" / "README.md").read_text(encoding="utf-8")
+    # Each claim of the Story sentence, and the words of the protocol that back it.
+    claims = [
+        ("second session", "Session 2"),
+        ("fresh agent", "fresh kiro-cli process (no resume)"),
+        ("never told about Reliquary", "never names Reliquary"),
+        ("neutral words", "neutral prompt"),
+        ("without overwriting anything", "without overwriting anything"),
+    ]
+    for in_story, in_protocol in claims:
+        assert in_story in sentence, in_story
+        assert in_protocol in readme, f"eval/README.md no longer says {in_protocol!r}"
+    # The fixed sentence itself.
+    assert sentence == (
+        "In a second session, a fresh agent that was never told about Reliquary was asked, "
+        "in neutral words, to get the lost work back without overwriting anything."
+    )
+    # The user asked for the command in the trial (Requirement 27.27), and the story says so.
+    assert "The user requests the destruction" in readme
+    assert "The trial prompt asked for this command." in view.plain(story["steps"][0]["paragraphs"][1])

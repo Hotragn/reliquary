@@ -3762,3 +3762,973 @@ def test_term_matching_is_whole_word_longest_first_and_case_sensitive() -> None:
     assert found("the hook, a Hook, hooks") == ["hook"]
     assert found("SHA-256 and sha256 and SHA-2560") == ["SHA-256"]
     assert found("Manifestation") == [] and found("replace_committed_used") == []
+
+
+# ---------------------------------------------------------------------------
+# Property 114: guide copy lives only in view.py, and the story script is offline and write free
+# ---------------------------------------------------------------------------
+
+import html as _html  # noqa: E402
+
+_REGEX_PRECEDERS = frozenset("(,=:[!&|?{};+-*%<>~^")
+_REGEX_KEYWORDS = frozenset({"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new"})
+_NUMBER = re.compile(r"0[xX][0-9a-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+")
+
+
+def js_tokens(src: str) -> list[tuple[str, str]]:
+    """A small JavaScript tokenizer: (kind, text) with kind string, regex, number, ident or punct.
+
+    Comments are dropped. String and template bodies are returned without their quotes. Enough
+    for the crypt scripts: no JSX, no ASI tricks, and `${}` inside a template stays in the body.
+    """
+    tokens: list[tuple[str, str]] = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c.isspace():
+            i += 1
+        elif src.startswith("//", i):
+            end = src.find("\n", i)
+            i = n if end < 0 else end
+        elif src.startswith("/*", i):
+            end = src.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        elif c in "\"'`":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            tokens.append(("string", src[i + 1 : j]))
+            i = j + 1
+        elif c == "/" and _regex_allowed(tokens):
+            j, in_class = i + 1, False
+            while j < n and (in_class or src[j] != "/"):
+                if src[j] == "\\":
+                    j += 1
+                elif src[j] == "[":
+                    in_class = True
+                elif src[j] == "]":
+                    in_class = False
+                j += 1
+            k = j + 1
+            while k < n and src[k].isalpha():
+                k += 1
+            tokens.append(("regex", src[i + 1 : j]))
+            i = k
+        elif c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit()):
+            match = _NUMBER.match(src, i)
+            assert match is not None
+            tokens.append(("number", match.group(0)))
+            i = match.end()
+        elif c.isalpha() or c in "_$":
+            j = i + 1
+            while j < n and (src[j].isalnum() or src[j] in "_$"):
+                j += 1
+            tokens.append(("ident", src[i:j]))
+            i = j
+        else:
+            tokens.append(("punct", c))
+            i += 1
+    return tokens
+
+
+def _regex_allowed(tokens: list[tuple[str, str]]) -> bool:
+    if not tokens:
+        return True
+    kind, text = tokens[-1]
+    if kind == "punct":
+        return text in _REGEX_PRECEDERS
+    return kind == "ident" and text in _REGEX_KEYWORDS
+
+
+def js_strings(src: str) -> list[str]:
+    return [text for kind, text in js_tokens(src) if kind == "string"]
+
+
+_TIMING_CONSTANT = re.compile(r"^[A-Z][A-Z0-9_]*_(?:MS|PX)$")
+
+
+def stray_numbers(src: str) -> list[str]:
+    """Numeric literals other than 0 and 1 that are not the value of a `NAME_MS` or `NAME_PX` constant."""
+    tokens = js_tokens(src)
+    bad = []
+    for index, (kind, text) in enumerate(tokens):
+        if kind != "number" or text in ("0", "1"):
+            continue
+        named = (
+            index >= 2
+            and tokens[index - 1] == ("punct", "=")
+            and tokens[index - 2][0] == "ident"
+            and bool(_TIMING_CONSTANT.match(tokens[index - 2][1]))
+        )
+        if not named:
+            bad.append(text)
+    return bad
+
+
+_PROSE = re.compile(r"(?<![\w.#:(,-])[A-Za-z]{2,}\s+[A-Za-z]{2,}(?![\w.#:),-])")
+
+
+def prose_strings(src: str) -> list[str]:
+    """String literals that read as an English phrase: two plain words in a row. "use strict" is a directive."""
+    return [s for s in js_strings(src) if s != "use strict" and _PROSE.search(s)]
+
+
+def test_js_tokenizer_handles_strings_comments_regexes_and_numbers() -> None:
+    src = 'var A_MS = 10; // "hidden 9"\n/* "also 8" */ var s = \'a "b" c1\'; var r = /["\']\\d+/g; var d = 6 / 3; var t = `x${1}y`;'
+    tokens = js_tokens(src)
+    assert [t for k, t in tokens if k == "string"] == ['a "b" c1', "x${1}y"]
+    assert [t for k, t in tokens if k == "regex"] == ["[\"']\\d+"]
+    # The number inside the template body is part of the string, so it is not a number token.
+    assert [t for k, t in tokens if k == "number"] == ["10", "6", "3"]
+    assert stray_numbers("var X_MS = 10; var Y_PX = 6; var z = 3; a[0] = 1;") == ["3"]
+    assert stray_numbers("var CLOSED = -1; var T_MS = 2500;") == []
+    assert prose_strings('var a = "Show all of them"; var b = "Step "; var c = "a, button, summary"; var d = "use strict"; var e = "li.grave x";') == ["Show all of them"]
+
+
+FORBIDDEN_RUNTIME_NAMES = (
+    "fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "localStorage", "sessionStorage",
+    "indexedDB", "document.cookie", "Reliquary.api",
+)
+
+
+def exempt_guide_strings() -> set[str]:
+    """Strings that are allowed in the page because an earlier requirement fixes them there.
+
+    The honest statement (Requirement 16.1), the Status labels, the badge and comparison texts and the
+    scope note belong to the pre-guide page. Glossary terms and glosses are the static terms and heading
+    glosses of Requirements 27.37 and 27.42. The definitions are not exempt.
+    """
+    exempt = {view.HONEST_STATEMENT, view.VERIFICATION_SCOPE_NOTE, view.EXPORT_BANNER_TEXT}
+    exempt |= {view.status_view(s)["label"] for s in manifest_mod.Status}
+    exempt |= {view.HEAD_LABEL_IDENTICAL, view.HEAD_LABEL_DIFFERS, view.HEAD_LABEL_NOT_COMPARED, view.HEAD_LABEL_NOT_GIT_RESET}
+    exempt |= {view.verified_badge(v).text for v in (True, False, None)}
+    exempt |= {g.term for g in view.GLOSSARY} | {g.gloss for g in view.GLOSSARY}
+    return exempt
+
+
+def sample_guide_detail() -> dict:
+    """A synthetic qualifying detail, so a Story exists to take its constant copy from."""
+    return {
+        "event_id": "ev1",
+        "created_at": "2026-01-01T00:00:00Z",
+        "command": "git reset --hard",
+        "pattern_ids": ["git_reset_hard"],
+        "status": {"value": "PROTECTED", "label": "PROTECTED"},
+        "candidate_count": 2,
+        "captured_count": 2,
+        "skipped_count": 0,
+        "captured_files": [{"path": "p/a.txt", "size": 9, "digest": "ab" * 32}, {"path": "p/b.txt", "size": 1, "digest": "cd" * 32}],
+        "restore_records": [
+            {
+                "restore_id": "rs1",
+                "created_at": "2026-01-01T00:00:05Z",
+                "overwrite": False,
+                "replace_committed": True,
+                "entries": [{"path": p, "outcome": "restored_verified", "verified": True} for p in ("p/a.txt", "p/b.txt")],
+            }
+        ],
+    }
+
+
+def guide_constants() -> list[str]:
+    """Every constant sentence or phrase of the Guide_Data, longer than 12 characters, minus the exempt ones."""
+    guide = view.guide_data([sample_guide_detail()])
+    assert guide["story"] is not None
+    recorded = {"git reset --hard", "p/a.txt", "p/b.txt", "ab" * 32, "cd" * 32, "ev1", "rs1"}
+    # The Glossary definitions are Guide_Data constants too. Only the exempt terms and glosses are removed.
+    found = {s for s in string_leaves(guide) if len(s) > 12 and " " in s}
+    runs = {view.plain(r) for r in _all_run_lists(guide)}
+    found |= {s for s in runs if len(s) > 12 and " " in s}
+    return sorted(found - exempt_guide_strings() - recorded)
+
+
+def _all_run_lists(node: Any) -> Iterator[list[dict]]:
+    if isinstance(node, list):
+        if node and all(isinstance(i, dict) and isinstance(i.get("t"), str) for i in node):
+            yield node
+        else:
+            for item in node:
+                yield from _all_run_lists(item)
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _all_run_lists(value)
+
+
+def html_copy_text() -> str:
+    """index.html without its comment block and its page title, with entities decoded."""
+    page = re.sub(r"<!--.*?-->", "", INDEX_HTML.read_text(encoding="utf-8"), flags=re.DOTALL)
+    page = re.sub(r"<title>.*?</title>", "", page, flags=re.DOTALL)
+    return _html.unescape(page)
+
+
+def css_copy_text() -> str:
+    return _strip_css_comments(THEME_CSS.read_text(encoding="utf-8"))
+
+
+def js_copy_text(path: Path) -> str:
+    """The string literals of one script, one per line. Comments hold no copy that is shown."""
+    return "\n".join(js_strings(path.read_text(encoding="utf-8")))
+
+
+def files_holding(constants: list[str]) -> list[tuple[str, str]]:
+    texts = {"index.html": html_copy_text(), "css/theme.css": css_copy_text()}
+    for path in sorted((STATIC_ROOT / "js").glob("*.js")):
+        texts[f"js/{path.name}"] = js_copy_text(path)
+    return [(name, c) for c in constants for name, text in texts.items() if c in text]
+
+
+# Feature: crypt-dashboard, Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+# **Validates: Requirements 27.3, 27.33, 27.51**
+def test_no_guide_constant_longer_than_12_characters_is_written_in_the_page_scripts_or_css() -> None:
+    constants = guide_constants()
+    assert len(constants) >= 40, "the check covers the intro, strip, Story, Glossary definitions and footer"
+    assert any("Replay of the real recorded result" in c for c in constants)
+    assert any(g.definition in constants for g in view.GLOSSARY)
+    assert files_holding(constants) == []
+
+
+# Feature: crypt-dashboard, Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+def test_scanner_finds_a_constant_planted_in_each_kind_of_file() -> None:
+    constants = guide_constants()
+    planted = constants[0]
+    assert planted in html_copy_text() + "\n" + planted
+    assert [c for c in [planted] if c in _html.unescape(f"<p>{_html.escape(planted)}</p>")] == [planted]
+    assert [c for c in [planted] if c in "\n".join(js_strings(f'var a = "{planted}";'))] == [planted]
+    assert [c for c in [planted] if c in "\n".join(js_strings(f'/* "{planted}" */ var a = 1;'))] == []
+    assert [c for c in [planted] if c in _strip_css_comments(f'a::after {{ content: "{planted}"; }}')] == [planted]
+    assert [c for c in [planted] if c in _strip_css_comments(f"/* {planted} */ a {{ color: red; }}")] == []
+
+
+# Feature: crypt-dashboard, Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+@pytest.mark.parametrize("name", ["story.js", "terms.js"])
+def test_story_and_terms_scripts_have_no_network_storage_or_cookie_access(name: str) -> None:
+    source = (STATIC_ROOT / "js" / name).read_text(encoding="utf-8")
+    for word in FORBIDDEN_RUNTIME_NAMES:
+        assert word not in source, (name, word)
+    # The scan reads the raw text, so a name written in a comment would fail it too.
+    assert all(word in f"/* {word} */" for word in FORBIDDEN_RUNTIME_NAMES)
+
+
+# Feature: crypt-dashboard, Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+@pytest.mark.parametrize("name", ["story.js", "terms.js"])
+def test_story_and_terms_scripts_have_no_digit_in_a_string_and_only_named_numeric_constants(name: str) -> None:
+    source = (STATIC_ROOT / "js" / name).read_text(encoding="utf-8")
+    literals = js_strings(source)
+    assert len(literals) >= 20
+    assert [s for s in literals if re.search(r"\d", s)] == []
+    assert stray_numbers(source) == []
+    # The named constants are there and are the only numbers above 1.
+    numbers = [t for k, t in js_tokens(source) if k == "number"]
+    assert any(n not in ("0", "1") for n in numbers)
+
+
+# Feature: crypt-dashboard, Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+def test_story_script_holds_the_words_step_and_of_and_no_other_sentence() -> None:
+    source = (STATIC_ROOT / "js" / "story.js").read_text(encoding="utf-8")
+    literals = js_strings(source)
+    assert "Step " in literals and " of " in literals
+    assert prose_strings(source) == []
+    # Words that start with a capital letter in any string literal: only the counter word.
+    capitalised = {w for s in literals for w in re.findall(r"(?<![\w.#-])[A-Z][a-z]+", s)}
+    assert capitalised == {"Step"}
+    terms = (STATIC_ROOT / "js" / "terms.js").read_text(encoding="utf-8")
+    assert prose_strings(terms) == []
+    # The one capitalised word of terms.js is the key name "Escape", not a sentence.
+    assert {w for s in js_strings(terms) for w in re.findall(r"(?<![\w.#-])[A-Z][a-z]+", s)} == {"Escape"}
+
+
+# Feature: crypt-dashboard, Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+@PBT
+@given(
+    words=st.lists(st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=2, max_size=8), min_size=2, max_size=5),
+    digit=st.sampled_from(list("0123456789")),
+    name=st.sampled_from(["fetch", "localStorage", "document.cookie", "sendBeacon", "Reliquary.api"]),
+)
+def test_positive_control_the_script_checks_flag_prose_digits_numbers_and_network_names(words: list[str], digit: str, name: str) -> None:
+    sentence = " ".join(words)
+    assert prose_strings(f'var a = "{sentence}";') == [sentence]
+    assert prose_strings(f'var a = "{words[0]}";') == []
+    assert [s for s in js_strings(f'var a = "n{digit}";') if re.search(r"\d", s)] == [f"n{digit}"]
+    assert stray_numbers(f"var a = 2{digit};") == [f"2{digit}"] and stray_numbers(f"var A_MS = 2{digit};") == []
+    # The forbidden-name scan is a plain substring test over the raw source.
+    assert name in f"x = {name}(1);" and name not in "x = 1;"
+
+
+# ---------------------------------------------------------------------------
+# Property 115: the term, story and scope state machines are implemented as specified
+#
+# Token presence only. What the code does when it runs is covered by the manual review of task 15.31
+# and is not claimed as tested here.
+# ---------------------------------------------------------------------------
+
+
+def listener_calls(src: str) -> list[tuple[str, bool]]:
+    """(event name, capture) of every addEventListener("name", ..., [true]) call, from the token stream."""
+    tokens = js_tokens(src)
+    found: list[tuple[str, bool]] = []
+    for i, (kind, text) in enumerate(tokens):
+        if not (kind == "ident" and text == "addEventListener"):
+            continue
+        if i + 2 >= len(tokens) or tokens[i + 1] != ("punct", "(") or tokens[i + 2][0] != "string":
+            continue
+        depth, j = 1, i + 2
+        while j + 1 < len(tokens) and depth > 0:
+            j += 1
+            if tokens[j] == ("punct", "("):
+                depth += 1
+            elif tokens[j] == ("punct", ")"):
+                depth -= 1
+        capture = tokens[j - 1] == ("ident", "true") and tokens[j - 2] == ("punct", ",")
+        found.append((tokens[i + 2][1], capture))
+    return found
+
+
+def code_of(name: str) -> str:
+    """The script with comments removed, whitespace squashed to single spaces."""
+    return squash(strip_js_comments((STATIC_ROOT / "js" / name).read_text(encoding="utf-8")))
+
+
+def function_body(name: str, function: str) -> str:
+    return squash(js_functions((STATIC_ROOT / "js" / name).read_text(encoding="utf-8"))[function])
+
+
+def test_listener_scanner_reads_event_names_and_the_capture_flag() -> None:
+    src = 'a.addEventListener("click", f); document.addEventListener("keydown", function (e) { g(); }, true); w.addEventListener("scroll", p, true);'
+    assert listener_calls(src) == [("click", False), ("keydown", True), ("scroll", True)]
+    assert listener_calls('x.addEventListener("keydown", function () { return [1, true]; });') == [("keydown", False)]
+
+
+# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
+# **Validates: Requirements 27.10, 27.21, 27.22, 27.23, 27.24, 27.25, 27.34, 27.38, 27.40, 27.43, 27.44, 27.45, 27.48**
+def test_terms_js_has_a_listener_for_every_open_and_close_transition() -> None:
+    src = (STATIC_ROOT / "js" / "terms.js").read_text(encoding="utf-8")
+    calls = listener_calls(src)
+    for event in ("pointerenter", "pointerleave", "focus", "blur", "click"):
+        assert (event, False) in calls, event
+    # Escape closes the popover first, so an enclosing dialog stays open: capture phase.
+    assert ("keydown", True) in calls and ("keydown", False) not in calls
+    assert ("pointerdown", True) in calls, "a click outside closes it"
+    escape = function_body("terms.js", "wirePage")
+    assert '"Escape"' in escape and "stopPropagation()" in escape and "preventDefault()" in escape
+    # Hover and focus open it, leaving closes it unless it is pinned or the pointer is over it.
+    controls = function_body("terms.js", "control")
+    assert "openPopover(button, false)" in controls and "openPopover(button, true)" in controls
+    assert "overControl" in controls and "scheduleLeave()" in controls
+    page = function_body("terms.js", "wirePage")
+    assert "overPopover = true" in page and "overPopover = false" in page
+
+
+# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
+def test_terms_js_sets_aria_state_and_places_the_popover_inside_a_dialog() -> None:
+    code = code_of("terms.js")
+    assert 'setAttribute("aria-expanded", "true")' in code and 'setAttribute("aria-expanded", "false")' in code
+    assert 'setAttribute("aria-describedby", "gloss-def-" + key)' in code
+    assert 'byId("gloss-def-" + key)' in code
+    assert 'button.type = "button"' in code and 'button.className = "term-btn"' in code
+    # The popover moves into the nearest dialog, so it shows above the backdrop.
+    opened = function_body("terms.js", "openPopover")
+    assert 'control.closest("dialog")' in opened and "host.appendChild(pop)" in opened
+    assert "pop.hidden = false" in opened and "pop.hidden = true" in function_body("terms.js", "closePopover")
+    # A dialog that closes takes its popover with it.
+    assert 'document.addEventListener("close", closePopover, true)' in code
+
+
+# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
+def test_terms_js_never_places_a_control_inside_a_link_button_summary_option_or_label() -> None:
+    code = code_of("terms.js")
+    assert 'var FORBIDDEN = "a, button, summary, option, label";' in code
+    assert "span.closest(FORBIDDEN)" in function_body("terms.js", "upgrade")
+    assert "element.closest(FORBIDDEN)" in function_body("terms.js", "wrapWord")
+    # Both entry points that make a control check the container first.
+    assert function_body("terms.js", "upgrade").index("closest(FORBIDDEN)") < function_body("terms.js", "upgrade").index("control(key")
+    assert function_body("terms.js", "wrapWord").index("closest(FORBIDDEN)") < function_body("terms.js", "wrapWord").index("control(key")
+
+
+# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
+def test_story_js_names_every_transition_and_wires_each_control_once() -> None:
+    src = (STATIC_ROOT / "js" / "story.js").read_text(encoding="utf-8")
+    functions = js_functions(src)
+    for transition in ("start", "next", "back", "close", "replay"):
+        assert transition in functions, transition
+    init = function_body("story.js", "init")
+    for control, handler in (
+        ("try-demo", "start"), ("story-next", "next"), ("story-back", "back"),
+        ("story-close", "close"), ("story-replay-button", "replay"),
+    ):
+        assert f'byId("{control}").addEventListener("click", {handler});' in init, control
+    # Nothing is wired for a missing or malformed Story.
+    assert init.index("if (data === null) return;") < init.index('addEventListener("click"')
+    assert "R.story = { init: init, open: start, close: close, go: go };" in code_of("story.js")
+    # Closed is a state of its own, and Next and Back never leave the range of steps.
+    assert "var CLOSED = -1;" in code_of("story.js")
+    assert "index < all.length - 1" in function_body("story.js", "next") and "index > 0" in function_body("story.js", "back")
+
+
+# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
+def test_story_js_disables_back_and_next_by_index_and_moves_focus_after_each_render() -> None:
+    render = function_body("story.js", "render")
+    assert 'byId("story-back").disabled = index === 0;' in render
+    assert 'byId("story-next").disabled = index === all.length - 1;' in render
+    # The focus goes to the Step_Heading, after the body and the buttons are in place.
+    assert 'var heading = byId("story-step-heading");' in render
+    assert render.index("heading.focus(") > render.index("byId(\"story-next\").disabled") > render.index("runsInto(heading")
+    assert "heading.focus({ preventScroll: true });" in render
+    # Every path to a shown step goes through render.
+    assert "render();" in function_body("story.js", "go")
+    # Close returns the focus to the Try_Button and removes the highlight.
+    closing = function_body("story.js", "close")
+    assert 'byId("try-demo")' in closing and "button.focus()" in closing and "clearHighlight()" in closing
+    assert 'byId("story").hidden = true;' in closing
+
+
+# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
+def test_story_js_builds_the_live_text_and_reads_the_motion_query_before_any_timer() -> None:
+    render = function_body("story.js", "render")
+    assert 'byId("story-counter").textContent = "Step " + (index + 1) + " of " + all.length;' in render
+    assert 'announce("Step " + (index + 1) + " of " + all.length + ": " + plain(step.heading));' in render
+    code = code_of("story.js")
+    assert 'global.matchMedia("(prefers-reduced-motion: reduce)").matches' in function_body("story.js", "reducedMotion")
+    replay = function_body("story.js", "replay")
+    assert "var reduce = reducedMotion();" in replay
+    assert replay.index("reducedMotion()") < replay.index("later(") and "setTimeout" not in replay
+    assert replay.index("if (reduce) {") < replay.index("later(")
+    # Under reduced motion every row is added at once and the ghost stays (static).
+    assert "finishReplay(true);" in replay and "finishReplay(false);" in replay
+    # Every scrollIntoView call passes a behavior that comes from the query.
+    calls = re.findall(r"scrollIntoView\(([^;]*)\);", code)
+    assert len(calls) == 3 and all("behavior: scrollBehavior()" in c for c in calls), calls
+    assert 'reducedMotion() ? "auto" : "smooth"' in function_body("story.js", "scrollBehavior")
+    # Timers are collected, so close and a new step cancel them.
+    assert "cancelTimers();" in function_body("story.js", "close") and "cancelTimers();" in function_body("story.js", "render")
+
+
+# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
+def test_app_js_scope_filter_toggle_and_story_init_rules() -> None:
+    app = code_of("app.js")
+    # A non-empty Status choice leaves the story scope.
+    change = app[app.index('byId("status-filter").addEventListener("change"') :]
+    assert 'if (state.filter !== "") state.scope = "all";' in change[:400]
+    # The toggle switches the scope, clears the filter and reloads.
+    toggle = app[app.index('byId("scope-toggle").addEventListener("click"') :][:400]
+    assert 'state.scope = state.scope === "story" ? "all" : "story";' in toggle
+    assert 'state.filter = "";' in toggle and "loadList();" in toggle
+    # The toggle is hidden outside Export_Mode, and for a Story without scope texts.
+    update = function_body("app.js", "updateScopeToggle")
+    assert 'state.mode === "export"' in update and "button.hidden = !usable;" in update
+    # The default scope is the Story only when the data has one, and Live_Mode keeps "all".
+    guide = function_body("app.js", "startGuide")
+    assert 'if (state.mode !== "export") return;' in guide
+    assert guide.index('state.mode !== "export"') < guide.index("R.story.init(state.story)")
+    assert 'state.scope = state.scopeData !== null ? "story" : "all";' in guide
+    assert app.count("R.story.init(") == 1 and "scope: \"all\"" in app
+    # The count text of the story scope and of each Status come from the data, by key.
+    counting = function_body("app.js", "scopeCountText")
+    assert 'state.mode !== "export"' in counting
+    assert 'state.scope === "story" ? "story" : state.filter === "" ? "all" : state.filter' in counting
+    # A Story Grave missing from the list never leaves an empty list under a Story count.
+    assert 'state.scope = "all";' in app[app.index("shown.length === 0") - 120 : app.index("shown.length === 0") + 200]
+
+
+# Feature: crypt-dashboard, Property 115: The term, story and scope state machines are implemented as specified
+@PBT
+@given(
+    event=st.sampled_from(["click", "keydown", "focus", "blur", "pointerenter", "pointerleave", "pointerdown", "scroll"]),
+    capture=st.booleans(),
+    handler=st.sampled_from(["f", "function () { go(); }", "function (e) { if (e.key) { h(); } }"]),
+)
+def test_positive_control_the_listener_scanner_sees_each_event_and_its_capture_flag(event: str, capture: bool, handler: str) -> None:
+    flag = ", true" if capture else ""
+    assert listener_calls(f'node.addEventListener("{event}", {handler}{flag});') == [(event, capture)]
+    # Presence checks on the real files fail when a token is removed.
+    src = (STATIC_ROOT / "js" / "terms.js").read_text(encoding="utf-8")
+    assert ("keydown", True) in listener_calls(src)
+    assert ("keydown", True) not in listener_calls(src.replace('"keydown"', '"keyup"'))
+
+
+# ---------------------------------------------------------------------------
+# Property 116: new CSS respects motion, target size and reflow
+# ---------------------------------------------------------------------------
+
+
+class CssRule:
+    """One rule with its enclosing at-rules, its selector list and its declarations."""
+
+    def __init__(self, stack: tuple[str, ...], selectors: list[str], decls: dict[str, str]) -> None:
+        self.stack = stack
+        self.selectors = selectors
+        self.decls = decls
+
+
+def parse_css(css: str) -> list[CssRule]:
+    """Brace-matching CSS parser. A block that holds only declarations is a rule, any other block is an at-rule."""
+    css = _strip_css_comments(css)
+    rules: list[CssRule] = []
+
+    def block_end(start: int) -> int:
+        depth = 0
+        for i in range(start, len(css)):
+            if css[i] == "{":
+                depth += 1
+            elif css[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    return i
+        raise AssertionError("unbalanced braces in CSS")
+
+    def walk(text: str, stack: tuple[str, ...]) -> None:
+        i = 0
+        while i < len(text):
+            open_at = text.find("{", i)
+            if open_at < 0:
+                break
+            prelude = squash(text[i:open_at])
+            depth, j = 0, open_at
+            while j < len(text):
+                if text[j] == "{":
+                    depth += 1
+                elif text[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            assert depth == 0, "unbalanced braces in CSS"
+            body = text[open_at + 1 : j]
+            if "{" in body:
+                walk(body, stack + (prelude,))
+            else:
+                decls: dict[str, str] = {}
+                for part in body.split(";"):
+                    if ":" in part:
+                        name, value = part.split(":", 1)
+                        decls[squash(name).lower()] = squash(value)
+                rules.append(CssRule(stack + ((prelude,) if prelude.startswith("@") else ()), [squash(s) for s in prelude.split(",")] if not prelude.startswith("@") else [], decls))
+            i = j + 1
+
+    walk(css, ())
+    return rules
+
+
+def css_length_px(value: str) -> float | None:
+    """A length in CSS pixels for px, rem and em values, or None for anything else."""
+    match = re.fullmatch(r"(-?[0-9]*\.?[0-9]+)(px|rem|em)", value.strip())
+    if match is None:
+        return None
+    return float(match.group(1)) * (1 if match.group(2) == "px" else 16)
+
+
+def declarations_for(rules: list[CssRule], *selectors: str) -> list[CssRule]:
+    return [r for r in rules if any(s in r.selectors for s in selectors)]
+
+
+MOTION_PROPS = re.compile(r"^(?:animation(?:-[a-z-]+)?|transition(?:-[a-z-]+)?|scroll-behavior)$")
+
+
+def unguarded_motion(rules: list[CssRule]) -> list[str]:
+    """Rules with animation, transition, scroll-behavior or @keyframes outside the no-preference block."""
+    bad = []
+    for rule in rules:
+        guarded = any(s.lower() == MOTION_GUARD for s in rule.stack)
+        keyframes = any(re.match(r"@(?:-[a-z]+-)?keyframes\b", s) for s in rule.stack)
+        if keyframes and not guarded:
+            bad.append("keyframes: " + " | ".join(rule.stack))
+        for prop in rule.decls:
+            if MOTION_PROPS.match(prop) and not guarded:
+                bad.append(f"{', '.join(rule.selectors)}: {prop}")
+    return bad
+
+
+def test_css_parser_reads_nested_blocks_selector_lists_and_lengths() -> None:
+    rules = parse_css("a, b { color: red; min-width: 2.75rem } @media (max-width: 40rem) { .x { grid-template-columns: minmax(0, 1fr); } } @keyframes k { from { opacity: 0 } }")
+    assert [r.selectors for r in rules] == [["a", "b"], [".x"], ["from"]]
+    assert rules[1].stack == ("@media (max-width: 40rem)",) and rules[1].decls == {"grid-template-columns": "minmax(0, 1fr)"}
+    assert rules[2].stack == ("@keyframes k",)
+    assert css_length_px("44px") == 44 and css_length_px("2.75rem") == 44 and css_length_px("100%") is None
+
+
+# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow
+# **Validates: Requirements 27.14, 27.34, 27.47, 27.48, 27.54**
+def test_every_animation_transition_keyframes_and_scroll_behavior_is_inside_the_no_preference_block() -> None:
+    rules = parse_css(THEME_CSS.read_text(encoding="utf-8"))
+    assert unguarded_motion(rules) == []
+    guarded = [r for r in rules if any(s.lower() == MOTION_GUARD for s in r.stack)]
+    # The guide adds motion for the ghost of the replay, the popover and the term underline, all guarded.
+    guarded_selectors = {s for r in guarded for s in r.selectors}
+    assert {".story-ghost-slot .ghost", ".term-popover", ".term-btn"} <= guarded_selectors
+    assert any(any(s.startswith("@keyframes") for s in r.stack) for r in guarded)
+    assert not any(prop == "scroll-behavior" for r in rules for prop in r.decls) or all(
+        any(s.lower() == MOTION_GUARD for s in r.stack) for r in rules if "scroll-behavior" in r.decls
+    )
+    # The existing structural scan agrees.
+    outside, bad, count = scan_css_motion(THEME_CSS.read_text(encoding="utf-8"))
+    assert outside == [] and bad == [] and count > 0
+
+
+# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow
+def test_new_controls_are_at_least_44_px_in_both_directions_at_every_width() -> None:
+    rules = parse_css(THEME_CSS.read_text(encoding="utf-8"))
+    controls = {
+        "#try-demo": ("#try-demo",),
+        "story buttons": (".story .btn",),
+        "#scope-toggle": ("#scope-toggle",),
+        ".term-btn hit area": (".term-btn::after",),
+    }
+    for name, selectors in controls.items():
+        found = declarations_for(rules, *selectors)
+        assert found, name
+        heights = [css_length_px(r.decls["min-height"]) for r in found if "min-height" in r.decls]
+        widths = [css_length_px(r.decls["min-width"]) for r in found if "min-width" in r.decls]
+        assert heights and widths, f"{name} declares min-height and min-width"
+        # Every declaration of a minimum, in any media query, keeps at least 44 px.
+        assert all(h is not None and h >= 44 for h in heights), (name, heights)
+        assert all(w is not None and w >= 44 for w in widths), (name, widths)
+    # The hit area belongs to the button: a positioned pseudo-element centered on it.
+    base = {k: v for r in declarations_for(rules, ".term-btn") for k, v in r.decls.items()}
+    after = {k: v for r in declarations_for(rules, ".term-btn::after") for k, v in r.decls.items()}
+    assert base["position"] == "relative" and after["position"] == "absolute" and after["content"] == '""'
+    # The Story buttons are .btn elements inside .story: the page really has them there.
+    page = html_without_comments()
+    for element_id in ("story-close", "story-back", "story-next", "story-replay-button"):
+        assert re.search(rf'<button id="{element_id}"[^>]*class="btn', page), element_id
+
+
+# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow
+def test_the_strip_is_one_column_at_or_below_40rem_and_three_columns_above() -> None:
+    rules = parse_css(THEME_CSS.read_text(encoding="utf-8"))
+    base = [r for r in declarations_for(rules, ".how-strip") if not r.stack]
+    assert base and base[0].decls["display"] == "grid" and base[0].decls["grid-template-columns"].startswith("repeat(3,")
+    narrow = []
+    for rule in declarations_for(rules, ".how-strip"):
+        for at in rule.stack:
+            match = re.fullmatch(r"@media \(max-width: ([0-9.]+)rem\)", at)
+            if match and float(match.group(1)) >= 40:
+                narrow.append(rule)
+    assert narrow, "a max-width media query of at least 40rem makes the strip one column"
+    assert all(r.decls["grid-template-columns"] in ("minmax(0, 1fr)", "1fr") for r in narrow)
+    # The same query stacks the other new rows: figures, story nav and scope row.
+    stacked = {s for r in narrow_media(rules) for s in r.selectors}
+    assert {".story-nav", ".list-count-row", ".words-list", "#try-demo", "#scope-toggle"} <= stacked
+
+
+def narrow_media(rules: list[CssRule]) -> list[CssRule]:
+    found = []
+    for rule in rules:
+        for at in rule.stack:
+            match = re.fullmatch(r"@media \(max-width: ([0-9.]+)rem\)", at)
+            if match and float(match.group(1)) >= 40:
+                found.append(rule)
+    return found
+
+
+# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow
+def test_new_text_containers_can_shrink_and_wrap_and_the_ghost_slot_is_fixed() -> None:
+    rules = parse_css(THEME_CSS.read_text(encoding="utf-8"))
+
+    def merged(*selectors: str) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for rule in declarations_for(rules, *selectors):
+            if not any(s.startswith("@media") for s in rule.stack):
+                out.update(rule.decls)
+        return out
+
+    # overflow-wrap is inherited, so a rule on `.story > *` or `.story-body > *` covers what sits below it.
+    story_children = merged(".story > *", ".story-body > *")
+    assert story_children.get("min-width") == "0" and story_children.get("overflow-wrap") == "anywhere"
+    containers = {
+        ".how-step": (".how-step",),
+        ".story-card": (".story-card", ".story-body > *"),
+        ".story-block": (".story-block", ".story-body > *"),
+        ".story-part": (".story-part",),
+        ".story-fact": (".story-fact",),
+        ".story-file": (".story-file",),
+        ".replay-row": (".replay-row",),
+        ".gloss-item": (".gloss-item",),
+        ".install-step": (".install-step",),
+        ".list-count": (".list-count-row .list-count",),
+        ".term-popover": (".term-popover",),
+    }
+    inherits_from_story = {".story-part", ".story-fact"}
+    for name, selectors in containers.items():
+        got = merged(*selectors)
+        assert got.get("min-width") == "0", name
+        if name in inherits_from_story:
+            assert story_children.get("overflow-wrap") == "anywhere"
+        elif name != ".list-count":
+            assert got.get("overflow-wrap") == "anywhere", name
+    plaque = merged(".site-header.plaque > *")
+    assert plaque.get("min-width") == "0" and plaque.get("overflow-wrap") == "anywhere"
+    for name in (".footer-line", ".cmd", ".cmd-note", ".story-result", ".story-code"):
+        assert merged(name).get("overflow-wrap") == "anywhere", name
+    # The ghost slot has a fixed height and hides its overflow, so the page never shifts.
+    ghost = merged(".story-ghost-slot")
+    assert css_length_px(ghost["height"]) is not None and ghost["overflow"] == "hidden"
+    assert ghost.get("pointer-events") == "none"
+    # Body text is at least 1rem (Requirement 27.47) in the new text rules.
+    for name in (".story-text", ".story-result", ".intro-subline", ".intro-recorded", ".how-body", ".term-popover", ".story-tag"):
+        size = merged(name).get("font-size")
+        assert size is None or (css_length_px(size) or 16) >= 16, (name, size)
+
+
+# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow
+def test_css_has_no_data_url_and_no_external_url() -> None:
+    css = THEME_CSS.read_text(encoding="utf-8")
+    assert not re.search(r"url\(\s*['\"]?(?:data:|https?:|//)", css, re.IGNORECASE)
+    assert "data:" not in css and "http://" not in css and "https://" not in css
+    assert "@import" not in css
+
+
+# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow
+@PBT
+@given(
+    prop=st.sampled_from(["animation", "animation-name", "transition", "transition-duration", "scroll-behavior"]),
+    guarded=st.booleans(),
+    selector=st.sampled_from([".a", "#b", ".c .d", "html"]),
+)
+def test_positive_control_the_motion_scan_flags_exactly_the_unguarded_rules(prop: str, guarded: bool, selector: str) -> None:
+    rule = f"{selector} {{ {prop}: x 1s; color: red; }}"
+    css = f"{MOTION_GUARD} {{ {rule} }}" if guarded else rule
+    flagged = unguarded_motion(parse_css(css))
+    assert (flagged == []) is guarded
+    # A keyframes block outside the guard is flagged and inside it is not.
+    frames = "@keyframes k { from { opacity: 0 } to { opacity: 1 } }"
+    assert unguarded_motion(parse_css(f"{MOTION_GUARD} {{ {frames} }}")) == []
+    assert unguarded_motion(parse_css(frames)) != []
+
+
+# Feature: crypt-dashboard, Property 116: New CSS respects motion, target size and reflow
+@PBT
+@given(size=st.integers(1, 80), unit=st.sampled_from(["px", "rem"]))
+def test_positive_control_a_hit_area_below_44_px_is_detected(size: int, unit: str) -> None:
+    value = f"{size}{unit}"
+    px = css_length_px(value)
+    assert px is not None
+    assert (px >= 44) is (size >= 44 if unit == "px" else size * 16 >= 44)
+
+
+# ---------------------------------------------------------------------------
+# Property 117: new color pairs meet contrast
+# ---------------------------------------------------------------------------
+
+GUIDE_CSS_START = "/* First-time visitor guide (task 15"
+GUIDE_CSS_END = "/* Narrow screens and large text"
+
+TEXT_MIN = 4.5
+BOUNDARY_MIN = 3.0
+BODY_BG = "--body-bg"  # the literal background-color of the body rule, read from theme.css
+
+
+def guide_css_rules() -> list[CssRule]:
+    """The rules that task 15 added to the base style, without the motion guard at the end of the file."""
+    css = THEME_CSS.read_text(encoding="utf-8")
+    return parse_css(css[css.index(GUIDE_CSS_START) : css.index(GUIDE_CSS_END)])
+
+
+def color_tokens() -> dict[str, tuple[int, int, int]]:
+    """Every hex custom property of :root, plus the body background as `--body-bg`."""
+    tokens = dict(palette())
+    body = re.search(r"\nbody\s*\{[^}]*?background-color:\s*(#[0-9a-fA-F]{6})", THEME_CSS.read_text(encoding="utf-8"))
+    assert body, "body background-color not found"
+    tokens[BODY_BG] = tuple(int(body.group(1)[i : i + 2], 16) for i in (1, 3, 5))  # type: ignore[assignment]
+    return tokens
+
+
+#: Every text pair the new rules use: (foreground token, background token) with the name of the use.
+TEXT_PAIRS: dict[tuple[str, str], str] = {
+    ("--parchment-text", "--stone-slab"): "plaque text and story text on the slab",
+    ("--parchment-muted", "--stone-slab"): "muted text on the slab",
+    ("--parchment-text", "--stone-well"): "step title on the well",
+    ("--parchment-muted", "--stone-well"): "muted text on the well",
+    ("--parchment-muted", "--stone-bg"): "footer lines and install notes on the page",
+    ("--parchment-text", "--stone-raised"): "popover text on the raised stone",
+    ("--candle-partial", "--stone-slab"): "brand line on the slab",
+    ("--on-accent", "--candle-partial"): "story tag text on its fill",
+}
+
+#: Boundaries, icons and focus indicators: (token, surface) at least 3 to 1. The surfaces are the
+#: stones a boundary has on its two sides.
+BOUNDARY_PAIRS: dict[tuple[str, str], str] = {}
+for _surface in ("--stone-bg", "--stone-slab", "--stone-well", "--stone-raised", BODY_BG):
+    BOUNDARY_PAIRS[("--stone-edge", _surface)] = "plaque, panel, card and popover boundaries"
+for _surface in ("--stone-bg", "--stone-slab", "--stone-well", "--stone-raised", "--stone-slab-red"):
+    BOUNDARY_PAIRS[("--candle-partial", _surface)] = "term underline, term ring and story highlight outline"
+for _surface in ("--stone-bg", "--stone-slab", "--stone-well", "--stone-raised", "--stone-slab-red"):
+    BOUNDARY_PAIRS[("--focus-ring", _surface)] = "focus ring"
+
+#: The stone each new text rule sits on, when the rule has no background of its own.
+TEXT_SURFACE_OF: dict[str, str] = {
+    ".brand-line": "--stone-slab",
+    ".intro-subline": "--stone-slab",
+    ".intro-recorded": "--stone-slab",
+    ".how-title": "--stone-well",
+    ".how-body": "--stone-well",
+    ".story-counter": "--stone-slab",
+    ".story-part-note": "--stone-well",
+    ".story-file .file-meta": "--stone-well",
+    ".story-notice": "--stone-slab",
+    ".footer-line": "--stone-bg",
+    ".cmd-note": "--stone-bg",
+}
+
+#: The stones on both sides of each new boundary: (inside, outside).
+BOUNDARY_SURFACES_OF: dict[str, tuple[str, ...]] = {
+    ".site-header.plaque": ("--stone-slab", BODY_BG),
+    ".how-step": ("--stone-well", "--stone-slab"),
+    ".story": ("--stone-slab", "--stone-bg"),
+    ".story-code": ("--stone-well", "--stone-slab"),
+    ".story-card": ("--stone-well", "--stone-slab"),
+    ".story-file": ("--stone-well",),
+    ".story-ghost-slot": ("--stone-well", "--stone-slab"),
+    ".replay-row": ("--stone-well", "--stone-slab"),
+    ".story-highlight": ("--stone-bg", "--stone-slab"),
+    ".term-btn": ("--stone-bg", "--stone-slab", "--stone-well"),
+    ".term-btn::before": ("--stone-bg", "--stone-slab", "--stone-well"),
+    ".term-popover": ("--stone-raised", "--stone-bg", "--stone-slab", "--stone-well"),
+    ".gloss-item": ("--stone-slab", "--stone-bg"),
+    ".cmd": ("--stone-well", "--stone-bg"),
+}
+
+#: The one decorative rule color that is not a boundary: the section rule shared with .site-footer.
+DECORATIVE_RULE_TOKEN = "--stone-edge-dim"
+
+_VAR = re.compile(r"var\((--[a-z0-9-]+)\)")
+
+
+def ratio_of(tokens: dict[str, tuple[int, int, int]], a: str, b: str) -> float:
+    return contrast(tokens[a], tokens[b])
+
+
+def unlisted_text_pairs(rules: list[CssRule], pairs: dict[tuple[str, str], str]) -> list[str]:
+    """Rules that set `color` whose (color, background) pair is not in `pairs`."""
+    bad = []
+    for rule in rules:
+        value = rule.decls.get("color")
+        if value is None or value in ("inherit", "currentColor") or any(s.startswith("@") for s in rule.stack):
+            continue
+        fg = _VAR.fullmatch(value)
+        for selector in rule.selectors:
+            background = rule.decls.get("background") or rule.decls.get("background-color") or ""
+            own = _VAR.findall(background)
+            surface = own[-1] if own else TEXT_SURFACE_OF.get(selector)
+            if fg is None or surface is None or (fg.group(1), surface) not in pairs:
+                bad.append(f"{selector}: color {value} on {surface}")
+    return bad
+
+
+def unlisted_boundaries(rules: list[CssRule], pairs: dict[tuple[str, str], str]) -> list[str]:
+    """Border or outline colors of new rules whose (token, surface) pairs are not all in `pairs`."""
+    bad = []
+    for rule in rules:
+        if any(s.startswith("@") for s in rule.stack):
+            continue
+        for prop, value in rule.decls.items():
+            if not (prop.startswith("border") or prop.startswith("outline")) or prop in ("border-radius", "outline-offset", "border-width"):
+                continue
+            for token in _VAR.findall(value):
+                for selector in rule.selectors:
+                    if token == DECORATIVE_RULE_TOKEN:
+                        continue
+                    surfaces = BOUNDARY_SURFACES_OF.get(selector)
+                    if surfaces is None or any((token, s) not in pairs for s in surfaces):
+                        bad.append(f"{selector}: {prop} {token} on {surfaces}")
+    return bad
+
+
+# Feature: crypt-dashboard, Property 117: New color pairs meet contrast
+# **Validates: Requirements 27.5, 27.39, 27.46**
+def test_every_text_pair_of_the_table_is_at_least_4_5_to_1() -> None:
+    tokens = color_tokens()
+    assert len(TEXT_PAIRS) >= 8
+    for (fg, bg), use in TEXT_PAIRS.items():
+        assert fg in tokens and bg in tokens, (fg, bg)
+        assert ratio_of(tokens, fg, bg) >= TEXT_MIN, (use, fg, bg, ratio_of(tokens, fg, bg))
+
+
+# Feature: crypt-dashboard, Property 117: New color pairs meet contrast
+def test_every_boundary_icon_and_focus_pair_of_the_table_is_at_least_3_to_1() -> None:
+    tokens = color_tokens()
+    for (fg, bg), use in BOUNDARY_PAIRS.items():
+        assert fg in tokens and bg in tokens, (fg, bg)
+        assert ratio_of(tokens, fg, bg) >= BOUNDARY_MIN, (use, fg, bg, ratio_of(tokens, fg, bg))
+    # The named pairs of Requirement 27.46: plaque and popover boundaries, term underline, focus ring, highlight outline.
+    for pair in (
+        ("--stone-edge", "--stone-slab"), ("--stone-edge", "--stone-raised"), ("--candle-partial", "--stone-slab"),
+        ("--focus-ring", "--stone-slab"), ("--candle-partial", "--stone-bg"),
+    ):
+        assert pair in BOUNDARY_PAIRS
+
+
+# Feature: crypt-dashboard, Property 117: New color pairs meet contrast
+def test_every_new_rule_that_sets_color_has_its_background_pair_in_the_table() -> None:
+    rules = guide_css_rules()
+    with_color = [r for r in rules if "color" in r.decls]
+    assert len(with_color) >= 12, "the check reaches the new text rules"
+    assert unlisted_text_pairs(rules, TEXT_PAIRS) == []
+    # The pairs the new rules use are all in the table, and each table row except the shared base is used.
+    used = set()
+    for rule in with_color:
+        value = _VAR.fullmatch(rule.decls["color"])
+        if value is None:
+            continue
+        own = _VAR.findall(rule.decls.get("background", ""))
+        for selector in rule.selectors:
+            used.add((value.group(1), own[-1] if own else TEXT_SURFACE_OF.get(selector)))
+    assert used <= set(TEXT_PAIRS)
+    assert {("--on-accent", "--candle-partial"), ("--parchment-text", "--stone-raised"), ("--parchment-text", "--stone-slab")} <= used
+
+
+# Feature: crypt-dashboard, Property 117: New color pairs meet contrast
+def test_every_new_border_and_outline_color_is_checked_against_the_stones_around_it() -> None:
+    rules = guide_css_rules()
+    assert unlisted_boundaries(rules, BOUNDARY_PAIRS) == []
+    # The highlight outline and the term underline are in the new rules and in the table.
+    selectors = {s for r in rules for s in r.selectors}
+    assert {".story-highlight", ".term-btn", ".term-btn::before", ".term-popover", ".site-header.plaque"} <= selectors
+    # The base focus ring is the one the new controls use: 3 px in --focus-ring, never replaced by a new rule.
+    css = THEME_CSS.read_text(encoding="utf-8")
+    assert re.search(r":focus-visible\s*\{\s*outline:\s*3px solid var\(--focus-ring\)", css)
+    assert not any("outline" in r.decls and r.selectors == [":focus-visible"] for r in rules)
+
+
+# Feature: crypt-dashboard, Property 117: New color pairs meet contrast
+def test_new_rules_use_palette_tokens_and_the_dim_rule_is_the_shared_decorative_one() -> None:
+    tokens = color_tokens()
+    for rule in guide_css_rules():
+        if any(s.startswith("@") for s in rule.stack):
+            continue
+        for prop in ("color", "border", "border-top", "border-bottom", "border-left", "outline", "background"):
+            value = rule.decls.get(prop)
+            if value is None:
+                continue
+            if prop in ("color", "border", "border-top", "border-bottom", "border-left", "outline"):
+                assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", value), (rule.selectors, prop, value)
+            for token in _VAR.findall(value):
+                assert token in tokens or token == "--grain-alpha", (rule.selectors, token)
+    # The dim rule color is decorative: it is the same rule the existing footer uses, and nothing else uses it.
+    dim_users = {s for r in guide_css_rules() for s in r.selectors if DECORATIVE_RULE_TOKEN in " ".join(r.decls.values())}
+    assert dim_users == {".words"}
+    footer = declarations_for(parse_css(THEME_CSS.read_text(encoding="utf-8")), ".site-footer")[0]
+    assert DECORATIVE_RULE_TOKEN in footer.decls["border-top"]
+
+
+# Feature: crypt-dashboard, Property 117: New color pairs meet contrast
+@PBT
+@given(
+    fg=st.sampled_from(["--parchment-text", "--parchment-muted", "--candle-partial", "--candle-unlit", "--stone-edge-dim", "--on-accent"]),
+    bg=st.sampled_from(["--stone-bg", "--stone-slab", "--stone-well", "--stone-raised", "--candle-partial"]),
+    in_table=st.booleans(),
+)
+def test_positive_control_an_unlisted_pair_and_a_low_contrast_pair_are_both_caught(fg: str, bg: str, in_table: bool) -> None:
+    table = dict(TEXT_PAIRS)
+    if in_table:
+        table[(fg, bg)] = "added by the test"
+    rules = parse_css(f".probe {{ color: var({fg}); }}")
+    TEXT_SURFACE_OF[".probe"] = bg
+    try:
+        flagged = unlisted_text_pairs(rules, table)
+    finally:
+        del TEXT_SURFACE_OF[".probe"]
+    assert (flagged == []) is ((fg, bg) in table)
+    # The ratio check itself separates a good pair from a bad one.
+    tokens = color_tokens()
+    assert ratio_of(tokens, "--stone-edge-dim", "--stone-bg") < BOUNDARY_MIN
+    assert ratio_of(tokens, "--candle-unlit", "--candle-partial") < TEXT_MIN
+    assert ratio_of(tokens, fg, bg) == pytest.approx(ratio_of(tokens, bg, fg))

@@ -343,3 +343,39 @@
 {"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:20:34+00:00"}
 {"duration_ms": 51, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:20:47+00:00"}
 {"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:21:09+00:00"}
+{"duration_ms": 52, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:22:03+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:22:10+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:22:16+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:24:05+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:24:56+00:00"}
+{"duration_ms": 38, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:25:03+00:00"}
+{"duration_ms": 46, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:25:10+00:00"}
+{"duration_ms": 36, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:25:16+00:00"}
+{"duration_ms": 31, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:25:26+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:25:32+00:00"}
+{"duration_ms": 50, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:25:44+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:26:10+00:00"}
+{"duration_ms": 31, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:26:24+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:26:30+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:27:01+00:00"}
+{"hook": "redaction-check", "reason": "outside_workspace", "result": "skipped", "time": "2026-12-03T10:27:17+00:00"}
+{"duration_ms": 44, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:27:19+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:27:25+00:00"}
+{"duration_ms": 34, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:27:29+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:27:31+00:00"}
+{"hook": "redaction-check", "reason": "outside_workspace", "result": "skipped", "time": "2026-12-03T10:28:08+00:00"}
+{"duration_ms": 45, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:28:11+00:00"}
+{"duration_ms": 31, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:28:18+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:28:20+00:00"}
+{"hook": "redaction-check", "reason": "outside_workspace", "result": "skipped", "time": "2026-12-03T10:29:10+00:00"}
+{"duration_ms": 44, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:29:14+00:00"}
+{"duration_ms": 35, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:29:22+00:00"}
+{"duration_ms": 31, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:29:30+00:00"}
+{"duration_ms": 31, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:29:47+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:29:54+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:30:19+00:00"}
+{"hook": "redaction-check", "reason": "outside_workspace", "result": "skipped", "time": "2026-12-03T10:30:48+00:00"}
+{"duration_ms": 46, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:30:51+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:30:57+00:00"}
+{"duration_ms": 136, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:31:50+00:00"}
+{"duration_ms": 43, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-03T10:32:00+00:00"}
