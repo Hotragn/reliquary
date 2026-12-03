@@ -1583,7 +1583,7 @@ def test_timestamps_are_wired_through_time_js_in_both_modes() -> None:
     assert not re.search(r"plainValue\(\s*(?:summary|d|r|e)\.created_at", render)
     assert not re.search(r"\.created_at\s*\)\s*\+\s*[\"']", render)
     assert "(UTC)" not in render, "a timestamp is still labelled as UTC text"
-    for needle in ("summary.created_at", "d.created_at", "r.created_at", "m.export_time"):
+    for needle in ("summary.created_at", "d.created_at", "r.created_at", "list.export_time"):
         assert re.search(rf"(?:timeValue|R\.time\.element)\(\s*{re.escape(needle)}", render), needle
     # Raw values stay in the data for sorting and filtering: app.js never converts.
     assert "R.time" not in app and "time.format" not in app
