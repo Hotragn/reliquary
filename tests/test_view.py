@@ -2429,7 +2429,13 @@ def _view_vocabulary() -> str:
 
 def allowed_text(manifests: list[Manifest], *extra: str) -> str:
     """Text a view may legitimately show: wording, Manifest fields, and ``extra``."""
-    dumps = [json.dumps(manifest_mod.manifest_to_dict(m)) for m in manifests]
+    # Both JSON escapings: the scanner reads the output as ASCII escaped and as raw text, so a
+    # Manifest field with non ASCII characters (a warning, a path) must be allowed in both.
+    dumps = [
+        json.dumps(manifest_mod.manifest_to_dict(m), ensure_ascii=ascii_only)
+        for m in manifests
+        for ascii_only in (True, False)
+    ]
     return "\n".join([_view_vocabulary(), *dumps, *extra])
 
 

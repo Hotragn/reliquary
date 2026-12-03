@@ -16,3 +16,92 @@ Skip: two column desktop layout, collapsing event ids, removing candle lines.
 When done print: files changed, the new property list, test results (full suite with `python3 -m pytest tests -q -p no:cacheprovider` plus `python3 -m unittest discover -s tools/hooks -t tools/hooks`), and what you verified in Chrome.
 
 FIRST, before the amendment: the full suite currently has one failure, `tests/test_view.py::test_the_scanner_detects_leaked_bytes_in_every_form_and_place` (AssertionError near line 2591, run with `uv run pytest tests -q -p no:cacheprovider`). Find the cause (likely a test or scanner interaction with the new guide data or the earlier false-positive fix for the secret colliding with fixed vocabulary) and fix it in the right file without weakening the scanner. Also complete and mark task 15.31 (rebuild, browser check) as part of this run, after the amendment, so the browser check covers the final page. Note: the shell default `python3` may be a venv without pytest; use `uv run`.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+I'll start by looking at the spec files and the failing test.
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The scanner is unchanged. Now the spec files.
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+Now the static files.
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
