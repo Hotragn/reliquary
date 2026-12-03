@@ -57,6 +57,8 @@ _CONFIG_SCRIPT = re.compile(
     re.DOTALL,
 )
 
+_NOTE_NO_STORY = "no Grave qualifies for the story"
+
 _NOTE_COMMAND = (
     "Note: commands are exported as recorded and may contain absolute paths "
     "(event id {event_id})."
@@ -246,13 +248,23 @@ def _sort_key(m) -> tuple:
     return (stamp, text, m.event_id)
 
 
-def _list_data(manifests: list, export_time: str, redacted: bool, skipped: int) -> dict:
+def _list_data(
+    manifests: list,
+    export_time: str,
+    redacted: bool,
+    skipped: int,
+    guide: dict | None = None,
+) -> dict:
     """The list file: the live list shape plus the export metadata.
 
     ``banner_text`` is the fixed snapshot banner defined in ``view.py``, so the
     front end renders it from data (Requirement 23.3). Raw UTC times are kept.
     ``hero`` comes from ``view.to_grave_list`` and covers every Manifest, so the
     exported figures equal the live ones (Requirement 25.4). It holds counts only.
+
+    ``guide`` is ``view.guide_data`` over the redacted details of every exported
+    Grave (Requirement 27.1): ``intro``, ``how_it_works``, ``story``, ``scope``,
+    ``glossary`` and ``footer``. It sits next to ``hero`` and ``banner_text``.
     """
     listing = view.to_grave_list(manifests, None, view.MAX_LIMIT)
     if listing["total"] > len(listing["graves"]):
@@ -273,6 +285,7 @@ def _list_data(manifests: list, export_time: str, redacted: bool, skipped: int) 
         "banner_text": view.EXPORT_BANNER_TEXT,
         "skipped_count": skipped,
         **listing,
+        **(guide or {}),
     }
 
 
@@ -412,6 +425,7 @@ def build(
         export_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         graves: dict[str, bytes] = {}
         converted: list = []
+        details: list[dict] = []
         for m in manifests:
             try:
                 data = _grave_data(m, redact_enabled)
@@ -423,13 +437,17 @@ def build(
                 _err(_NOTE_COMMAND.format(event_id=m.event_id))
             graves[f"{_GRAVES_DIR}/{m.event_id}.json"] = _json_bytes(data)
             converted.append(m)
+            details.append(data)
         exported = len(converted)
         if not redact_enabled:
             _err(_WARN_NO_REDACT)
 
         files: dict[str, bytes] = dict(assets)
         files.update(graves)
-        files[_LIST_FILE] = _json_bytes(_list_data(converted, export_time, redact_enabled, skipped))
+        guide = view.guide_data(details)
+        if guide["story"] is None:
+            _err(_NOTE_NO_STORY)
+        files[_LIST_FILE] = _json_bytes(_list_data(converted, export_time, redact_enabled, skipped, guide))
 
         old = _previous_files(dest) if _marker_present(dest) else set()
         dest.mkdir(parents=True, exist_ok=True)

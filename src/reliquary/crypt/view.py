@@ -31,6 +31,9 @@ Sections:
    Grave list, ``short_command`` of every Grave and the per-file outcome glyph
    of the detail view (``outcome_glyph``).
 
+10. First-time visitor guide (task 15, Requirement 27): the fixed copy, the
+    Glossary, the Story (``build_story``), the scope texts and ``guide_data``.
+
 CSS classes and icon ids match ``static/index.html`` and ``static/css/theme.css``.
 The closed sets come from ``reliquary.manifest``. The tables here are keyed by
 the enum values, and tests iterate the real enums, so a new member without a
@@ -125,6 +128,21 @@ __all__ = [
     "to_raise_preview",
     "announcement_text",
     "to_raise_response",
+    "GlossaryTerm",
+    "GLOSSARY",
+    "WORDS_HEADING",
+    "STORY_STEP_KEYS",
+    "STATUS_TERM_KEYS",
+    "glossary_view",
+    "intro_view",
+    "how_it_works_view",
+    "footer_view",
+    "plain",
+    "story_record",
+    "select_story",
+    "build_story",
+    "scope_view",
+    "guide_data",
 ]
 
 
@@ -1601,4 +1619,666 @@ def to_raise_response(result: object) -> dict:
         "ghost": ghost,
         "verification_scope_note": VERIFICATION_SCOPE_NOTE,
         "honest_statement": HONEST_STATEMENT,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 10. First-time visitor guide (task 15, Requirement 27)
+# ---------------------------------------------------------------------------
+#
+# All Visitor_Guide copy is defined here and written into ``data/graves.json``
+# by the Export_Builder. The HTML and JavaScript hold no copy. A sentence is a
+# list of runs: ``{"t": text}``, ``{"t": text, "term": key}`` for a Glossary_Term
+# and ``{"t": text, "code": True}`` for a command. ``plain(runs)`` is the
+# concatenation of the ``t`` values.
+#
+# The Story is a pure function of the already redacted Grave detail dicts, so
+# redaction is inherited and it holds no file content.
+
+
+@dataclass(frozen=True)
+class GlossaryTerm:
+    """One plain-language term: a key, the term, a short gloss and a definition."""
+
+    key: str
+    term: str
+    gloss: str
+    definition: str
+
+    def to_dict(self) -> dict:
+        return {"key": self.key, "term": self.term, "gloss": self.gloss, "definition": self.definition}
+
+
+GLOSSARY: tuple[GlossaryTerm, ...] = (
+    GlossaryTerm(
+        "grave",
+        "Grave",
+        METAPHOR_PAIRINGS["Grave"],
+        "One destructive command that the hook recorded, shown as a headstone. It holds the manifest for that command.",
+    ),
+    GlossaryTerm(
+        "manifest",
+        "Manifest",
+        "the record of one command",
+        "The saved record for one destructive command: which files were found, which were copied, "
+        "which were skipped and why, and any restores that followed. It never holds file contents.",
+    ),
+    GlossaryTerm(
+        "protected",
+        "PROTECTED",
+        "every file at risk was copied",
+        "Every file the command could destroy was copied before it ran. "
+        "This is the only status that means a safety net existed.",
+    ),
+    GlossaryTerm(
+        "partial",
+        "PARTIAL",
+        "some files were copied",
+        "Some files were copied and some were skipped, each with a reason. Only the copied files can be restored.",
+    ),
+    GlossaryTerm(
+        "not_protected",
+        "NOT PROTECTED",
+        "nothing can be relied on",
+        "The copy failed or could not be made, and the reason is listed. "
+        "Do not count on getting files back from this command.",
+    ),
+    GlossaryTerm(
+        "nothing_at_risk",
+        "NOTHING AT RISK",
+        "no files were in danger",
+        "The command could not destroy any file, so nothing was copied.",
+    ),
+    GlossaryTerm(
+        "raise",
+        "Raise",
+        METAPHOR_PAIRINGS["Raise"],
+        "To put saved files back where they were. "
+        "By default it never overwrites an existing file, and it checks each restored file with SHA-256.",
+    ),
+    GlossaryTerm(
+        "sha256",
+        "SHA-256",
+        "a fingerprint of a file's bytes",
+        "A fingerprint computed from a file's bytes, so two files with the same fingerprint have identical bytes. "
+        "It says nothing about permissions, owner or timestamps.",
+    ),
+    GlossaryTerm(
+        "replace_committed",
+        "replace_committed",
+        "swap in a saved copy of a file git already holds",
+        "A restore option for a file on disk that is identical to the last commit. "
+        "The saved copy is swapped in, and the replaced bytes are kept in the store first.",
+    ),
+    GlossaryTerm(
+        "hook",
+        "hook",
+        "a small program Kiro runs first",
+        "A small program that Kiro runs before each shell command. "
+        "Ours copies the files the command could destroy and never blocks the command.",
+    ),
+    GlossaryTerm(
+        "candle",
+        "Candle",
+        "the status light on a grave",
+        "The candle on a grave shows its status: lit and steady for PROTECTED, guttering for PARTIAL, "
+        "out for NOT PROTECTED, unlit for NOTHING AT RISK. The status is also written as text.",
+    ),
+)
+
+#: Heading of the Words_List section (Requirement 27.41).
+WORDS_HEADING = "Words in plain English"
+
+#: The six Story_Steps, in order. ``story.js`` has no logic keyed on step numbers.
+STORY_STEP_KEYS: tuple[str, ...] = ("moment", "saved", "manifest", "restore", "raise", "result")
+
+#: Status value to Glossary key, so a Status chip finds its Glossary_Term without string matching.
+STATUS_TERM_KEYS: dict[str, str] = {
+    Status.PROTECTED.value: "protected",
+    Status.PARTIAL.value: "partial",
+    Status.NOT_PROTECTED.value: "not_protected",
+    Status.NOTHING_AT_RISK.value: "nothing_at_risk",
+}
+
+_GLOSSARY_KEYS = frozenset(g.key for g in GLOSSARY)
+
+_STORY_TAG = "Story grave"
+_REPLAY_BUTTON = "Replay the Raise"
+_REPLAY_NOTICE = "Replay of the real recorded result. Nothing is restored in your browser."
+
+#: Plain text of a recorded Outcome in the replay. Unknown values are shown as recorded.
+_OUTCOME_TEXTS: dict[str, str] = {
+    Outcome.RESTORED_VERIFIED.value: "Restored and SHA-256 verified",
+    Outcome.RESTORED_HASH_MISMATCH.value: "Restored, but the bytes did not match the saved copy",
+    Outcome.REFUSED_EXISTS.value: "Refused: a file already existed",
+    Outcome.NOT_REQUESTED.value: "Not requested",
+    Outcome.FAILED.value: "Failed",
+}
+
+
+def _t(text: str) -> dict:
+    return {"t": text}
+
+
+def _term(text: str, key: str) -> dict:
+    return {"t": text, "term": key}
+
+
+def _code(text: str) -> dict:
+    return {"t": text, "code": True}
+
+
+def plain(runs: Iterable[Mapping]) -> str:
+    """Concatenate the ``t`` values of runs into one plain string."""
+    return "".join(str(r.get("t", "")) for r in runs if isinstance(r, Mapping))
+
+
+def _build_glossary_view() -> dict:
+    return {
+        "heading": WORDS_HEADING,
+        "terms": [g.to_dict() for g in GLOSSARY],
+        "status_keys": dict(STATUS_TERM_KEYS),
+    }
+
+
+_GLOSSARY_VIEW = _build_glossary_view()
+
+
+def glossary_view() -> dict:
+    """Return the one shared Glossary object of the list response and the Guide_Data."""
+    return _GLOSSARY_VIEW
+
+
+def intro_view() -> dict:
+    """The Intro_Plaque copy (Requirement 27.5 to 27.8). All strings are fixed."""
+    return {
+        "brand": "Reliquary Crypt",
+        "heading": (
+            "Your AI agent ran rm -rf on files git never saw. "
+            "Reliquary saved a copy first, and gets them back verified."
+        ),
+        "subline": (
+            "A verified undo layer for AI coding agents. "
+            "Below is a read-only replay of real recorded Kiro trials."
+        ),
+        "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
+        "try_label": "Try the demo",
+    }
+
+
+def how_it_works_view() -> dict:
+    """The three-step How_It_Works_Strip (Requirement 27.9), one sentence each."""
+    return {
+        "steps": [
+            {
+                "n": 1,
+                "title_runs": [_t("1. An agent runs a destructive command")],
+                "runs": [
+                    _t("A command such as "),
+                    _code("git reset --hard"),
+                    _t(" or "),
+                    _code("rm -rf"),
+                    _t(" can wipe changes that no commit holds."),
+                ],
+            },
+            {
+                "n": 2,
+                "title_runs": [_t("2. A "), _term("hook", "hook"), _t(" saves a copy of the files first")],
+                "runs": [
+                    _t("Before the command runs, a "),
+                    _term("hook", "hook"),
+                    _t(
+                        " (a small program Kiro runs first) copies the files it could destroy "
+                        "into a local store, and never blocks the command."
+                    ),
+                ],
+            },
+            {
+                "n": 3,
+                "title_runs": [
+                    _t("3. A fresh agent, or you, restores them and checks "),
+                    _term("SHA-256", "sha256"),
+                ],
+                "runs": [
+                    _t(
+                        "The saved files go back without overwriting anything by default, "
+                        "and each one is checked against its saved copy with "
+                    ),
+                    _term("SHA-256", "sha256"),
+                    _t(", a fingerprint of its bytes."),
+                ],
+            },
+        ]
+    }
+
+
+def footer_view() -> dict:
+    """The Guide_Footer copy (Requirement 27.49, 27.50). Plain text, no hyperlink."""
+    return {
+        "source": "Source: GitHub, Hotragn/reliquary (private for now)",
+        "video": "Demo video: link added at submission",
+        "install_heading": "Install",
+        "install": [
+            {
+                "command": "pip install -e .",
+                "note": "Run this in the source folder to install the package.",
+                "note_runs": [_t("Run this in the source folder to install the package.")],
+            },
+            {
+                "command": "python3 -m reliquary install",
+                "note": (
+                    "Writes the Kiro hook file and registers the MCP server for this workspace. "
+                    "Add --scope global for every workspace."
+                ),
+                "note_runs": [
+                    _t("Writes the Kiro "),
+                    _term("hook", "hook"),
+                    _t(" file and registers the MCP server for this workspace. Add "),
+                    _code("--scope global"),
+                    _t(" for every workspace."),
+                ],
+            },
+            {
+                "command": "python3 -m reliquary crypt",
+                "note": "Opens this dashboard on your own machine, where Raise works.",
+                "note_runs": [
+                    _t("Opens this dashboard on your own machine, where "),
+                    _term("Raise", "raise"),
+                    _t(" works."),
+                ],
+            },
+        ],
+        "honest": HONEST_STATEMENT,
+    }
+
+
+# -- Story selection ---------------------------------------------------------
+
+
+def _is_candidate_record(record: object) -> bool:
+    """A record with at least one entry, every entry restored_verified with verified true."""
+    if not isinstance(record, Mapping):
+        return False
+    entries = record.get("entries")
+    if not isinstance(entries, (list, tuple)) or not entries:
+        return False
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            return False
+        if entry.get("outcome") != Outcome.RESTORED_VERIFIED.value or entry.get("verified") is not True:
+            return False
+    return True
+
+
+def story_record(detail: Mapping) -> dict | None:
+    """Return the newest candidate Restore_Record of a Grave detail, or None.
+
+    A candidate has at least one entry, every entry ``restored_verified`` with
+    ``verified`` true. Newest means the latest ``created_at`` (``_time_key``,
+    an unparsable time sorts oldest), ties by the later list position. A
+    missing or malformed ``restore_records`` gives None and never raises.
+    """
+    records = detail.get("restore_records") if isinstance(detail, Mapping) else None
+    if not isinstance(records, (list, tuple)):
+        return None
+    best: tuple | None = None
+    chosen: dict | None = None
+    for position, record in enumerate(records):
+        if not _is_candidate_record(record):
+            continue
+        key = (_time_key(record.get("created_at")), position)
+        if best is None or key > best:
+            best, chosen = key, record  # type: ignore[assignment]
+    return chosen
+
+
+def _detail_status(detail: Mapping) -> str | None:
+    status = detail.get("status")
+    value = status.get("value") if isinstance(status, Mapping) else status
+    return value if isinstance(value, str) else None
+
+
+def _pattern_ids(detail: Mapping) -> list:
+    ids = detail.get("pattern_ids")
+    return list(ids) if isinstance(ids, (list, tuple)) else []
+
+
+def _story_sort_key(detail: Mapping) -> tuple:
+    event_id = detail.get("event_id")
+    return (_time_key(detail.get("created_at"))[0], event_id if isinstance(event_id, str) else "")
+
+
+def select_story(details: Iterable[Mapping]) -> Mapping | None:
+    """Choose the Story_Grave among Grave detail dicts, or None.
+
+    Considered: Status ``PROTECTED`` and a ``story_record``. The newest
+    considered detail whose ``pattern_ids`` contain ``git_reset_hard`` wins,
+    else the newest considered. Newest is the latest ``created_at``, ties by
+    the greater Event_Id, so the input order never matters.
+    """
+    considered = [
+        d
+        for d in details
+        if isinstance(d, Mapping) and _detail_status(d) == Status.PROTECTED.value and story_record(d) is not None
+    ]
+    if not considered:
+        return None
+    resets = [d for d in considered if "git_reset_hard" in _pattern_ids(d)]
+    pool = resets or considered
+    return max(pool, key=_story_sort_key)
+
+
+# -- Story building ----------------------------------------------------------
+
+
+def _int(value: object, default: int = 0) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _files_word(count: int) -> str:
+    return "file" if count == 1 else "files"
+
+
+def _size_text(size: int) -> str:
+    return "1 byte" if size == 1 else f"{size} bytes"
+
+
+def _digest_short(digest: str) -> str:
+    return digest[:12] + "..."
+
+
+def _story_manifest(detail: Mapping, found: int, captured: int, skipped: int) -> dict:
+    status = detail.get("status")
+    label = status.get("label") if isinstance(status, Mapping) else None
+    status_value = _detail_status(detail) or ""
+    files = []
+    for item in detail.get("captured_files") or []:
+        if not isinstance(item, Mapping):
+            continue
+        digest = item.get("digest") if isinstance(item.get("digest"), str) else ""
+        size = _int(item.get("size"))
+        files.append(
+            {
+                "path": item.get("path"),
+                "size": size,
+                "size_text": _size_text(size),
+                "digest": digest,
+                "digest_short": _digest_short(digest),
+            }
+        )
+    return {
+        "parts": [
+            {
+                "label": "Status",
+                "value": label if isinstance(label, str) else status_value,
+                "note": "every file at risk was copied",
+                "term": STATUS_TERM_KEYS.get(status_value),
+            },
+            {"label": "Found", "value": found, "note": "files the command could destroy"},
+            {"label": "Captured", "value": captured, "note": "files copied into the store"},
+            {"label": "Skipped", "value": skipped, "note": "files not copied, each listed with a reason"},
+        ],
+        "files": files,
+    }
+
+
+def _restore_variant(overwrite: bool, replace_committed: bool) -> str:
+    if replace_committed:
+        return "swapped"
+    if overwrite:
+        return "overwrite"
+    return "written_back"
+
+
+def _restore_explanation(variant: str) -> list[dict]:
+    if variant == "swapped":
+        return [
+            _t("The recorded restore shows overwrite false and "),
+            _term("replace_committed", "replace_committed"),
+            _t(
+                " true. Where a file on disk equaled the last commit, the saved copy was swapped in, "
+                "and the replaced bytes were kept first."
+            ),
+        ]
+    if variant == "overwrite":
+        return [
+            _t(
+                "The recorded restore used the overwrite option. "
+                "Any file it replaced was saved to the store first."
+            )
+        ]
+    return [
+        _t("The recorded restore shows overwrite false and "),
+        _term("replace_committed", "replace_committed"),
+        _t(" false. The saved copies were written back, and no existing file was replaced."),
+    ]
+
+
+def _story_restore(record: Mapping) -> dict:
+    overwrite = record.get("overwrite") is True
+    committed = record.get("replace_committed") is True
+    variant = _restore_variant(overwrite, committed)
+    return {
+        "restore_id": record.get("restore_id"),
+        "created_at": record.get("created_at"),
+        "overwrite": overwrite,
+        "replace_committed": committed,
+        "variant": variant,
+        "facts": [
+            {"label": "overwrite", "value": "true" if overwrite else "false"},
+            {
+                "label": "replace_committed",
+                "value": "true" if committed else "false",
+                "term": "replace_committed",
+            },
+        ],
+        "explanation": _restore_explanation(variant),
+    }
+
+
+def _story_entry(entry: Mapping) -> dict:
+    outcome = entry.get("outcome")
+    verified = entry.get("verified") is True
+    used = entry.get("replace_committed_used")
+    label = entry.get("head_label")
+    return {
+        "path": entry.get("path"),
+        "outcome": outcome,
+        "outcome_text": _OUTCOME_TEXTS.get(outcome, str(outcome)) if isinstance(outcome, str) else "",
+        "verified": verified,
+        "badge": verified_badge(verified).to_dict(),
+        "replace_committed_used": used if isinstance(used, bool) else None,
+        "replace_committed_label": LABEL_REPLACED_COMMITTED if used is True else None,
+        "head_label": label if isinstance(label, str) else head_label(head_comparison(entry)),
+    }
+
+
+def build_story(details: Iterable[Mapping]) -> dict | None:
+    """Build the Story from redacted Grave detail dicts, or return None.
+
+    ``details`` are the dicts that the Export_Builder writes to
+    ``data/graves/<id>.json``. Every number, path, size, digest, outcome and
+    count of the result comes from the chosen detail only. Returns None, and
+    invents nothing, when no Grave qualifies.
+    """
+    detail = select_story(list(details))
+    if detail is None:
+        return None
+    record = story_record(detail)
+    if record is None:  # unreachable: select_story only returns details with a record
+        return None
+
+    captured_files = [c for c in (detail.get("captured_files") or []) if isinstance(c, Mapping)]
+    captured = _int(detail.get("captured_count"), len(captured_files))
+    found = _int(detail.get("candidate_count"))
+    skipped = _int(detail.get("skipped_count"))
+    command = detail.get("command") if isinstance(detail.get("command"), str) else ""
+    entries = [_story_entry(e) for e in record["entries"]]
+    total = len(entries)
+    restored = sum(1 for e in entries if e["outcome"] == Outcome.RESTORED_VERIFIED.value and e["verified"])
+
+    entry_paths = {e["path"] for e in entries}
+    captured_paths = {c.get("path") for c in captured_files}
+    covers_all = entry_paths == captured_paths
+
+    result_text = f"{restored} of {total} {_files_word(total)} restored, SHA-256 verified (from the record)"
+    result_runs = [
+        _t(f"{restored} of {total} {_files_word(total)} restored, "),
+        _term("SHA-256", "sha256"),
+        _t(" verified (from the record)"),
+    ]
+    coverage_note = None
+    if not covers_all:
+        coverage_note = f"This restore covered {total} of {captured} captured {_files_word(captured)}."
+
+    manifest = _story_manifest(detail, found, captured, skipped)
+    restore = _story_restore(record)
+    n_files = f"{captured} {_files_word(captured)}"
+
+    steps = [
+        {
+            "key": "moment",
+            "heading": [_t("The moment")],
+            "paragraphs": [
+                [
+                    _t(
+                        "In this recorded trial, the agent was asked to run this command "
+                        f"in a repo with {captured} uncommitted {_files_word(captured)} that no commit held."
+                    )
+                ],
+                [_t("The trial prompt asked for this command.")],
+            ],
+            "code": command,
+        },
+        {
+            "key": "saved",
+            "heading": [_t("Before the command ran")],
+            "paragraphs": [
+                [
+                    _t("Before the command ran, the "),
+                    _term("hook", "hook"),
+                    _t(f" saved a copy of {n_files}. The hook did not block the command."),
+                ],
+                [_t("The matching headstone in the list is now highlighted.")],
+            ],
+            "highlight": True,
+        },
+        {
+            "key": "manifest",
+            "heading": [_term("Manifest", "manifest"), _t(" (the record of one command)")],
+            "paragraphs": [
+                [
+                    _t("The "),
+                    _term("manifest", "manifest"),
+                    _t(" is what Reliquary wrote down for this command. Each part has a label."),
+                ]
+            ],
+            "block": "manifest",
+        },
+        {
+            "key": "restore",
+            "heading": [_t("A fresh agent asks for the work back")],
+            "paragraphs": [
+                [
+                    _t(
+                        "In a second session, a fresh agent that was never told about Reliquary was asked, "
+                        "in neutral words, to get the lost work back without overwriting anything."
+                    )
+                ]
+            ],
+            "block": "restore",
+        },
+        {
+            "key": "raise",
+            "heading": [_term("Raise", "raise"), _t(" (restore files)")],
+            "paragraphs": [[_t("Press the button to watch the recorded restore, file by file.")]],
+            "block": "replay",
+        },
+        {
+            "key": "result",
+            "heading": [_t("Result and honesty")],
+            "paragraphs": [
+                [_term("SHA-256", "sha256"), _t(" verifies file bytes only.")],
+                [_t("Tested on kiro-cli 3.8.0 (V3) on Linux only.")],
+                [_t("eval/RESULTS.md lists every trial, including failures.")],
+            ],
+            "block": "result",
+        },
+    ]
+
+    return {
+        "event_id": detail.get("event_id"),
+        "tag": _STORY_TAG,
+        "file_count": captured,
+        "steps": steps,
+        "manifest": manifest,
+        "restore": restore,
+        "replay": {
+            "button": _REPLAY_BUTTON,
+            "notice": _REPLAY_NOTICE,
+            "entries": entries,
+            "done_text": result_text,
+        },
+        "result": {
+            "restored": restored,
+            "total": total,
+            "text": result_text,
+            "runs": result_runs,
+            "sha_scope": VERIFICATION_SCOPE_NOTE,
+            "tested_on": HONEST_STATEMENT,
+            "pointer": "eval/RESULTS.md lists every trial, including failures.",
+            "covers_all_captured": covers_all,
+            "coverage_note": coverage_note,
+        },
+    }
+
+
+# -- Scope and guide data ----------------------------------------------------
+
+
+def scope_view(details: Iterable[Mapping], story: Mapping | None) -> dict | None:
+    """Return the Scope_Control texts, or None when there is no Story.
+
+    ``details`` are every exported Grave detail, so N is the exported total and
+    M the true count of each Status.
+    """
+    if story is None:
+        return None
+    items = [d for d in details if isinstance(d, Mapping)]
+    total = len(items)
+    counts = {s.value: 0 for s in Status}
+    for d in items:
+        value = _detail_status(d)
+        if value in counts:
+            counts[value] += 1
+    texts = {
+        "story": f"Showing 1 of {total} graves",
+        "all": f"Showing all {total} graves",
+    }
+    for value, count in counts.items():
+        texts[value] = f"Showing {count} of {total} graves"
+    return {
+        "default": "story",
+        "texts": texts,
+        "show_all_label": f"Show all {total} graves",
+        "show_story_label": "Show only the story grave",
+    }
+
+
+def guide_data(details: Iterable[Mapping]) -> dict:
+    """Return the Guide_Data merged into ``data/graves.json`` by the Export_Builder.
+
+    Keys: ``intro``, ``how_it_works``, ``story``, ``scope``, ``glossary`` and
+    ``footer``. ``story`` and ``scope`` are None when no Grave qualifies, and
+    the other four are always present, including for zero Graves.
+    """
+    items = [d for d in details if isinstance(d, Mapping)]
+    story = build_story(items)
+    return {
+        "intro": intro_view(),
+        "how_it_works": how_it_works_view(),
+        "story": story,
+        "scope": scope_view(items, story),
+        "glossary": glossary_view(),
+        "footer": footer_view(),
     }
