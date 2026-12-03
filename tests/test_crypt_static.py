@@ -3730,7 +3730,7 @@ def unmarked_terms(root: Node) -> list[tuple[str, str]]:
                     seen.add((section_of(owner), key))
                 continue
             # Requirement 28.6: only the first occurrence in a section is marked, so a later one is plain.
-            if (section_of(owner), key) in seen or any(n.tag in _HEADING_TAGS for n in chain):
+            if (section_of(owner), key) in seen and not any(n.tag in _HEADING_TAGS for n in chain):
                 continue
             bad.append((match.group(1), text.strip()))
             seen.add((section_of(owner), key))
@@ -5021,3 +5021,96 @@ def test_index_html_loads_the_scripts_in_order_and_each_script_is_a_file_on_disk
     names = list(SCRIPT_ORDER)
     assert names.index("time.js") < names.index("terms.js") < names.index("render.js") < names.index("story.js") < names.index("app.js")
     assert {s.rsplit("/", 1)[1] for s in sources} == {p.split("/", 1)[1] for p in disk_files() if p.startswith("js/")}
+
+
+# ---------------------------------------------------------------------------
+# Task 16: first-visit clarity fixes (Requirement 28, Properties 120 to 126)
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 120: Terms are marked once per section, never in headings, tiles or chips, and carry a hidden hint
+# Validates: Requirements 28.5, 28.6, 28.7, 28.8
+def test_the_term_control_has_no_ring_a_two_px_focus_outline_offset_and_a_44_px_hit_area() -> None:
+    css = THEME_CSS.read_text(encoding="utf-8")
+    assert ".term-btn::before" not in css, "the ring glyph is gone"
+    rules = parse_css(css)
+    focus = declarations_for(rules, ".term-btn:focus-visible")
+    assert focus and re.fullmatch(r"([2-9]|\d\d+)px solid var\(--focus-ring\)", focus[0].decls["outline"])
+    assert css_length_px(focus[0].decls["outline-offset"]) >= 2
+    base = [r for r in declarations_for(rules, ".term-btn") if not r.stack][0]
+    assert "dotted" in base.decls["border-bottom"], "the dotted underline stays"
+    after = declarations_for(rules, ".term-btn::after")[0]
+    assert css_length_px(after.decls["min-width"]) >= 44 and css_length_px(after.decls["min-height"]) >= 44
+
+
+# Feature: crypt-dashboard, Property 120: Terms are marked once per section, never in headings, tiles or chips, and carry a hidden hint
+# Validates: Requirements 28.6, 28.7, 28.8
+def test_chips_figures_and_headings_take_a_gloss_and_the_hint_comes_from_the_data() -> None:
+    render = strip_js_comments(read_asset("js/render.js"))
+    terms = strip_js_comments(read_asset("js/terms.js"))
+    chip = function_body("render.js", "statusChip")
+    assert "glossNode(termKeyOfStatus(sv.value)" in chip and "termNode(" not in chip
+    assert "R.terms.annotate(li.querySelector(\".fig-label\")" in function_body("render.js", "figureItem")
+    assert "wrapTerm(" not in function_body("render.js", "figureItem")
+    # Every run based and fixed call site is first-use only: the section set is reset when the section renders.
+    for name, scope in (("renderGraveList", "list"), ("renderDetail", "detail"), ("renderDialogHeader", "dialog")):
+        assert f'resetSeen("{scope}");' in function_body("render.js", name), name
+    assert 'seenTerms[scope][key] === true' in render
+    # The hint is built from glossary.hint and tied to every control.
+    assert "glossary.hint" in function_body("render.js", "renderGlossary")
+    assert 'byId("term-hint") ? "term-hint " : ""' in terms
+    assert "Definition available" not in render + terms + html_without_comments()
+    assert 'aria-describedby", "gloss-def-" + key' in terms  # annotate, for the gloss without a control
+    # A heading in the static page holds a data-gloss span and no data-term span.
+    html = html_without_comments()
+    for heading in ("detail-heading", "meta-heading", "raise-heading", "raise-dialog-title"):
+        start = html.index(f'id="{heading}"')
+        text = html[start : html.index("</h", start)]
+        assert "data-gloss" in text and "data-term" not in text, heading
+
+
+# Feature: crypt-dashboard, Property 122: Replay rows are neutral and carry no duplicate note
+# Validates: Requirements 28.13
+def test_a_swapped_replay_row_is_muted_with_a_neutral_solid_border_and_no_amber() -> None:
+    rules = parse_css(THEME_CSS.read_text(encoding="utf-8"))
+    label = declarations_for(rules, ".replay-row .replaced-label")
+    assert label
+    decls = label[0].decls
+    assert decls["color"] == "var(--parchment-muted)"
+    assert re.fullmatch(r"1px solid var\(--stone-edge\)", decls["border"])
+    assert "candle-partial" not in " ".join(decls.values()) and "dashed" not in " ".join(decls.values())
+    row = declarations_for(rules, ".replay-row")[0].decls
+    assert "solid var(--stone-edge)" in row["border"] and "candle-partial" not in row["border"]
+    # The grey comparison note is data driven: the data leaves it out for a swapped entry.
+    assert "isText(entry.head_label)" in function_body("story.js", "replayRow")
+
+
+# Feature: crypt-dashboard, Property 123: Replay wording, idle text and the walk line come from the data
+# Validates: Requirements 28.14, 28.15
+def test_the_idle_text_and_the_walk_line_are_shown_from_the_data_and_written_nowhere_else() -> None:
+    story = strip_js_comments(read_asset("js/story.js"))
+    render = strip_js_comments(read_asset("js/render.js"))
+    assert "data.replay.idle_text" in function_body("story.js", "showIdleText")
+    assert "showIdle === true" in function_body("story.js", "resetReplay") and "resetReplay(true);" in function_body("story.js", "renderReplay")
+    assert "resetReplay();" in function_body("story.js", "replay"), "the idle text is gone while the replay runs"
+    assert 'showText("try-walk", story.walk_text);' in function_body("render.js", "renderIntro")
+    html = html_without_comments()
+    walk = html[html.index('id="try-walk"') :]
+    assert re.search(r"\bhidden\b", walk[: walk.index(">")]) and walk.index("</p>") - walk.index(">") == 1
+    assert html.index('id="try-demo"') < html.index('id="try-walk"') < html.index('id="how-strip"')
+    for needle in ("step walk", "Press replay", "Replay the recorded"):
+        assert needle not in story + render + html, needle
+
+
+# Feature: crypt-dashboard, Property 126: Step 1 and step 6 wording is single-sourced and exact
+# Validates: Requirements 28.19, 28.21, 28.22
+def test_finish_label_and_the_results_pointer_live_only_in_view_py() -> None:
+    story = strip_js_comments(read_asset("js/story.js"))
+    assert "data.finish_label" in function_body("story.js", "renderNav")
+    html = html_without_comments()
+    assert 'id="story-finish"' in html and 'id="glossary-heading" tabindex="-1"' in html
+    finish = html[html.index('id="story-finish"') :]
+    assert re.search(r"\bhidden\b", finish[: finish.index(">")]) and finish[finish.index(">") + 1 : finish.index("</button>")] == ""
+    for needle in ("RESULTS.md", ">Finish<", '"Finish"', "The trial prompt"):
+        assert needle not in story + strip_js_comments(read_asset("js/render.js")) + html, needle
+    assert view.footer_view()["video"] == "Demo video: link added at submission"

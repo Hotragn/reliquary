@@ -448,3 +448,132 @@ Now update these tests and add the Property 125 tests.
 [tool] status: InProgress
 [tool] status: InProgress
 [tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The scanner failure is fixed and Requirement 28 is amended, built and checked in Chrome. The full suite gives 1667 passed (`uv run pytest tests -q -p no:cacheprovider`), and `python3 -m unittest discover -s tools/hooks -t tools/hooks` gives 27 OK. Task 15.31 is marked done after the rebuild and browser check.
+
+## Scanner failure
+`test_the_scanner_detects_leaked_bytes_in_every_form_and_place` failed on an allow-list gap in the test, not on the guide data or the secret-vs-vocabulary fix. A manifest warning like `0000000ж` is legitimately shown by the view. `allowed_text` dumped manifests only with `ensure_ascii=True`, while the scanner also reads the raw form. I now dump both forms in `allowed_text`. The scanner is unchanged, and the test's own leak cases still have to be found.
+
+## Files changed
+- **Spec:** `.kiro/specs/crypt-dashboard/requirements.md` and `tasks.md`.
+- **Source:** `src/reliquary/crypt/view.py` and `static/index.html`, `css/theme.css`, `js/render.js`, `js/story.js`, `js/terms.js`.
+- **Tests:** `tests/test_view.py`, `tests/test_export.py`, `tests/test_crypt_static.py`.
+- None of `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py` was touched. `design.md` is unchanged, so the new properties live in `tasks.md` only.
+
+## Spec
+- **Requirement 28:** 25 criteria. I also edited criteria 18.3, 23.1, 23.2, 25.2, 27.5, 27.23, 27.26, 27.27, 27.28, 27.30, 27.31, 27.35, 27.37 and 27.40 in place, and 28 names each one.
+- **Task 16:** sub-tasks 16.1 to 16.6, and a new wave 42 `["16"]`. Task 15.31 moved to wave 43 so the browser check covers the final page.
+- **Judgment calls:**
+  - The third hero label uses the singular for 1: "1 file restored and SHA-256 verified".
+  - Step 4's "swapped in" text now needs `overwrite` false. Before, `replace_committed` alone selected it.
+  - The "Finish" label, the walk line and the idle text live in `view.py` data, not in HTML or JS.
+  - Heading, chip and tile terms use a title plus `aria-describedby` and no control.
+  - "Exported at" and the redaction labels moved to footer data in `view.py` as well.
+- **Contrast fix beyond the spec:** I lightened `--candle-unlit` from `#8a8a93` to `#9a9aa3`, because it measured 4.28 to 1 under the card's 4% white highlight.
+- **Size fix:** the two sub-12px sizes on cards (`.count-label`, `.grave-meta dt`) are now 0.75rem.
+
+## New properties
+- **119:** short exact banner, with the export time and redaction in the footer.
+- **120:** terms marked once per section, no ring, 2px focus offset, hidden "Definition available" hint.
+- **121:** step 4 is truthful across the `overwrite` and `replace_committed` combinations, with monospace flags.
+- **122:** swapped replay rows are neutral, muted, with no amber and no duplicate grey note.
+- **123:** replay wording, idle text and the walk line, with N taken from the data.
+- **124:** hero third label.
+- **125:** Back hidden on step 1, Finish on step 6, scroll nearest, and the 600px nav row.
+- **126:** step 1 and step 6 wording is single-sourced.
+- **127:** muted text at least 4.5 to 1 and at least 12px.
+- **128:** the new strings are scanned for forbidden characters and URLs.
+
+I also updated the older tests that encoded the old copy and behavior (Properties 54, 72, 80, 101 to 103, 106, 107, 113, 115, 117 and the story-nav check).
+
+## Chrome check
+I checked the `/tmp/v3demo/exp2` rebuild at 1280x720, 390x844 and 320px, plus 1280x720 with reduced motion, and the 390x844 tap case. Screenshots are in `/tmp/v3demo/shots2`.
+- **Page:**
+  - The banner is one 16px, weight-400 line.
+  - The kicker reads "Reliquary".
+  - The strip bottom is at 581px on desktop.
+  - There is no horizontal scroll at 320px.
+  - No ring glyph appears, and the footer shows "Exported at … Redaction of workspace paths: applied".
+- **Terms:**
+  - Popover works on hover, focus, tap and Escape. The focus outline is 2px with a 2px offset, and the hit area is 44px.
+  - Chips, the NOT PROTECTED tile and headings carry a title and `aria-describedby`, with no control.
+  - Each Term_Control's `aria-describedby` is `term-hint gloss-def-KEY`.
+- **Story:**
+  - Back is hidden on step 1 and Finish replaces Next on step 6.
+  - Finish closes the story, clears the highlight and puts focus on the Words heading. Close returns focus to Try the demo.
+  - On mobile Back and Next are 156px each at 45px high, with Next on the right.
+  - The step 4 sentence, flags, idle text, replay rows and the "(from the record)" line all match the spec.
+  - There were no network requests after page load.
+- **Audit:** no text under 12px. The remaining low-contrast hits were border and underline pixels inside text boxes, not text.
+
+## Open items
+- **Step 2 scroll:** on desktop, scrolling the 500px-tall story headstone to block nearest pushes the story's Back and Next up about 15px. Next is partly clipped until you scroll. I kept `block: nearest` as asked.
+- **Automation commit:** commit `126a3ce` ("demo-site: deploy first-visit clarity fixes and guide screenshots") appeared during the run. It re-exported `demo-site/`, copied four of my screenshots into `docs/img/` and added a line to `BUILD_LOG.md`. I did not make those changes, and `demo-site/` still needs your manual review.
+- **Leftover files:** `/tmp/v3demo/exp2` and the screenshots stay, as you specified. I removed my helper scripts.
+# exit=0 end 2026-12-03 06:31:30 EST

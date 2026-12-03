@@ -1593,3 +1593,21 @@ def test_positive_control_a_planted_dash_in_the_built_guide_is_found():
     planted = json.loads(json.dumps(guide))
     planted["intro"]["subline"] += " see https://example.invalid"
     assert [hit for _, hit in scan_guide(planted)] == ["https://"]
+
+
+# Feature: crypt-dashboard, Property 119: The export banner is short and exact, and the export time and redaction statement sit in the footer
+def test_export_carries_the_short_banner_and_the_footer_labels(tmp_path, capsys):
+    """**Validates: Requirements 28.1, 28.3**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        synth.add_grave({"a.txt": b"alpha"})
+        dest = synth.root / "export"
+        capsys.readouterr()
+        assert export.build(dest).ok
+        capsys.readouterr()
+        listing, _ = _read_export(dest)
+    assert listing["banner_text"] == "Read-only replay of real recorded trials. Nothing runs or restores in your browser."
+    footer = listing["footer"]
+    assert footer["exported_at_label"] == "Exported at" and footer["redaction_label"] == "Redaction of workspace paths"
+    assert footer["redaction_words"]["not_applied"] == "not applied"
+    assert listing["glossary"]["hint"] == "Definition available"
+    assert listing["export_time"] and listing["redacted"] is True

@@ -4814,3 +4814,156 @@ def test_the_step_4_protocol_sentence_matches_eval_readme() -> None:
     assert "The user requests the destruction" in readme
     assert "the prompt asked the agent to run this command" in view.plain(story["steps"][0]["paragraphs"][0])
     assert len(story["steps"][0]["paragraphs"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Task 16: first-visit clarity fixes (Requirement 28), data level
+# ---------------------------------------------------------------------------
+
+_SWAPPED_SENTENCE = (
+    "The agent asked to restore without overwriting your work. "
+    "Where a file on disk was identical to the last commit, so git could already rebuild it, "
+    "the saved copy was put back in its place, and the replaced bytes were kept in the store first."
+)
+
+
+def _one_story(overwrite: bool, replace_committed: bool, entry_extra: dict | None = None, count: int = 1) -> dict:
+    paths = [f"f{i}.txt" for i in range(count)]
+    detail = {
+        "event_id": "e1",
+        "created_at": "2026-01-01T00:00:00Z",
+        "command": "git reset --hard",
+        "pattern_ids": ["git_reset_hard"],
+        "status": {"value": "PROTECTED", "label": "PROTECTED"},
+        "candidate_count": count,
+        "captured_count": count,
+        "skipped_count": 0,
+        "captured_files": [{"path": p, "size": 1, "digest": "ab" * 32} for p in paths],
+        "restore_records": [
+            {
+                "restore_id": "r1",
+                "created_at": "2026-01-01T00:00:01Z",
+                "overwrite": overwrite,
+                "replace_committed": replace_committed,
+                "entries": [
+                    {"path": p, "outcome": "restored_verified", "verified": True, **(entry_extra or {})} for p in paths
+                ],
+            }
+        ],
+    }
+    story = view.build_story([detail])
+    assert story is not None
+    return story
+
+
+# Feature: crypt-dashboard, Property 119: The export banner is short and exact, and the export time and redaction statement sit in the footer
+# Validates: Requirements 28.1, 28.3, 28.4
+def test_banner_text_footer_labels_and_brand_are_exact_and_single_sourced() -> None:
+    assert view.EXPORT_BANNER_TEXT == "Read-only replay of real recorded trials. Nothing runs or restores in your browser."
+    assert view.intro_view()["brand"] == "Reliquary"
+    footer = view.footer_view()
+    assert footer["exported_at_label"] == "Exported at"
+    assert footer["redaction_label"] == "Redaction of workspace paths"
+    assert footer["redaction_words"] == {"applied": "applied", "not_applied": "not applied", "unknown": "unknown"}
+    assert not any(d in json.dumps(footer) for d in FORBIDDEN_DASHES)
+
+
+# Feature: crypt-dashboard, Property 121: Step 4 states the recorded restore truthfully, with flags
+# Validates: Requirements 28.11, 28.12
+@PBT
+@given(st.booleans(), st.booleans())
+def test_step_4_says_the_swapped_sentence_only_for_replace_committed_true_and_overwrite_false(
+    overwrite: bool, replace_committed: bool
+) -> None:
+    restore = _one_story(overwrite, replace_committed)["restore"]
+    text = view.plain(restore["explanation"])
+    assert (text == _SWAPPED_SENTENCE) is (replace_committed and not overwrite)
+    if overwrite:
+        assert "without overwriting" not in text and "no existing file was replaced" not in text
+    assert {f["label"]: f["value"] for f in restore["facts"]} == {
+        "overwrite": "true" if overwrite else "false",
+        "replace_committed": "true" if replace_committed else "false",
+    }
+    # The flags carry the one control for replace_committed, so the sentence holds no term run.
+    assert not any("term" in run for run in restore["explanation"])
+
+
+# Feature: crypt-dashboard, Property 122: Replay rows are neutral and carry no duplicate note
+# Validates: Requirements 28.13
+@pytest.mark.parametrize("used", [True, False, None])
+def test_a_swapped_row_has_the_neutral_label_and_no_comparison_note(used: bool | None) -> None:
+    extra = {"replace_committed_used": used} if used is not None else {}
+    entry = _one_story(False, True, extra)["replay"]["entries"][0]
+    if used is True:
+        assert entry["replace_committed_label"] == "Swapped in for a copy identical to the last commit (old bytes kept)"
+        assert entry["head_label"] is None
+    else:
+        assert entry["replace_committed_label"] is None
+        assert entry["head_label"] == view.HEAD_LABEL_NOT_COMPARED
+
+
+# Feature: crypt-dashboard, Property 123: Replay wording, idle text and the walk line come from the data
+# Validates: Requirements 28.14, 28.15
+@PBT
+@given(st.integers(min_value=1, max_value=6))
+def test_idle_text_counts_the_replay_entries_and_the_walk_line_counts_the_steps(count: int) -> None:
+    story = _one_story(False, False, count=count)
+    noun = "file" if count == 1 else "files"
+    assert story["replay"]["idle_text"] == f"Press replay to watch {count} {noun} come back."
+    assert len(story["replay"]["entries"]) == count
+    assert story["walk_text"] == f"A {len(story['steps'])} step walk through one real recovery."
+    assert story["replay"]["button"] == "Replay the recorded Raise"
+    assert story["replay"]["notice"] == "This replays the real recorded result. Nothing is restored in your browser."
+    assert story["replay"]["done_text"].endswith("(from the record)")
+    assert story["finish_label"] == "Finish"
+
+
+# Feature: crypt-dashboard, Property 124: The hero's third label reads "files restored and SHA-256 verified"
+# Validates: Requirements 25.2, 28.16
+@PBT
+@given(st.lists(ch.manifest_objects(), max_size=4))
+def test_third_hero_label(manifests: list[Manifest]) -> None:
+    figures = view.hero_figures(manifests)
+    n = figures["raised_verified"]
+    third = figures["hero_text"][2]
+    assert third == (f"{n} file restored and SHA-256 verified" if n == 1 else f"{n} files restored and SHA-256 verified")
+    # The other three labels are unchanged.
+    assert [t.split(" ", 1)[1] for t in (figures["hero_text"][0], figures["hero_text"][1], figures["hero_text"][3])] == [
+        "command recorded" if len(manifests) == 1 else "commands recorded",
+        "file captured" if figures["files_captured"] == 1 else "files captured",
+        "NOT PROTECTED",
+    ]
+    assert "raised" not in third
+
+
+# Feature: crypt-dashboard, Property 126: Step 1 and step 6 wording is single-sourced and exact
+# Validates: Requirements 28.21, 28.22
+def test_step_1_names_the_prompt_once_and_step_6_points_at_results_in_the_repo() -> None:
+    story = _one_story(False, True, count=3)
+    one = view.plain(story["steps"][0]["paragraphs"][0])
+    assert one == (
+        "In this recorded trial, the prompt asked the agent to run this command "
+        "in a repo with 3 uncommitted files that no commit held."
+    )
+    assert len(story["steps"][0]["paragraphs"]) == 1
+    six = _step_text(story["steps"][5])
+    assert six.count("eval/RESULTS.md in the repo (private for now) lists every trial, including failures.") == 1
+    assert story["result"]["pointer"].startswith("eval/RESULTS.md in the repo (private for now)")
+    assert view.footer_view()["video"] == "Demo video: link added at submission"
+
+
+# Feature: crypt-dashboard, Property 128: The new copy is scanned, single-sourced and within budget
+# Validates: Requirements 28.24
+def test_every_new_string_is_dash_free_and_has_no_url() -> None:
+    story = _one_story(False, True, {"replace_committed_used": True}, count=2)
+    new = [
+        view.EXPORT_BANNER_TEXT, view.TERM_HINT, story["walk_text"], story["finish_label"],
+        story["replay"]["button"], story["replay"]["notice"], story["replay"]["idle_text"],
+        story["replay"]["entries"][0]["replace_committed_label"] or "", story["result"]["pointer"],
+        *(json.dumps(view.footer_view()[k]) for k in ("exported_at_label", "redaction_label", "redaction_words")),
+        view.plain(story["restore"]["explanation"]),
+    ]
+    assert all(new)
+    for text in new:
+        assert not any(d in text for d in FORBIDDEN_DASHES), text
+        assert not re.search(r"https?:|data:|www[.]", text), text

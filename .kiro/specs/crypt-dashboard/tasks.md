@@ -425,7 +425,7 @@ Key decisions carried from the design:
   - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
   - _Requirements: 26.1, 26.2, 26.3, 26.4, 26.5, 26.6_
 
-- [ ] 15. First-time visitor guide (Requirement 27)
+- [x] 15. First-time visitor guide (Requirement 27)
   - [x] 15.1 Add the fixed copy, Glossary and restore-record field to `view.py`
     - In `view.py`: add `replace_committed` (a bool read from `RestoreRecord.replace_committed`) to `_restore_record_view`. This is the only change to an existing structure, and it is additive: nothing is removed or renamed
     - Add `GlossaryTerm`, `GLOSSARY` (grave, manifest, protected, partial, not_protected, nothing_at_risk, raise, sha256, replace_committed, hook, candle, each once, with the term, gloss and one or two sentence definition of the design table), `WORDS_HEADING`, `STORY_STEP_KEYS`, a key table that maps the Status values `NOT_PROTECTED` and `NOTHING_AT_RISK` (and the others) to their Glossary keys, `plain(runs)` and `glossary_view()` returning the one shared object. The Grave and Raise glosses come from `METAPHOR_PAIRINGS`; the Manifest gloss is "the record of one command"
@@ -740,7 +740,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.53, 27.54**
 
-  - [ ] 15.31 Run the crypt tests, rebuild the export and check it in a headless browser
+  - [x] 15.31 Run the crypt tests, rebuild the export and check it in a headless browser
     - Run all crypt test files together (`tests/test_auth.py`, `tests/test_redact.py`, `tests/test_view.py`, `tests/test_server.py`, `tests/test_export.py`, `tests/test_crypt_static.py`, `tests/test_crypt_helpers_smoke.py`) and fix every failure caused by this work; report the counts
     - Rebuild the export from the real trial manifests into a new temp dir made with `mktemp -d` (never into `demo-site/`, `docs/` or the repo): `python3 -m reliquary crypt --export "$TMP" --manifests-dir /tmp/demo-manifests`; check that `data/graves.json` has `story` not null and that it names a `git_reset_hard` Grave, and that stderr has no unexpected line
     - Serve the temp dir with `python3 -m http.server --bind 127.0.0.1` on an unused port and render it with headless Chrome through Playwright (Chrome at `/usr/bin/google-chrome`, passed as the executable path; look for Playwright as a Python module, a Node module or `npx playwright`; if none can be found, say so and fall back to `google-chrome --headless` with `--screenshot` and `--dump-dom`, and list which checks could not be driven). Look at `docs/img/01-export-hero.png` and `02-export-full.png` first for the baseline
@@ -755,25 +755,25 @@ Key decisions carried from the design:
 
     _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.10, 27.11, 27.12, 27.13, 27.14, 27.15, 27.16, 27.17, 27.18, 27.19, 27.20, 27.21, 27.22, 27.23, 27.24, 27.25, 27.26, 27.27, 27.28, 27.29, 27.30, 27.31, 27.32, 27.33, 27.34, 27.35, 27.36, 27.37, 27.38, 27.39, 27.40, 27.41, 27.42, 27.43, 27.44, 27.45, 27.46, 27.47, 27.48, 27.49, 27.50, 27.51, 27.52, 27.53, 27.54, 27.55_
 
-- [ ] 16. First-visit clarity fixes (Requirement 28)
+- [x] 16. First-visit clarity fixes (Requirement 28)
   - [x] 16.1 Fix the leak scanner allow-list in `tests/test_view.py`
     - The failure was `test_the_scanner_detects_leaked_bytes_in_every_form_and_place`: a Manifest warning with a non ASCII character (for example "0000000" followed by a Cyrillic letter) is shown by the view, and `allowed_text` dumped the Manifest only with `ensure_ascii=True`, while the scanner also reads the raw text form. Dump each Manifest in both forms. The scanner itself is not weakened: every leak case still has to be found
     - Files that may be edited: `tests/test_view.py`
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
 
-  - [ ] 16.2 Change the copy and data in `view.py`
+  - [x] 16.2 Change the copy and data in `view.py`
     - `EXPORT_BANNER_TEXT`, the brand "Reliquary", the third hero label (singular for 1), the footer labels for the export time and the redaction statement, the glossary hint "Definition available", `term` runs only at the first occurrence per section and a `gloss` run kind for headings, the step 4 text and its variants (swapped only when `replace_committed` is true and `overwrite` is false), the replay button, caption, idle text and walk line from the data, the Finish label, the replay row label and the step 1 and step 6 wording
     - Files that may be edited: `src/reliquary/crypt/view.py`, and `src/reliquary/crypt/export.py` only if a new key needs to be written (the existing `guide_data` merge should carry them)
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - _Requirements: 28.1, 28.3, 28.4, 28.6, 28.7, 28.8, 28.11, 28.13, 28.14, 28.15, 28.16, 28.19, 28.21, 28.22, 28.24_
 
-  - [ ] 16.3 Change the front end
+  - [x] 16.3 Change the front end
     - `index.html`: remove the banner meta line, add the footer export line, the walk line, the Finish button, the glossary heading `tabindex` of -1. `render.js` and `terms.js`: no ring, `gloss` annotation for headings, tiles and chips, the hint element, footer meta. `story.js`: Back hidden on step 1, Finish, scroll nearest, idle text, flags. `theme.css`: normal weight banner, no ring, focus offset, neutral replay rows, flags, 600 px nav row, muted text and size floors. Copy stays in `view.py`
     - Files that may be edited: everything under `src/reliquary/crypt/static/`
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - _Requirements: 28.1 to 28.24_
 
-  - [ ]* 16.4 Write tests for Properties 119 to 126 and 128 at the data level in `tests/test_view.py` and `tests/test_export.py`
+  - [x]* 16.4 Write tests for Properties 119, 121 to 124, 126 and 128 at the data level in `tests/test_view.py` and `tests/test_export.py`
     - **Property 119: The export banner is short and exact, and the export time and redaction statement sit in the footer** (data: `banner_text`, footer labels)
     - **Property 121: Step 4 states the recorded restore truthfully, with flags** (all three variants, and a Hypothesis test over the two booleans)
     - **Property 122: Replay rows are neutral and carry no duplicate note** (data: label text, no head label for a swapped entry)
@@ -786,7 +786,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 23.1, 25.2, 27.30, 27.31, 27.35, 28.1, 28.3, 28.11, 28.13 to 28.16, 28.21, 28.22, 28.24**
 
-  - [ ]* 16.5 Write tests for Properties 119 to 120 and 122 to 127 at the front-end level in `tests/test_crypt_static.py`
+  - [x]* 16.5 Write tests for Properties 119, 120, 122, 123, 125, 126 and 127 at the front-end level in `tests/test_crypt_static.py`
     - **Property 119** (static: banner paragraph only, footer line, normal weight in CSS), **Property 120: Terms are marked once per section, never in headings, tiles or chips, and carry a hidden hint** (no `::before` ring, first occurrence, focus offset, hint), **Property 122** (CSS: neutral border, no amber in the replay row), **Property 123** (idle text and walk line are shown from the data), **Property 125: Story navigation follows the step and the viewport** (Back hidden, Finish, scroll nearest with the reduced motion query, 600 px nav row), **Property 126** (static: no copy in HTML or JS), **Property 127: Muted text and small text meet contrast and size** (contrast of every muted pair at least 4.5 to 1 and no `font-size` below 0.75rem)
     - Node scenario tests (the existing `run_node` harness) for the footer meta line, the Finish transition, the Back visibility and the idle text, where Node is available, with the structural fallback as before
     - Update the tests that encode the old copy and the old behavior (Properties 72, 112, 113, 115, 116, 117)
@@ -795,7 +795,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 23.1, 23.2, 27.23, 27.37, 27.40, 28.1 to 28.9, 28.13 to 28.15, 28.17 to 28.20, 28.23, 28.24**
 
-  - [ ] 16.6 Run all crypt test files, the full suite and the hook tests
+  - [x] 16.6 Run all crypt test files, the full suite and the hook tests
     - `uv run pytest tests -q -p no:cacheprovider` and `python3 -m unittest discover -s tools/hooks -t tools/hooks`. Fix every failure caused by this work. Task 15.31 then rebuilds the export and checks the final page in Chrome
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
 
