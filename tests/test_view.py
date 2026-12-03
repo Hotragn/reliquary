@@ -4103,3 +4103,426 @@ def test_each_restore_variant_has_its_own_explanation(overwrite: bool, replace_c
     assert story["manifest"]["files"][0]["size_text"] == "1 byte"
     assert "with 1 uncommitted file " in view.plain(story["steps"][0]["paragraphs"][0])
     assert "saved a copy of 1 file." in view.plain(story["steps"][1]["paragraphs"][0])
+
+
+# Feature: crypt-dashboard, Property 103: Replay and result mirror the Story_Record
+# Validates: Requirements 27.32, 27.35
+@PBT
+@given(details=qualifying_detail_lists())
+def test_replay_and_result_mirror_the_story_record(details: list[dict]) -> None:
+    story = view.build_story(details)
+    assert story is not None
+    chosen = oracle_select_story(details)
+    assert chosen is not None
+    record = oracle_story_record(chosen)
+    assert record is not None
+    entries = record["entries"]
+    replay = story["replay"]
+
+    # The same entries, in the recorded order, none added and none dropped.
+    assert [(e["path"], e["outcome"], e["verified"]) for e in replay["entries"]] == [
+        (e["path"], e["outcome"], e["verified"]) for e in entries
+    ]
+    # Every row carries the one badge text, and no other badge text exists.
+    assert [e["badge"]["text"] for e in replay["entries"]] == ["SHA-256 verified"] * len(entries)
+    assert {e["badge"]["text"] for e in replay["entries"]} == {"SHA-256 verified"}
+    assert all(e["outcome_text"] and e["head_label"] for e in replay["entries"])
+    assert replay["button"] == "Replay the Raise"
+    assert replay["notice"] == "Replay of the real recorded result. Nothing is restored in your browser."
+
+    # The result counts the entries of the record.
+    n = len(entries)
+    noun = "file" if n == 1 else "files"
+    result = story["result"]
+    assert result["restored"] == result["total"] == n
+    assert result["text"] == f"{n} of {n} {noun} restored, SHA-256 verified (from the record)"
+    assert replay["done_text"] == result["text"]
+    assert view.plain(result["runs"]) == result["text"]
+
+    # covers_all_captured is true if and only if the record paths equal the captured paths.
+    record_paths = {e["path"] for e in entries}
+    captured_paths = {c["path"] for c in chosen["captured_files"]}
+    assert result["covers_all_captured"] is (record_paths == captured_paths)
+    if result["covers_all_captured"]:
+        assert result["coverage_note"] is None
+    else:
+        assert str(n) in result["coverage_note"] and str(chosen["captured_count"]) in result["coverage_note"]
+
+
+# Feature: crypt-dashboard, Property 103: Replay and result mirror the Story_Record
+@pytest.mark.parametrize(("count", "text"), [(1, "1 of 1 file restored, SHA-256 verified (from the record)"), (2, "2 of 2 files restored, SHA-256 verified (from the record)")])
+def test_result_text_uses_the_singular_for_one_file(count: int, text: str) -> None:
+    paths = [f"f{i}.txt" for i in range(count)]
+    detail = {
+        "event_id": "e1",
+        "created_at": "2026-01-01T00:00:00Z",
+        "command": "git reset --hard",
+        "pattern_ids": ["git_reset_hard"],
+        "status": {"value": "PROTECTED", "label": "PROTECTED"},
+        "candidate_count": count,
+        "captured_count": count,
+        "skipped_count": 0,
+        "captured_files": [{"path": p, "size": 5, "digest": "cd" * 32} for p in paths],
+        "restore_records": [
+            {
+                "restore_id": "r1",
+                "created_at": "2026-01-01T00:00:01Z",
+                "overwrite": False,
+                "replace_committed": False,
+                "entries": [{"path": p, "outcome": "restored_verified", "verified": True} for p in reversed(paths)],
+            }
+        ],
+    }
+    story = view.build_story([detail])
+    assert story is not None and story["result"]["text"] == text
+    assert story["result"]["covers_all_captured"] is True
+    # The replay keeps the recorded order, not the captured order.
+    assert [e["path"] for e in story["replay"]["entries"]] == list(reversed(paths))
+    # A record that covers only part of the captured files says so and is not covering all.
+    detail["captured_files"].append({"path": "extra.txt", "size": 1, "digest": "ef" * 32})
+    detail["captured_count"] += 1
+    partial = view.build_story([detail])
+    assert partial is not None and partial["result"]["covers_all_captured"] is False
+    assert partial["result"]["total"] == count
+
+
+@st.composite
+def _scope_cases(draw: Any) -> tuple[list[dict], int, dict[str, int]]:
+    """N details from 1 to 5000 with a drawn Status distribution (and some unknown Statuses)."""
+    total = draw(st.integers(1, 5000))
+    cuts = sorted(draw(st.lists(st.integers(0, total), min_size=4, max_size=4)))
+    sizes = [b - a for a, b in zip([0, *cuts], [*cuts, total])]
+    names = [s.value for s in Status] + ["SOMETHING_ELSE"]
+    details = [{"status": {"value": name}} for name, size in zip(names, sizes) for _ in range(size)]
+    draw(st.randoms(use_true_random=False)).shuffle(details)
+    return details, total, {name: size for name, size in zip(names, sizes)}
+
+
+# Feature: crypt-dashboard, Property 104: Scope texts match the counts
+# Validates: Requirements 27.43, 27.44, 27.45
+@PBT
+@given(case=_scope_cases())
+def test_scope_texts_state_the_true_total_and_the_true_count_of_each_status(case: tuple[list[dict], int, dict[str, int]]) -> None:
+    details, total, per_status = case
+    assert len(details) == total
+    scope = view.scope_view(details, {"event_id": "synthetic"})
+    assert scope is not None
+    assert scope["default"] == "story"
+    assert scope["show_all_label"] == f"Show all {total} graves"
+    assert scope["show_story_label"] == "Show only the story grave"
+    texts = scope["texts"]
+    assert set(texts) == {"story", "all", *(s.value for s in Status)}
+    assert texts["story"] == f"Showing 1 of {total} graves"
+    assert texts["all"] == f"Showing all {total} graves"
+    for status in Status:
+        assert texts[status.value] == f"Showing {per_status[status.value]} of {total} graves"
+    # The Status counts never exceed the total, and unknown Statuses are counted in no Status.
+    assert sum(per_status[s.value] for s in Status) + per_status["SOMETHING_ELSE"] == total
+
+
+# Feature: crypt-dashboard, Property 104: Scope texts match the counts
+@PBT
+@given(case=_scope_cases())
+def test_scope_is_none_with_no_story_and_the_default_is_the_story_otherwise(case: tuple[list[dict], int, dict[str, int]]) -> None:
+    details, _total, _per = case
+    assert view.scope_view(details, None) is None
+    assert view.scope_view([], None) is None
+    assert view.scope_view(details, {"event_id": "x"})["default"] == "story"
+
+
+# Feature: crypt-dashboard, Property 104: Scope texts match the counts
+@PBT
+@given(details=qualifying_detail_lists())
+def test_guide_data_scope_follows_the_details_it_was_given(details: list[dict]) -> None:
+    data = view.guide_data(details)
+    assert data["story"] is not None and data["scope"] is not None
+    total = len(details)
+    assert data["scope"]["texts"]["story"] == f"Showing 1 of {total} graves"
+    assert data["scope"]["show_all_label"] == f"Show all {total} graves"
+    for status in Status:
+        count = sum(1 for d in details if d["status"]["value"] == status.value)
+        assert data["scope"]["texts"][status.value] == f"Showing {count} of {total} graves"
+    # With no qualifying Grave, story and scope are both null and the four other keys remain.
+    empty = view.guide_data([])
+    assert empty["story"] is None and empty["scope"] is None
+    assert set(empty) == {"intro", "how_it_works", "story", "scope", "glossary", "footer"}
+
+
+# ---------------------------------------------------------------------------
+# Property 105: the Glossary is complete, single-sourced and plain
+# ---------------------------------------------------------------------------
+
+GLOSSARY_KEYS = frozenset(
+    {"grave", "manifest", "protected", "partial", "not_protected", "nothing_at_risk", "raise", "sha256", "replace_committed", "hook", "candle"}
+)
+GLOSSARY_DENYLIST = ("blob", "digest", "hash", "outcome", "payload")
+FORBIDDEN_DASHES = ("\u2014", "\u2013", "\u2212")
+
+
+def _sentence_count(text: str) -> int:
+    """Sentences by terminal punctuation. Every Glossary definition must end with one."""
+    return len(re.findall(r"[.!?](?=\s|$)", text))
+
+
+def _glossary_texts() -> list[tuple[str, str, str]]:
+    return [(g.key, field, getattr(g, field)) for g in view.GLOSSARY for field in ("term", "gloss", "definition")]
+
+
+# Feature: crypt-dashboard, Property 105: The Glossary is complete, single-sourced and plain
+# Validates: Requirements 27.36, 27.42
+def test_glossary_has_exactly_the_eleven_keys_once_each_and_no_empty_field() -> None:
+    keys = [g.key for g in view.GLOSSARY]
+    assert len(keys) == 11 and set(keys) == GLOSSARY_KEYS and len(set(keys)) == len(keys)
+    terms = [g.term for g in view.GLOSSARY]
+    assert len(set(terms)) == len(terms)
+    for key, field, text in _glossary_texts():
+        assert isinstance(text, str) and text.strip() and text == text.strip(), (key, field)
+    shown = view.glossary_view()
+    assert [t["key"] for t in shown["terms"]] == keys
+    assert all(set(t) == {"key", "term", "gloss", "definition"} for t in shown["terms"])
+    assert shown["heading"] == view.WORDS_HEADING == "Words in plain English"
+
+
+# Feature: crypt-dashboard, Property 105: The Glossary is complete, single-sourced and plain
+def test_glossary_definitions_are_one_or_two_sentences_and_glosses_are_short() -> None:
+    for g in view.GLOSSARY:
+        assert g.definition.endswith("."), g.key
+        assert _sentence_count(g.definition) in (1, 2), (g.key, g.definition)
+        assert 0 < len(g.gloss.split()) <= 12 and not g.gloss.endswith("."), g.key
+        assert g.gloss != g.definition
+
+
+# Feature: crypt-dashboard, Property 105: The Glossary is complete, single-sourced and plain
+def test_glossary_text_has_no_dash_and_none_of_the_denylist_words() -> None:
+    for key, field, text in _glossary_texts():
+        assert not any(d in text for d in FORBIDDEN_DASHES), (key, field)
+        lowered = text.lower()
+        for word in GLOSSARY_DENYLIST:
+            assert word not in lowered, (key, field, word)
+    assert not any(d in view.WORDS_HEADING for d in FORBIDDEN_DASHES)
+
+
+# Feature: crypt-dashboard, Property 105: The Glossary is complete, single-sourced and plain
+def test_grave_and_raise_glosses_equal_the_metaphor_pairings_and_status_terms_match_the_labels() -> None:
+    by_key = {g.key: g for g in view.GLOSSARY}
+    assert by_key["grave"].gloss == view.METAPHOR_PAIRINGS["Grave"]
+    assert by_key["raise"].gloss == view.METAPHOR_PAIRINGS["Raise"]
+    assert (by_key["grave"].term, by_key["raise"].term) == ("Grave", "Raise")
+    assert by_key["manifest"].gloss == "the record of one command"
+    # Each Status chip finds its term by key, and the term text is the Status label.
+    mapping = view.glossary_view()["status_keys"]
+    assert set(mapping) == {s.value for s in Status}
+    for status in Status:
+        key = mapping[status.value]
+        assert key in GLOSSARY_KEYS
+        assert by_key[key].term == view.status_view(status)["label"] == EXPECTED_LABELS[status]
+    assert len(set(mapping.values())) == 4
+
+
+# Feature: crypt-dashboard, Property 105: The Glossary is complete, single-sourced and plain
+@PBT
+@given(manifests=ch.manifest_lists(min_size=0, max_size=4), status=st.sampled_from([None, "", *(s.value for s in Status)]))
+def test_glossary_view_is_the_one_object_of_the_list_response_and_the_guide_data(manifests: list[Manifest], status: Any) -> None:
+    shared = view.glossary_view()
+    assert view.glossary_view() is shared
+    assert view.to_grave_list(manifests, status, 10)["glossary"] is shared
+    details = [view.to_grave_detail(m, None, blob_present={}) for m in manifests]
+    assert view.guide_data(details)["glossary"] is shared
+    assert view.guide_data([])["glossary"] is shared
+    # The shared object is the GLOSSARY tuple written out, nothing more.
+    assert shared["terms"] == [g.to_dict() for g in view.GLOSSARY]
+
+
+# Feature: crypt-dashboard, Property 105: The Glossary is complete, single-sourced and plain
+def test_no_glossary_definition_is_written_in_any_other_module() -> None:
+    from pathlib import Path
+
+    crypt_dir = Path(view.__file__).resolve().parent
+    for path in sorted(crypt_dir.glob("*.py")):
+        if path.name == "view.py":
+            continue
+        source = path.read_text(encoding="utf-8")
+        for g in view.GLOSSARY:
+            assert g.definition not in source, (path.name, g.key)
+            assert g.gloss not in source, (path.name, g.key)
+        assert "Words in plain English" not in source, path.name
+
+
+# ---------------------------------------------------------------------------
+# Property 106: guide copy wraps every Glossary_Term in a term run
+# ---------------------------------------------------------------------------
+
+
+def _term_pattern() -> re.Pattern[str]:
+    """Whole-word, case-sensitive terms, longest first. Written here, not taken from view.py."""
+    terms = sorted((g.term for g in view.GLOSSARY), key=len, reverse=True)
+    return re.compile(r"(?<![\w-])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w-])")
+
+
+_TERM_KEY_BY_TEXT = {g.term: g.key for g in view.GLOSSARY}
+
+
+def unwrapped_terms(runs: list[dict]) -> list[str]:
+    """Terms of `runs` that are not wholly inside one run whose `term` is their key. Code runs are exempt."""
+    text = "".join(r["t"] for r in runs)
+    spans, offset = [], 0
+    for run in runs:
+        spans.append((offset, offset + len(run["t"]), run))
+        offset += len(run["t"])
+    bad = []
+    for match in _term_pattern().finditer(text):
+        start, end = match.span()
+        owners = [r for a, b, r in spans if a <= start and end <= b]
+        if owners and owners[0].get("code"):
+            continue
+        if not owners or owners[0].get("term") != _TERM_KEY_BY_TEXT[match.group(1)]:
+            bad.append(match.group(1))
+    return bad
+
+
+def _runs_lists(node: Any) -> Iterator[list[dict]]:
+    """Every list of runs in a structure: a list whose items are all dicts with a string `t`."""
+    if isinstance(node, list):
+        if node and all(isinstance(i, dict) and isinstance(i.get("t"), str) for i in node):
+            yield node
+        else:
+            for item in node:
+                yield from _runs_lists(item)
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _runs_lists(value)
+
+
+def _term_values(node: Any) -> Iterator[Any]:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "term":
+                yield value
+            yield from _term_values(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _term_values(item)
+
+
+def _plain_copy(story: dict | None) -> list[tuple[str, str]]:
+    """Copy that is a plain string, with its place. It must hold no Glossary_Term at all."""
+    intro, footer = view.intro_view(), view.footer_view()
+    items = [(f"intro.{k}", v) for k, v in intro.items()]
+    items += [(f"footer.{k}", footer[k]) for k in ("source", "video", "install_heading", "honest")]
+    if story is not None:
+        # The "Replay the Raise" button label is exempt: Requirement 27.31 fixes its text, and a Term_Control
+        # may not sit inside a button (Requirement 27.40).
+        items += [("story.replay.notice", story["replay"]["notice"])]
+        items += [(f"story.manifest.note.{p['label']}", p["note"]) for p in story["manifest"]["parts"]]
+    return items
+
+
+# Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run
+# Validates: Requirements 27.26, 27.37, 27.42
+@PBT
+@given(details=qualifying_detail_lists())
+def test_every_glossary_term_of_the_guide_copy_is_inside_its_own_term_run(details: list[dict]) -> None:
+    story = view.build_story(details)
+    assert story is not None
+    guide = view.guide_data(details)
+    keys = {g.key for g in view.GLOSSARY}
+
+    runs_found = list(_runs_lists(guide))
+    assert len(runs_found) >= 20, "the check reaches the headings, paragraphs, strip and footer"
+    for runs in runs_found:
+        assert unwrapped_terms(runs) == [], runs
+        for run in runs:
+            if "term" in run:
+                assert run["term"] in keys
+                assert run["t"].lower() == next(g.term for g in view.GLOSSARY if g.key == run["term"]).lower()
+                assert not run.get("code")
+    # Every `term` value anywhere in the guide, runs or not, is a Glossary key. The Glossary itself
+    # is left out: its `term` fields are the term texts that the keys refer to.
+    references = {k: v for k, v in guide.items() if k != "glossary"}
+    assert set(_term_values(references)) <= keys | {None}
+    assert all(isinstance(v, str) for v in _term_values(references) if v is not None)
+
+    # Heading and paragraph runs of the Story, strip sentences and footer notes are all among them.
+    for step in story["steps"]:
+        assert unwrapped_terms(step["heading"]) == []
+        for paragraph in step["paragraphs"]:
+            assert unwrapped_terms(paragraph) == []
+    for strip in view.how_it_works_view()["steps"]:
+        assert unwrapped_terms(strip["title_runs"]) == [] and unwrapped_terms(strip["runs"]) == []
+    for item in view.footer_view()["install"]:
+        assert unwrapped_terms(item["note_runs"]) == []
+        assert view.plain(item["note_runs"]) == item["note"], "the runs say the same as the plain string"
+    assert unwrapped_terms(story["restore"]["explanation"]) == []
+    assert unwrapped_terms(story["result"]["runs"]) == []
+    assert view.plain(story["result"]["runs"]) == story["result"]["text"]
+
+
+# Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run
+@PBT
+@given(details=qualifying_detail_lists())
+def test_facts_and_parts_that_show_a_glossary_term_carry_its_key(details: list[dict]) -> None:
+    story = view.build_story(details)
+    assert story is not None
+    pattern = _term_pattern()
+    rows = [*story["manifest"]["parts"], *story["restore"]["facts"]]
+    for row in rows:
+        for text in (row["label"], row.get("value")):
+            if not isinstance(text, str):
+                continue
+            for match in pattern.finditer(text):
+                assert row.get("term") == _TERM_KEY_BY_TEXT[match.group(1)], (row, match.group(0))
+        if "term" in row and row["term"] is not None:
+            assert row["term"] in {g.key for g in view.GLOSSARY}
+    status_part = story["manifest"]["parts"][0]
+    assert status_part["term"] == view.glossary_view()["status_keys"][story["manifest"]["parts"][0]["value"].replace(" ", "_")]
+
+
+# Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run
+@PBT
+@given(details=qualifying_detail_lists())
+def test_plain_string_copy_holds_no_glossary_term(details: list[dict]) -> None:
+    pattern = _term_pattern()
+    story = view.build_story(details)
+    places = _plain_copy(story)
+    assert len(places) >= 12
+    for place, text in places:
+        assert isinstance(text, str) and pattern.findall(text) == [], (place, text)
+    # The strip and the footer notes also exist as plain strings next to their runs, with the same words.
+    for item in view.footer_view()["install"]:
+        assert view.plain(item["note_runs"]) == item["note"]
+
+
+# Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run
+@PBT
+@given(
+    term=st.sampled_from(sorted(_TERM_KEY_BY_TEXT)),
+    before=st.sampled_from(["", "The ", "a ", "(", "Use "]),
+    after=st.sampled_from(["", " here", ".", ")", " and more"]),
+    mode=st.sampled_from(["wrapped", "unwrapped", "wrong_key", "code", "split"]),
+)
+def test_positive_control_unwrapped_terms_are_flagged(term: str, before: str, after: str, mode: str) -> None:
+    key = _TERM_KEY_BY_TEXT[term]
+    other = next(g.key for g in view.GLOSSARY if g.key != key)
+    middle = {
+        "wrapped": [{"t": term, "term": key}],
+        "unwrapped": [{"t": term}],
+        "wrong_key": [{"t": term, "term": other}],
+        "code": [{"t": term, "code": True}],
+        "split": [{"t": term[: len(term) // 2], "term": key}, {"t": term[len(term) // 2 :], "term": key}],
+    }[mode]
+    runs = [{"t": before}, *middle, {"t": after}] if before or after else list(middle)
+    runs = [r for r in runs if r["t"]]
+    flagged = unwrapped_terms(runs)
+    if mode in ("wrapped", "code"):
+        assert flagged == []
+    else:
+        assert flagged and flagged[0] == term
+    assert "".join(r["t"] for r in runs) == before + term + after
+
+
+# Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run
+def test_term_run_scanner_handles_longest_first_and_whole_words() -> None:
+    runs = [{"t": "This is "}, {"t": "NOT PROTECTED", "term": "not_protected"}, {"t": ", and the Graves and a Grave: "}, {"t": "Grave", "term": "grave"}]
+    assert unwrapped_terms(runs) == ["Grave"]  # the bare "Grave" of the middle run, but not "Graves"
+    # A term split across two runs is not wrapped as one term.
+    assert unwrapped_terms([{"t": "NOT ", "term": "not_protected"}, {"t": "PROTECTED", "term": "not_protected"}]) == ["NOT PROTECTED"]

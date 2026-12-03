@@ -3324,3 +3324,441 @@ def test_updated_assets_have_no_dash_inline_style_handler_url_or_data_uri() -> N
     assert outside == [] and bad == [] and count > 0
     base = css_text()[: css_text().index(MOTION_GUARD)]
     assert "animation" not in base and "transition" not in base
+
+
+# ===========================================================================
+# Task 15: first-time visitor guide (Properties 112 to 118)
+# ===========================================================================
+
+from html.parser import HTMLParser  # noqa: E402
+
+MINUS_SIGN = chr(0x2212)
+_VOID_TAGS = frozenset({"meta", "link", "br", "hr", "img", "input", "area", "base", "col", "source", "track", "wbr"})
+
+
+class Node:
+    """One element of the parsed page. Text is kept as ordered children (str or Node)."""
+
+    def __init__(self, tag: str, attrs: dict[str, str | None], parent: "Node | None") -> None:
+        self.tag = tag
+        self.attrs = attrs
+        self.parent = parent
+        self.children: list[Node | str] = []
+
+    @property
+    def id(self) -> str | None:
+        return self.attrs.get("id")
+
+    @property
+    def classes(self) -> list[str]:
+        return (self.attrs.get("class") or "").split()
+
+    def has(self, name: str) -> bool:
+        return name in self.attrs
+
+    def elements(self) -> list["Node"]:
+        return [c for c in self.children if isinstance(c, Node)]
+
+    def descendants(self) -> Iterator["Node"]:
+        for child in self.children:
+            if isinstance(child, Node):
+                yield child
+                yield from child.descendants()
+
+    def ancestors(self) -> Iterator["Node"]:
+        node = self.parent
+        while node is not None:
+            yield node
+            node = node.parent
+
+    def text(self) -> str:
+        return "".join(c if isinstance(c, str) else c.text() for c in self.children)
+
+
+class _PageParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = Node("#document", {}, None)
+        self.stack = [self.root]
+        self.comments: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        node = Node(tag, dict(attrs), self.stack[-1])
+        self.stack[-1].children.append(node)
+        if tag not in _VOID_TAGS:
+            self.stack.append(node)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.stack[-1].children.append(Node(tag, dict(attrs), self.stack[-1]))
+
+    def handle_endtag(self, tag: str) -> None:
+        for index in range(len(self.stack) - 1, 0, -1):
+            if self.stack[index].tag == tag:
+                del self.stack[index:]
+                return
+
+    def handle_data(self, data: str) -> None:
+        self.stack[-1].children.append(data)
+
+    def handle_comment(self, data: str) -> None:
+        self.comments.append(data)
+
+
+def parse_page(html: str) -> tuple[Node, list[str]]:
+    parser = _PageParser()
+    parser.feed(html)
+    parser.close()
+    return parser.root, parser.comments
+
+
+def page_dom() -> tuple[Node, list[str]]:
+    return parse_page(INDEX_HTML.read_text(encoding="utf-8"))
+
+
+def by_id(root: Node, element_id: str) -> Node:
+    found = [n for n in root.descendants() if n.id == element_id]
+    assert len(found) == 1, f"id {element_id!r} appears {len(found)} times"
+    return found[0]
+
+
+_FOCUSABLE_TAGS = frozenset({"button", "input", "select", "textarea", "summary"})
+
+
+def is_focusable(node: Node) -> bool:
+    tabindex = node.attrs.get("tabindex")
+    if tabindex is not None:
+        try:
+            return int(tabindex) >= 0
+        except ValueError:
+            return False
+    if node.tag == "a":
+        return node.has("href")
+    return node.tag in _FOCUSABLE_TAGS and not node.has("disabled")
+
+
+def test_page_parser_handles_void_self_closing_and_nested_elements() -> None:
+    root, comments = parse_page('<!-- c --><div id="a"><br><input id="i"><svg><path d="x"/><use href="#q"></use></svg><p>hi <b>there</b></p></div>')
+    assert comments == [" c "]
+    div = by_id(root, "a")
+    assert [c.tag for c in div.elements()] == ["br", "input", "svg", "p"]
+    assert by_id(root, "i").parent is div and div.elements()[3].text() == "hi there"
+    assert [c.tag for c in div.elements()[2].elements()] == ["path", "use"]
+
+
+#: Every id that task 15 added, from the DOM contract of the design.
+NEW_GUIDE_IDS = (
+    "brand-line", "intro-subline", "intro-recorded", "intro-actions", "try-demo", "how-strip",
+    "story", "story-counter", "story-close", "story-step-heading", "story-body", "story-result",
+    "story-result-text", "story-result-note", "story-text", "story-manifest", "story-parts",
+    "story-files", "story-restore", "story-restore-facts", "story-restore-note", "story-replay",
+    "story-replay-button", "story-replay-notice", "story-ghost-slot", "story-replay-list",
+    "story-replay-done", "story-back", "story-next", "scope-toggle", "glossary", "glossary-heading",
+    "glossary-list", "term-popover", "footer-source", "footer-video", "footer-install",
+    "footer-install-heading", "footer-install-list",
+)
+
+
+# Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default
+# **Validates: Requirements 27.5, 27.10, 27.11, 27.15, 27.21, 27.22, 27.24, 27.41, 27.49**
+def test_skip_link_is_the_first_focusable_element() -> None:
+    root, _ = page_dom()
+    first = next(n for n in root.descendants() if is_focusable(n))
+    assert first.tag == "a" and "skip-link" in first.classes and first.attrs["href"] == "#main"
+    # The Try_Button and every story control come after it in document order.
+    order = [n for n in root.descendants() if is_focusable(n)]
+    for element_id in ("try-demo", "story-close", "story-back", "story-next", "scope-toggle"):
+        assert order.index(first) < order.index(by_id(root, element_id))
+
+
+# Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default
+def test_intro_plaque_try_button_and_strip_contract() -> None:
+    root, _ = page_dom()
+    hero = [n for n in root.descendants() if n.tag == "div" and "hero" in n.classes]
+    assert len(hero) == 1
+    header = by_id(root, "site-header")
+    assert header.tag == "header" and header.parent is hero[0] and "plaque" in header.classes
+    assert [c.tag for c in hero[0].elements()][:2] == ["div", "header"]
+    # The h1 is the page heading, and the brand line, subline and recorded line follow in the plaque.
+    h1 = [n for n in root.descendants() if n.tag == "h1"]
+    assert [n.id for n in h1] == ["app-title"] and h1[0].parent is header
+    ids = [c.id for c in header.elements()]
+    assert ids[:6] == ["brand-line", "app-title", "app-intro", "intro-subline", "intro-recorded", "intro-actions"]
+    assert ids[6:] == ["how-strip", "hero-plaque", "legend", None]  # the noscript has no id
+    # The Try_Button is a real button, hidden until the data has a Story, with no copy in the file.
+    actions = by_id(root, "intro-actions")
+    button = by_id(root, "try-demo")
+    assert button.tag == "button" and button.attrs.get("type") == "button" and button.has("hidden")
+    assert button.parent is actions and actions.has("hidden") and button.text().strip() == ""
+    strip = by_id(root, "how-strip")
+    assert strip.tag == "ol" and strip.has("hidden") and strip.elements() == []
+    for element_id in ("brand-line", "intro-subline", "intro-recorded"):
+        node = by_id(root, element_id)
+        assert node.has("hidden") and node.text().strip() == ""
+    # The four hero figures stay below the strip, inside the plaque.
+    assert ids.index("how-strip") < ids.index("hero-plaque")
+    assert by_id(root, "hero-plaque").has("hidden") and by_id(root, "hero-figures").tag == "ul"
+
+
+# Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default
+def test_story_panel_contract() -> None:
+    root, _ = page_dom()
+    story = by_id(root, "story")
+    assert story.tag == "section" and story.has("hidden") and story.attrs.get("role") == "region"
+    assert story.attrs.get("aria-labelledby") == "story-step-heading"
+    assert by_id(root, story.attrs["aria-labelledby"]) is by_id(root, "story-step-heading")
+    assert story.parent is by_id(root, "list-view") and story.parent.elements()[0] is story
+    heading = by_id(root, "story-step-heading")
+    assert heading.tag == "h3" and heading.attrs.get("tabindex") == "-1" and heading.text().strip() == ""
+    assert heading in list(story.descendants())
+    for element_id in ("story-close", "story-back", "story-next", "story-replay-button"):
+        node = by_id(root, element_id)
+        assert node.tag == "button" and node.attrs.get("type") == "button", element_id
+        assert story in node.ancestors()
+    # Back, Next and Close carry their fixed words, which are control labels and not guide copy.
+    assert [by_id(root, i).text().strip() for i in ("story-close", "story-back", "story-next")] == ["Close", "Back", "Next"]
+    nav = by_id(root, "story-back").parent
+    assert nav.tag == "nav" and "story-nav" in nav.classes and nav.attrs.get("aria-label")
+    assert by_id(root, "story-next").parent is nav and story.elements()[-1] is nav
+    ghost = by_id(root, "story-ghost-slot")
+    assert ghost.tag == "div" and ghost.attrs.get("aria-hidden") == "true" and ghost.text().strip() == ""
+    assert by_id(root, "story-replay-list").tag == "ol"
+    assert by_id(root, "story-counter").text().strip() == ""
+    # Every block that story.js shows one at a time starts hidden.
+    for element_id in ("story-result", "story-manifest", "story-restore", "story-replay"):
+        assert by_id(root, element_id).has("hidden"), element_id
+
+
+# Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default
+def test_scope_control_glossary_popover_and_footer_contract() -> None:
+    root, _ = page_dom()
+    count = by_id(root, "list-count")
+    toggle = by_id(root, "scope-toggle")
+    row = count.parent
+    assert row is not None and "list-count-row" in row.classes and count.attrs.get("role") == "status"
+    siblings = row.elements()
+    assert siblings.index(toggle) == siblings.index(count) + 1
+    assert toggle.tag == "button" and toggle.attrs.get("type") == "button" and toggle.has("hidden")
+    assert toggle.text().strip() == ""
+
+    glossary = by_id(root, "glossary")
+    assert glossary.tag == "section" and glossary.attrs.get("aria-labelledby") == "glossary-heading"
+    assert by_id(root, "glossary-heading").parent is glossary
+    words = by_id(root, "glossary-list")
+    assert words.tag == "dl" and words.parent is glossary and words.elements() == []
+    assert by_id(root, "glossary-heading").text().strip() == ""
+    assert glossary.has("hidden")  # shown by script once the data has the Words_List
+
+    popover = by_id(root, "term-popover")
+    body = [n for n in root.descendants() if n.tag == "body"][0]
+    assert popover.tag == "div" and popover.attrs.get("aria-hidden") == "true" and popover.has("hidden")
+    assert popover.parent is body and body.elements()[-1] is popover and popover.text().strip() == ""
+
+    footer = by_id(root, "site-footer")
+    assert footer.tag == "footer"
+    for element_id in ("footer-source", "footer-video", "footer-install", "honest-statement"):
+        assert footer in by_id(root, element_id).ancestors(), element_id
+    for element_id in ("footer-source", "footer-video"):
+        node = by_id(root, element_id)
+        assert node.tag == "p" and node.has("hidden") and node.text().strip() == ""
+        assert not [d for d in node.descendants() if d.tag == "a"], "plain text, no hyperlink"
+    install = by_id(root, "footer-install")
+    assert install.tag == "section" and install.has("hidden")
+    assert install.attrs.get("aria-labelledby") == "footer-install-heading"
+    assert by_id(root, "footer-install-heading").parent is install
+    assert by_id(root, "footer-install-list").tag == "ol" and by_id(root, "footer-install-list").elements() == []
+    # The honest statement stays visible and in both modes.
+    assert not by_id(root, "honest-statement").has("hidden")
+
+
+# Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default
+def test_every_new_id_is_unique_and_named_by_the_comment_block() -> None:
+    root, comments = page_dom()
+    assert comments, "the page starts with a DOM contract comment"
+    contract = comments[0]
+    ids = [n.id for n in root.descendants() if n.id]
+    assert len(ids) == len(set(ids)), "duplicate ids"
+    for element_id in NEW_GUIDE_IDS:
+        assert element_id in ids, element_id
+        assert re.search(r"(?<![\w-])" + re.escape(element_id) + r"(?![\w-])", contract), f"{element_id} is not in the comment block"
+    # The structure change is described too.
+    assert "header#site-header" in contract and "div.hero" in contract and "Script order" in contract
+    # Every id of the guide parts of the page is named, not only the ones listed above.
+    guide_roots = [by_id(root, i) for i in ("story", "glossary", "footer-install", "intro-actions")]
+    for part in guide_roots:
+        for node in [part, *part.descendants()]:
+            if node.id:
+                assert re.search(r"(?<![\w-])" + re.escape(node.id) + r"(?![\w-])", contract), node.id
+
+
+# Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default
+def test_page_has_no_inline_script_style_handler_or_external_reference() -> None:
+    root, _ = page_dom()
+    for node in root.descendants():
+        assert not any(name.startswith("on") for name in node.attrs), (node.tag, node.id)
+        assert "style" not in node.attrs and node.tag != "style", (node.tag, node.id)
+        if node.tag == "script":
+            if node.attrs.get("type") == "application/json":
+                assert node.id == "reliquary-config"
+            else:
+                assert node.attrs.get("src", "").startswith("static/js/") and not node.text().strip()
+        for name in ("href", "src", "action", "poster", "srcset", "xlink:href"):
+            value = (node.attrs.get(name) or "").strip().lower()
+            assert not value.startswith(("http", "//", "data:", "javascript:")), (node.tag, name, value)
+    scripts = [n.attrs["src"] for n in root.descendants() if n.tag == "script" and "src" in n.attrs]
+    assert all(n.has("defer") for n in root.descendants() if n.tag == "script" and "src" in n.attrs)
+    assert scripts == [f"static/js/{n}" for n in ("api.js", "data.js", "time.js", "terms.js", "render.js", "story.js", "app.js")]
+
+
+# Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default
+@pytest.mark.parametrize(
+    "element_id",
+    ["try-demo", "story", "intro-actions", "how-strip", "scope-toggle", "glossary", "footer-install", "term-popover", "hero-plaque"],
+)
+def test_guide_parts_are_hidden_by_default_so_a_missing_data_key_shows_nothing(element_id: str) -> None:
+    root, _ = page_dom()
+    assert by_id(root, element_id).has("hidden")
+
+
+# ---------------------------------------------------------------------------
+# Property 113: static terms are marked and headings carry the gloss
+# ---------------------------------------------------------------------------
+
+#: Elements whose text is not a place for a Term_Control (Requirement 27.40), and the Words_List itself.
+_NO_TERM_CONTROL_TAGS = frozenset({"a", "button", "summary", "option", "label"})
+#: Elements that hold no visible page text.
+_NOT_VISIBLE_TAGS = frozenset({"script", "style", "head", "title", "svg", "template"})
+
+
+def glossary_terms() -> dict[str, str]:
+    """Glossary term text to key, from view.py."""
+    return {g.term: g.key for g in view.GLOSSARY}
+
+
+def glossary_pattern() -> re.Pattern[str]:
+    """Whole-word, case-sensitive match of every term, longest first."""
+    terms = sorted(glossary_terms(), key=len, reverse=True)
+    return re.compile(r"(?<![\w-])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w-])")
+
+
+def visible_text_nodes(root: Node) -> Iterator[tuple[str, Node]]:
+    """(text, owning element) of every visible text node of the page."""
+    for node in root.descendants():
+        if node.tag in _NOT_VISIBLE_TAGS or any(a.tag in _NOT_VISIBLE_TAGS for a in node.ancestors()):
+            continue
+        for child in node.children:
+            if isinstance(child, str) and child.strip():
+                yield child, node
+
+
+def term_key_of(node: Node) -> str | None:
+    """The data-term key of the nearest element that has one, or None."""
+    for element in (node, *node.ancestors()):
+        if "data-term" in element.attrs:
+            return element.attrs["data-term"]
+    return None
+
+
+def unmarked_terms(root: Node) -> list[tuple[str, str]]:
+    """(term, text) for each whole-word term outside a marked span, a control or the Words_List."""
+    pattern = glossary_pattern()
+    keys = glossary_terms()
+    bad: list[tuple[str, str]] = []
+    for text, owner in visible_text_nodes(root):
+        chain = (owner, *owner.ancestors())
+        if any(n.tag in _NO_TERM_CONTROL_TAGS or n.id == "glossary" for n in chain):
+            continue
+        for match in pattern.finditer(text):
+            if term_key_of(owner) != keys[match.group(1)]:
+                bad.append((match.group(1), text.strip()))
+    return bad
+
+
+def headings_missing_gloss(root: Node) -> list[str]:
+    """Headings that hold a Glossary term without that term's gloss in parentheses."""
+    pattern = glossary_pattern()
+    glosses = {g.term: g.gloss for g in view.GLOSSARY}
+    bad: list[str] = []
+    for node in root.descendants():
+        if node.tag not in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            continue
+        text = re.sub(r"\s+", " ", node.text()).strip()
+        for match in pattern.finditer(text):
+            if f"({glosses[match.group(1)]})" not in text:
+                bad.append(text)
+    return bad
+
+
+# Feature: crypt-dashboard, Property 113: Static terms are marked and headings carry the gloss
+# **Validates: Requirements 27.37, 27.40, 27.42**
+def test_every_data_term_of_the_page_is_a_glossary_key() -> None:
+    root, _ = page_dom()
+    keys = {g.key for g in view.GLOSSARY}
+    marked = [n for n in root.descendants() if "data-term" in n.attrs]
+    assert len(marked) >= 8, "the page marks its static terms"
+    for node in marked:
+        assert node.attrs["data-term"] in keys, node.attrs
+        assert node.tag == "span", "terms.js turns a span into the control"
+        # Not inside a link, button, summary, option or label, where no control may be placed.
+        assert not any(a.tag in _NO_TERM_CONTROL_TAGS for a in node.ancestors()), node.attrs
+        # The span text is the term itself, so the control's accessible name equals the term text.
+        assert node.text().strip() == next(g.term for g in view.GLOSSARY if g.key == node.attrs["data-term"])
+
+
+# Feature: crypt-dashboard, Property 113: Static terms are marked and headings carry the gloss
+def test_every_whole_word_glossary_term_in_the_visible_text_is_marked() -> None:
+    root, _ = page_dom()
+    assert unmarked_terms(root) == []
+
+
+# Feature: crypt-dashboard, Property 113: Static terms are marked and headings carry the gloss
+def test_every_heading_with_a_glossary_term_carries_its_gloss_in_parentheses() -> None:
+    root, _ = page_dom()
+    assert headings_missing_gloss(root) == []
+    headings = {n.id: re.sub(r"\s+", " ", n.text()).strip() for n in root.descendants() if n.tag in {"h1", "h2", "h3"} and n.id}
+    assert headings["meta-heading"] == "Manifest (the record of one command)"
+    assert headings["raise-heading"] == f"Raise ({view.METAPHOR_PAIRINGS['Raise']})"
+    assert headings["detail-heading"] == f"Grave ({view.METAPHOR_PAIRINGS['Grave']})"
+    assert headings["raise-dialog-title"] == f"Raise ({view.METAPHOR_PAIRINGS['Raise']})"
+
+
+# Feature: crypt-dashboard, Property 113: Static terms are marked and headings carry the gloss
+@PBT
+@given(
+    term=st.sampled_from(sorted(glossary_terms())),
+    before=st.sampled_from(["", "See the ", "a ", "(", "The "]),
+    after=st.sampled_from(["", " here", ".", ")", " and more"]),
+    wrapped=st.booleans(),
+    container=st.sampled_from(["p", "li", "div", "h2", "a", "button", "summary", "option", "label"]),
+)
+def test_positive_control_the_checks_flag_an_unmarked_term_and_a_missing_gloss(
+    term: str, before: str, after: str, wrapped: bool, container: str
+) -> None:
+    key = glossary_terms()[term]
+    inner = f'<span data-term="{key}">{term}</span>' if wrapped else term
+    root, _ = parse_page(f"<body><{container}>{before}{inner}{after}</{container}></body>")
+    expected_bad = (not wrapped) and container not in _NO_TERM_CONTROL_TAGS
+    flagged = unmarked_terms(root)
+    assert bool(flagged) is expected_bad
+    if expected_bad:
+        assert flagged[0][0] == term
+    # A wrong key is flagged too.
+    other = next(k for k in glossary_terms().values() if k != key)
+    root, _ = parse_page(f'<body><p><span data-term="{other}">{term}</span></p></body>')
+    assert [t for t, _ in unmarked_terms(root)] == [term]
+    # A heading with the term and without its gloss is flagged, and with the gloss it is not.
+    gloss = next(g.gloss for g in view.GLOSSARY if g.term == term)
+    bare, _ = parse_page(f"<body><h3>{term}</h3></body>")
+    glossed, _ = parse_page(f"<body><h3>{term} ({gloss})</h3></body>")
+    assert headings_missing_gloss(bare) != [] and headings_missing_gloss(glossed) == []
+
+
+# Feature: crypt-dashboard, Property 113: Static terms are marked and headings carry the gloss
+def test_term_matching_is_whole_word_longest_first_and_case_sensitive() -> None:
+    pattern = glossary_pattern()
+    found = lambda text: [m.group(1) for m in pattern.finditer(text)]  # noqa: E731
+    assert found("NOT PROTECTED and PROTECTED") == ["NOT PROTECTED", "PROTECTED"]
+    assert found("NOTHING AT RISK") == ["NOTHING AT RISK"]
+    assert found("Graves and graves and Grave") == ["Grave"]
+    assert found("the hook, a Hook, hooks") == ["hook"]
+    assert found("SHA-256 and sha256 and SHA-2560") == ["SHA-256"]
+    assert found("Manifestation") == [] and found("replace_committed_used") == []

@@ -588,7 +588,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.22, 27.27, 27.28, 27.29, 27.30, 27.35**
 
-  - [ ]* 15.15 Write test for Property 103: Replay and result mirror the Story_Record
+  - [x]* 15.15 Write test for Property 103: Replay and result mirror the Story_Record
     - **Property 103: Replay and result mirror the Story_Record**
     - `story.replay.entries` equals the entries of the Story_Record in recorded order (path, outcome, `verified`), adds none and drops none; every row carries the badge "SHA-256 verified" and no other badge text; `result.restored` and `result.total` equal the entry count; the text is "N of N files restored, SHA-256 verified (from the record)" with "file" for one; `covers_all_captured` is true if and only if the record paths equal the captured paths
     - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 103: Replay and result mirror the Story_Record`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -597,7 +597,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.32, 27.35**
 
-  - [ ]* 15.16 Write test for Property 104: Scope texts match the counts
+  - [x]* 15.16 Write test for Property 104: Scope texts match the counts
     - **Property 104: Scope texts match the counts**
     - Generate a total N from 1 to 5000 and a Status distribution; assert `texts.story`, `show_all_label`, `texts.all`, `texts[status]` (M of N with the true M), `default` equal to `story`, and `None` with no story
     - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 104: Scope texts match the counts`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -606,7 +606,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.43, 27.44, 27.45**
 
-  - [ ]* 15.17 Write test for Property 105: The Glossary is complete, single-sourced and plain
+  - [x]* 15.17 Write test for Property 105: The Glossary is complete, single-sourced and plain
     - **Property 105: The Glossary is complete, single-sourced and plain**
     - Structural test on `GLOSSARY`: exactly the eleven keys once each, non-empty term, gloss and definition, definition of one or two sentences, no U+2014, U+2013 or U+2212, none of the denylist words ("blob", "digest", "hash", "outcome", "payload"), Grave and Raise glosses equal `METAPHOR_PAIRINGS`, and `glossary_view()` is the one object used by `to_grave_list` and `guide_data`
     - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 105: The Glossary is complete, single-sourced and plain`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -615,7 +615,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.36, 27.42**
 
-  - [ ]* 15.18 Write test for Property 106: Guide copy wraps every Glossary_Term in a term run
+  - [x]* 15.18 Write test for Property 106: Guide copy wraps every Glossary_Term in a term run
     - **Property 106: Guide copy wraps every Glossary_Term in a term run**
     - Over generated details and the constant intro, strip and footer copy: every whole-word occurrence of a Glossary term (case sensitive, longest first) in `plain()` of a heading, paragraph, strip sentence or fact is inside a run with `term` equal to its key; every `term` value is a Glossary key; runs concatenate to the same text as a plain string; text in a `code` run, the recorded command and paths are exempt
     - Put in `tests/test_view.py`. Each Hypothesis test runs at least 100 examples and carries the tag comment `# Feature: crypt-dashboard, Property 106: Guide copy wraps every Glossary_Term in a term run`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -652,7 +652,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.20, 27.52**
 
-  - [ ]* 15.22 Write test for Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words
+  - [x]* 15.22 Write test for Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words
     - **Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words**
     - Use recorded strings from a dash-free ASCII alphabet. Every string of the Guide_Data has no U+2014, U+2013 or U+2212, no `http://` or `https://`, no `data:`, and none of "Wet Ink", "team policy", "central audit", "other agents"
     - Add a positive control: the scanner flags a generated text that contains each forbidden character, so the check is not vacuous
@@ -672,7 +672,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.2, 27.45, 27.55**
 
-  - [ ]* 15.24 Write test for Property 112: The guide DOM contract is present and safe by default
+  - [x]* 15.24 Write test for Property 112: The guide DOM contract is present and safe by default
     - **Property 112: The guide DOM contract is present and safe by default**
     - Parse `index.html` with `html.parser`. Assert: `a.skip-link` is the first focusable element, `button#try-demo` is a `button` with `hidden`, `section#story` has `hidden` and `aria-labelledby`, `h3#story-step-heading` has `tabindex="-1"`, the story buttons, `div#story-ghost-slot` with `aria-hidden="true"`, `ol#how-strip`, `button#scope-toggle` right after `p#list-count`, `section#glossary` with `dl#glossary-list`, `div#term-popover` with `aria-hidden="true"`, the footer ids, and `header#site-header` inside `div.hero`
     - The comment block names every new id; no inline script, no inline style, no `href` or `src` that starts with `http`, `//` or `data:`
@@ -682,7 +682,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.5, 27.10, 27.11, 27.15, 27.21, 27.22, 27.24, 27.41, 27.49**
 
-  - [ ]* 15.25 Write test for Property 113: Static terms are marked and headings carry the gloss
+  - [x]* 15.25 Write test for Property 113: Static terms are marked and headings carry the gloss
     - **Property 113: Static terms are marked and headings carry the gloss**
     - For every `[data-term]` in `index.html` the key is a Glossary key; every whole-word occurrence of a Glossary term in the visible text, outside `a`, `button`, `summary`, `option`, `label`, the comment block and `section#glossary`, is inside an element with `data-term` of that key; every heading that contains a Glossary term has that term's gloss in parentheses in its text
     - Put in `tests/test_crypt_static.py`. Example based and structural tests carry the tag comment `# Feature: crypt-dashboard, Property 113: Static terms are marked and headings carry the gloss`; use synthetic data only, `RELIQUARY_HOME` set to a tmp path
@@ -691,7 +691,7 @@ Key decisions carried from the design:
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - **Validates: Requirements 27.37, 27.40, 27.42**
 
-  - [ ]* 15.26 Write test for Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
+  - [x]* 15.26 Write test for Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free
     - **Property 114: Guide copy lives only in `view.py`, and the story script is offline and write free**
     - No string of the Guide_Data constants longer than 12 characters appears in `index.html` (outside the comment block), in any file under `static/js/` or in `theme.css`
     - `story.js` and `terms.js` contain none of `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `Reliquary.api`, and no digit inside a string literal (use a small tokenizer for string literals; numeric constants are only the `*_MS` names); `story.js` holds the words "Step" and "of" for the counter and no other sentence

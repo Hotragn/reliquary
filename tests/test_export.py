@@ -1459,3 +1459,140 @@ def test_the_story_never_holds_the_canary_even_when_redaction_is_off(tmp_path, c
         # Redaction off keeps the recorded absolute paths, so the prefix is expected here.
         assert story["manifest"]["files"][0]["path"].startswith(prefix)
         assert canary.decode() not in json.dumps(story)
+
+
+# ---------------------------------------------------------------------------
+# Task 15.22: Property 110 (no forbidden characters, URLs or out-of-scope words)
+# ---------------------------------------------------------------------------
+
+GUIDE_KEYS = ("intro", "how_it_works", "story", "scope", "glossary", "footer")
+FORBIDDEN_CHARS = {"em dash": "\u2014", "en dash": "\u2013", "minus sign": "\u2212"}
+FORBIDDEN_URL_PARTS = ("http://", "https://", "data:")
+FORBIDDEN_WORDS = ("Wet Ink", "team policy", "central audit", "other agents")
+
+
+def forbidden_hits(text: str) -> list[str]:
+    """Names of every forbidden thing in one string. The scanner of Property 110."""
+    hits = [name for name, char in FORBIDDEN_CHARS.items() if char in text]
+    hits += [part for part in FORBIDDEN_URL_PARTS if part in text]
+    lowered = text.lower()
+    hits += [word for word in FORBIDDEN_WORDS if word.lower() in lowered]
+    return hits
+
+
+def scan_guide(node, path=()):
+    """Every (location, hit) over the keys and the strings of a parsed JSON value."""
+    found = []
+    if isinstance(node, str):
+        found += [(path, hit) for hit in forbidden_hits(node)]
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            found += [(path + (key,), hit) for hit in forbidden_hits(str(key))]
+            found += scan_guide(value, path + (key,))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            found += scan_guide(value, path + (index,))
+    return found
+
+
+def _ascii(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_./ -]", "x", text)
+
+
+def _ascii_manifest(m):
+    """The same Manifest with a dash-free ASCII command and ASCII paths in the parts the Story reads."""
+    records = [
+        replace(r, entries=[replace(e, path=_ascii(e.path)) for e in r.entries])
+        for r in m.restore_records
+    ]
+    return replace(
+        m,
+        command=_ascii(m.command),
+        captured_files=[replace(c, path=_ascii(c.path)) for c in m.captured_files],
+        restore_records=records,
+    )
+
+
+@st.composite
+def ascii_guide_manifests(draw, qualify: bool | None = None):
+    return [_ascii_manifest(m) for m in draw(guide_manifests(min_size=0 if qualify is None else 1, qualify=qualify))]
+
+
+# Feature: crypt-dashboard, Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words
+@EXPORT_SETTINGS
+@given(manifests=ascii_guide_manifests(), redact_enabled=st.booleans())
+def test_guide_data_has_no_forbidden_character_url_or_out_of_scope_word(tmp_path, capsys, manifests, redact_enabled):
+    """**Validates: Requirements 27.51, 27.53, 27.54**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        dest = synth.root / "export"
+        capsys.readouterr()
+        assert export.build(dest, redact_enabled=redact_enabled).ok
+        capsys.readouterr()
+        listing, _ = _read_export(dest)
+        guide = {key: listing[key] for key in GUIDE_KEYS}
+        assert scan_guide(guide) == []
+        # The same scan holds for the code that builds it, without a Store.
+        assert scan_guide(view.guide_data([])) == []
+
+
+# Feature: crypt-dashboard, Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words
+@EXPORT_SETTINGS
+@given(manifests=ascii_guide_manifests(qualify=True))
+def test_the_story_with_real_data_is_scanned_too(tmp_path, capsys, manifests):
+    """**Validates: Requirements 27.51, 27.53, 27.54**"""
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        dest = synth.root / "export"
+        capsys.readouterr()
+        assert export.build(dest).ok
+        capsys.readouterr()
+        listing, _ = _read_export(dest)
+        assert listing["story"] is not None and listing["scope"] is not None
+        # The scan really visits the Story: it reaches its steps and its replay rows.
+        visited = {path[:2] for path, _ in _string_leaves({"story": listing["story"]})}
+        assert ("story", "steps") in visited and ("story", "replay") in visited
+        assert scan_guide({key: listing[key] for key in GUIDE_KEYS}) == []
+
+
+_FORBIDDEN_SAMPLES = [*FORBIDDEN_CHARS.values(), *FORBIDDEN_URL_PARTS, *FORBIDDEN_WORDS]
+_clean_text = st.text(alphabet="abcdefghijklmnop qrstuvwxyz0123456789_./", max_size=20)
+
+
+# Feature: crypt-dashboard, Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words
+@EXPORT_SETTINGS
+@given(
+    before=_clean_text,
+    after=_clean_text,
+    bad=st.sampled_from(_FORBIDDEN_SAMPLES),
+    depth=st.sampled_from(["string", "dict_key", "nested_list", "run"]),
+)
+def test_positive_control_the_scanner_flags_each_forbidden_thing_anywhere(before, after, bad, depth):
+    """**Validates: Requirements 27.53, 27.54**"""
+    text = before + bad + after
+    assert forbidden_hits(text)
+    node = {
+        "string": {"a": text},
+        "dict_key": {text: "ok"},
+        "nested_list": {"a": [["fine", {"b": [text]}]]},
+        "run": {"story": {"steps": [{"heading": [{"t": text}]}]}},
+    }[depth]
+    assert scan_guide(node)
+    # And clean text, with the same wrapper, is not flagged.
+    clean = {"a": before + after}
+    assert forbidden_hits(before + after) == [] and scan_guide(clean) == []
+
+
+# Feature: crypt-dashboard, Property 110: Guide copy has no forbidden characters, URLs or out-of-scope words
+def test_positive_control_a_planted_dash_in_the_built_guide_is_found():
+    guide = json.loads(json.dumps(view.guide_data([])))
+    assert scan_guide(guide) == []
+    for name, char in FORBIDDEN_CHARS.items():
+        planted = json.loads(json.dumps(guide))
+        planted["footer"]["install"][0]["note"] += f" a{char}b"
+        assert [hit for _, hit in scan_guide(planted)] == [name]
+    planted = json.loads(json.dumps(guide))
+    planted["intro"]["subline"] += " see https://example.invalid"
+    assert [hit for _, hit in scan_guide(planted)] == ["https://"]

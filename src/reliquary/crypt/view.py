@@ -2157,7 +2157,9 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
                 [
                     _t("Before the command ran, the "),
                     _term("hook", "hook"),
-                    _t(f" saved a copy of {n_files}. The hook did not block the command."),
+                    _t(f" saved a copy of {n_files}. The "),
+                    _term("hook", "hook"),
+                    _t(" did not block the command."),
                 ],
                 [_t("The matching headstone in the list is now highlighted.")],
             ],
