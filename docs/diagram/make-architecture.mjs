@@ -44,7 +44,7 @@ arrow(800,215,1010,215,'then it runs',905,190);
 node(300,360,360,140,'Snapshot store',['~/.reliquary, mode 0700','content-addressed blobs'],'#d3f9d8');
 node(760,360,420,140,'Manifest (JSON)',['PROTECTED, PARTIAL,','NOT_PROTECTED, NOTHING_AT_RISK'],'#fff3bf');
 arrow(560,280,480,360,'1 copy files',440,325);
-arrow(700,280,880,360,'2 record honestly',860,325);
+arrow(700,280,880,360,'2 write manifest',860,325);
 // recover row
 node(60,630,380,230,'MCP server (stdio)',['list_graves','show_manifest','preview_restore','restore'],'#e5dbff');
 node(560,630,480,230,'Restore engine',['no overwrite by default','replace_committed only if disk == HEAD','displaced bytes saved first','SHA-256 verify, result into manifest'],'#c5f6fa');

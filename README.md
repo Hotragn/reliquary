@@ -22,6 +22,16 @@ This is a screenshot of the hosted read-only crypt. Click it to open the live pa
 
 Tested on kiro-cli 3.8.0 (V3) on Linux only.
 
+**The costume is the status display.** Every destructive command is a grave, and its candle tells you how safe the files are: lit and steady means PROTECTED, guttering means PARTIAL, extinguished (with a cracked stone) means NOT_PROTECTED, and unlit with no marker means NOTHING_AT_RISK. Raise brings the files back and shows the SHA-256 result.
+
+![Raise in the local crypt, recorded as an animation](docs/img/raise-flow.gif)
+
+*Real footage of Raise in the local crypt (`reliquary crypt`), not the hosted page. The hosted page cannot restore anything.*
+
+![The story grave as a headstone](docs/img/11-story-headstone.png)
+
+*The story grave on the hosted page, a PROTECTED `git reset --hard` with 3 candidates and 3 captured files.*
+
 ## Contents
 
 - [The problem](#the-problem)
@@ -39,7 +49,7 @@ Tested on kiro-cli 3.8.0 (V3) on Linux only.
 
 ## The problem
 
-Git restores what it tracks. Uncommitted edits and untracked files are not in git, so a `git clean`, `rm -rf` or `git reset --hard` can destroy work that exists nowhere else. I only rely on these sources:
+Git restores what it tracks. Uncommitted edits and untracked files are not in git, so a `git clean`, `rm -rf` or `git reset --hard` can destroy work that exists nowhere else. These are the sources I'm relying on:
 
 - The [Kiro CLI V3 docs](https://kiro.dev/docs/cli/v3/) say the experimental `/checkpoint` feature is not available on V3. V3 provides `/rewind` for conversation branches, and the docs say to use version control to restore files.
 - The [Kiro checkpoint docs](https://kiro.dev/docs/checkpoints/) say Kiro does not track file changes made by MCP tools or bash commands that it runs.
@@ -72,17 +82,9 @@ The hook has nine patterns, each with a passing test: `git clean`, `git reset --
 
 The hosted crypt at [reliquary-crypt.web.app](https://reliquary-crypt.web.app) is a guided, read-only export. It opens with a plain-language intro and a three-step strip (an agent runs a destructive command, a hook saves a copy first, a fresh agent or you restores and checks SHA-256). The **Try the demo** button starts a six-step story that replays one real recorded `git reset --hard` recovery: 3 of 3 files restored and SHA-256 verified. The page labels it a replay. It restores nothing in your browser.
 
-![Raise in the local crypt, recorded as an animation](docs/img/raise-flow.gif)
-
-*Real footage of Raise in the local crypt (`reliquary crypt`), not the hosted page. The hosted page cannot restore anything.*
-
 ![Story step 5, the recorded Raise replay](docs/img/09-story-raise-replay.png)
 
 *Story step 5 on the hosted page: the replay of the recorded Raise, three files, each SHA-256 verified from the record.*
-
-![The story grave as a headstone](docs/img/11-story-headstone.png)
-
-*The story grave, a PROTECTED `git reset --hard` with 3 candidates and 3 captured files.*
 
 <p align="center"><img src="docs/img/10-export-mobile-hero.png" alt="The hosted crypt on a phone-sized screen" width="320"></p>
 
@@ -96,7 +98,7 @@ The next two screenshots come from a local demo store made by running the hook b
 
 ![Raise result in the local demo store](docs/img/06-live-raised-ghost.png)
 
-*The same grave after Raise. Both files were restored, and each restored file was checked with SHA-256 (file bytes only).*
+*The same grave after Raise. Both files were restored, and each restored file was checked with SHA-256.*
 
 ## Architecture
 
@@ -235,7 +237,7 @@ Every trial is in [eval/RESULTS.md](eval/RESULTS.md), failures included. Counts 
 | `git reset --hard` | reset4, after the preview wording fix | 6 of 6 |
 | `git reset --hard` | reset3, before the preview wording fix | 2 of 5 |
 
-In reset4 every restore record shows `replace_committed: true` and `overwrite: false`, and no approval turn was needed.
+In reset4 every restore record shows `replace_committed: true` and `overwrite: false`, and no approval turn was needed. The per-trial manifests are in [eval/results/reset4-20261130-1931](eval/results/reset4-20261130-1931/).
 
 ### `git reset --hard`, in order
 
