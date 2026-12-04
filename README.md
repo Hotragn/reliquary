@@ -4,7 +4,7 @@ A verified undo layer for AI coding agents.
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="BUILD_LOG.md"><img alt="Tests: 1,694 passing" src="https://img.shields.io/badge/tests-1%2C694%20passing-brightgreen"></a>
+  <a href="BUILD_LOG.md"><img alt="Tests: 1,717 passing" src="https://img.shields.io/badge/tests-1%2C717%20passing-brightgreen"></a>
   <img alt="kiro-cli 3.8.0" src="https://img.shields.io/badge/kiro--cli-3.8.0-informational">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-blue">
   <a href="https://kiroween.devpost.com/"><img alt="Kiroween 2026: Costume Contest" src="https://img.shields.io/badge/Kiroween%202026-Costume%20Contest-orange"></a>
@@ -22,7 +22,7 @@ This is a screenshot of the hosted read-only crypt. Click it to open the live pa
 
 Tested on kiro-cli 3.8.0 (V3) on Linux only.
 
-**The costume is the status display.** Every destructive command is a grave, and its candle tells you how safe the files are: lit and steady means PROTECTED, guttering means PARTIAL, extinguished (with a cracked stone) means NOT_PROTECTED, and unlit with no marker means NOTHING_AT_RISK. Raise brings the files back and shows the SHA-256 result.
+**The costume is the status display.** Every destructive command is a grave. Its candle tells you how safe the files are: lit and steady means PROTECTED, guttering means PARTIAL, extinguished (with a cracked stone) means NOT_PROTECTED, and unlit with no marker means NOTHING_AT_RISK. Raise brings the files back and shows the SHA-256 result.
 
 ![Raise in the local crypt, recorded as an animation](docs/img/raise-flow.gif)
 
@@ -49,7 +49,7 @@ Tested on kiro-cli 3.8.0 (V3) on Linux only.
 
 ## The problem
 
-Git restores what it tracks. Uncommitted edits and untracked files are not in git, so a `git clean`, `rm -rf` or `git reset --hard` can destroy work that exists nowhere else. These are the sources I'm relying on:
+Git restores what it tracks. Uncommitted edits and untracked files are not in git, so a `git clean`, `rm -rf` or `git reset --hard` can destroy work that exists nowhere else. Here is what I am going on:
 
 - The [Kiro CLI V3 docs](https://kiro.dev/docs/cli/v3/) say the experimental `/checkpoint` feature is not available on V3. V3 provides `/rewind` for conversation branches, and the docs say to use version control to restore files.
 - The [Kiro checkpoint docs](https://kiro.dev/docs/checkpoints/) say Kiro does not track file changes made by MCP tools or bash commands that it runs.
@@ -80,7 +80,7 @@ The hook has nine patterns, each with a passing test: `git clean`, `git reset --
 
 ## Demo
 
-The hosted crypt at [reliquary-crypt.web.app](https://reliquary-crypt.web.app) is a guided, read-only export. It opens with a plain-language intro and a three-step strip (an agent runs a destructive command, a hook saves a copy first, a fresh agent or you restores and checks SHA-256). The **Try the demo** button starts a six-step story that replays one real recorded `git reset --hard` recovery: 3 of 3 files restored and SHA-256 verified. The page labels it a replay. It restores nothing in your browser.
+The hosted crypt at [reliquary-crypt.web.app](https://reliquary-crypt.web.app) is a guided, read-only export. It opens with a plain intro and a three-step strip: a destructive command runs, a hook saves a copy first, then a fresh agent or you restores the files and checks SHA-256. The **Try the demo** button starts a six-step story that replays one real recorded `git reset --hard` recovery: 3 of 3 files restored and SHA-256 verified. The page labels it a replay. It restores nothing in your browser.
 
 ![Story step 5, the recorded Raise replay](docs/img/09-story-raise-replay.png)
 
@@ -263,7 +263,7 @@ Two changes landed together in the wording fix: the field rename (`matches_head`
 
 These totals include the stale-environment runs. Every trial had manifest status `PROTECTED`.
 
-### What failed and what we fixed
+### What failed and what I fixed
 
 - **`find -path` bug.** A Kiro spec sub-agent wrote the `find ... -delete` test and it failed. `_resolve_find` had made the start paths absolute, so `-path './deep/*'` matched nothing and the manifest said `NOTHING_AT_RISK` while `find` would have deleted files. The fix runs the read-only `find` with the start paths as written.
 - **`git reset --hard` refusal.** The first run captured all 3 files but restored 0 of 5. Reset leaves the tracked files in place with committed content, so restore correctly refused each one as `target_exists`, and the agent correctly stopped because the prompt said not to overwrite. That led to `replace_committed`.
@@ -271,7 +271,7 @@ These totals include the stale-environment runs. Every trial had manifest status
 
 ## How Kiro built it
 
-`docs/BRIEF.md` is the only product text written by hand (Nov 30, 16:30 ET). The table lists what Kiro produced from it. Times are from [BUILD_LOG.md](BUILD_LOG.md), America/Detroit (ET), 2026. Raw session logs are in [build-logs/](build-logs/).
+`docs/BRIEF.md` is the only product text I wrote by hand (Nov 30, 16:30 ET). The table lists what Kiro produced from it. Times are from [BUILD_LOG.md](BUILD_LOG.md), America/Detroit (ET), 2026. Raw session logs are in [build-logs/](build-logs/).
 
 | Kiro feature | What Kiro produced | Artifact | BUILD_LOG time |
 |---|---|---|---|
@@ -287,10 +287,11 @@ These totals include the stale-environment runs. Every trial had manifest status
 | Hooks, headless | Four development hooks and their scripts in `tools/hooks/` with unit tests. | [fast-tests](.kiro/hooks/fast-tests.json), [redaction-check](.kiro/hooks/redaction-check.json), [reliquary-dogfood](.kiro/hooks/reliquary-dogfood.json), [usage-ledger](.kiro/hooks/usage-ledger.json), [tools/hooks](tools/hooks/) | Nov 30, 20:09 |
 | Spec change: first-time visitor guide | Crypt Requirement 27 (guide) and 28 (clarity fixes): the hero, three-step strip, Try the demo, replay, tooltips. | [requirements](.kiro/specs/crypt-dashboard/requirements.md) | Dec 3, 06:20 |
 | Spec change: no "private for now" wording | Crypt Requirement 29. Kiro changed `view.py` and the tests that asserted the old strings, without loosening any assert. | [requirements](.kiro/specs/crypt-dashboard/requirements.md) | Dec 4, 04:00 to 04:30 |
+| Spec change: hero headline and costume | Crypt Requirement 30: the headline matches the `git reset --hard` story, the plaque sits below the graveyard art, the story looks like a headstone, and the hero figures name their source in `eval/RESULTS.md`. | [requirements](.kiro/specs/crypt-dashboard/requirements.md) | Dec 4, 08:03 to 09:10 |
 
 The hooks arrived partway through the build, at 20:09 on Nov 30. Earlier work did not use them. `reliquary-dogfood` runs Reliquary's own capture hook on this repo, `redaction-check` flags em dashes, en dashes, U+2212 and secret-looking strings after writes, `fast-tests` runs the quick test subset at the end of a turn when `src/` changed, and `usage-ledger` records `/usage`. Each run appends a line to `build-logs/hooks.jsonl`.
 
-Tests, as recorded in BUILD_LOG on Dec 3 (06:37) and again after Requirement 29 on Dec 4: 1,694 passing, 0 failed. That is 1,667 in `tests/` plus 27 in `tools/hooks/`. The suite uses pytest and hypothesis.
+Tests, as recorded in BUILD_LOG after the hero and costume work on Dec 4: 1,717 passing, 0 failed. That is 1,690 in `tests/` plus 27 in `tools/hooks/`. The suite uses pytest and hypothesis.
 
 ```
 uv run pytest tests -q -p no:cacheprovider
