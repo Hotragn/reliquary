@@ -1,6 +1,6 @@
 # Reliquary video script, v2
 
-Spoken by one founder, to camera, demoing live. First person, conversational, with contractions. This is the v2 narration used in `/workspace/kiroween/video/final_v2.mp4` (2:44, 1920x1080, 30 fps).
+Spoken by one founder, to camera, demoing live. First person, conversational, with contractions. This is the v2 narration used in `final_v2.mp4` (2:44, 1920x1080, 30 fps).
 
 Voice: Kokoro-82M `am_michael` (Apache-2.0). Integrated loudness about -16 LUFS. Captions are burned in from `final_captions_v2.srt` (a matching `.ass` file raises the lower third on the session 2 terminal so the tool names and the sha256 OK lines stay visible).
 

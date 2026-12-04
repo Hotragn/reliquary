@@ -2,8 +2,8 @@
 
 The finished files live outside this repo:
 
-- `/workspace/kiroween/video/final_v2.mp4` (2:44, 1920x1080), current cut
-- `/workspace/kiroween/video/final_v1.mp4` (2:32, 1920x1080), earlier cut
+- `final_v2.mp4` (2:44, 1920x1080), current cut
+- `final_v1.mp4` (2:32, 1920x1080), earlier cut
 
 This folder has the scripts and captions that made them. Large media is gitignored.
 
