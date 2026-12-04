@@ -314,6 +314,240 @@ All validation happens before any call into `server.py` or `export.py`, so a rej
 
 `app.js` reads the embedded or exported config object (`{"mode": "live" | "export", ...}`) once at page load and passes it to `api.js`. In Live_Mode, `api.js`'s functions call `fetch` against `/api/...` and the Raise flow attaches the `X-Reliquary-Session-Token` header. In Export_Mode, the equivalent functions in `data.js` `fetch` the pre-written `data/graves.json` / `data/graves/<id>.json` files and the Raise control renders disabled; no function in Export_Mode ever issues a POST. `render.js` contains every DOM-building function (grave rows, detail view, badges, preview dialog) and is shared unchanged between both modes, since both modes feed it the same JSON shape produced by `view.py` and `export.py` respectively (Requirement 18.7).
 
+#### DOM contract (moved from `index.html`)
+
+Until Requirement 30 this text was an HTML comment of about 230 lines at the top of `static/index.html`. The hosted page is now clean, with no comment longer than 3 lines, so the contract is kept here, word for word. `tests/test_crypt_static.py` reads this fenced block (and the Requirement 30 amendments after it) to check that every id of the guide is named. The block describes the page as it was at task 15; where it says the plaque "overlaps the gate art" or places the brand line inside the plaque, the Requirement 30 amendments below govern.
+
+```
+DOM CONTRACT for js/api.js, js/data.js, js/render.js and js/app.js.
+Keep this block aligned with the static front end section of design.md.
+No inline script, no inline style, no external URLs. Asset paths are
+relative: the Crypt_Server serves this page at "/" and the assets under
+"/static/", so the links below start with "static/". An Export_Site must
+therefore keep the assets under a "static/" folder next to index.html.
+
+CONFIG
+  script#reliquary-config (type application/json): the Crypt_Server replaces
+  the text __RELIQUARY_CONFIG__ with {"mode":"live","session_token":"...",
+  "api_base":"/api"}. In an Export_Site the placeholder stays or the exporter
+  writes {"mode":"export","data_base":"data"}. If the text is not valid JSON
+  or is still the placeholder, app.js treats the page as export mode and
+  reads data/graves.json and data/graves/ID.json.
+  body[data-mode]: app.js sets "live" or "export" once at startup.
+
+STATIC LANDMARKS AND TEXT (do not rebuild, only show or hide)
+  a.skip-link                 skip to main content
+  header#site-header          banner and Intro_Plaque, inside div.hero; contains h1#app-title,
+                              p#app-intro, the figures and the legend
+  div.hero                    graveyard hero, inside div.shell below the export
+                              banner. Holds div.crypt-banner and header#site-header:
+  div.crypt-banner [aria-hidden]  decorative night sky: span.hero-stars, span.banner-moon,
+                              span.hero-fog (top, mid, low) and an inline svg.hero-art
+                              (wrought-iron gate, pillars, trees, tombstones). No text.
+  section#hero-plaque [hidden] role region, aria-label "Summary of recorded commands",
+                              the stone plaque hung on the gate. ul#hero-figures holds
+                              four li.hero-figure (data-figure commands, files, raised,
+                              not-protected), each real text from hero.hero_text
+                              (span.fig-num, span.fig-label). Shown only when the data
+                              has the four strings. li.fig-alarm for NOT PROTECTED
+                              above zero, li.fig-calm at zero.
+  details#legend              static candle legend, text for every Status, collapsed by
+                              default (no open attribute)
+  div#export-banner [hidden]  export mode only, the first element inside
+                              div.shell, above the moon header and the h1. It
+                              has no dismiss control and is never hidden once
+                              shown. p#export-banner-text holds banner_text from
+                              data/graves.json verbatim (a fixed fallback for an
+                              older export), one short line. The export time and the redaction
+                              statement are not in the banner: p#footer-export-meta in the page
+                              footer holds them (Requirement 28.3). Live mode never shows it.
+  div.fog [aria-hidden]       decorative fog layers behind the page, fixed,
+                              no text, no pointer events. First child of body
+                              after the sprite.
+  main#main (tabindex -1)     holds the two views below, only one visible
+  footer#site-footer          holds p#honest-statement (always visible)
+
+LIST VIEW  section#list-view
+  div.list-bar > h2#list-heading and form#filter-form (slim bar)
+  form#filter-form > select#status-filter (listen for change; also call
+      preventDefault on the form submit event, no inline handlers exist)
+      option values: "" (all), PROTECTED, PARTIAL, NOT_PROTECTED, NOTHING_AT_RISK
+  p#list-count (role status)  "shown N of total" text, empty when N equals total
+  p#loading [hidden]          loading text
+  p#list-empty [hidden]       static empty state, toggle hidden only
+  ul#grave-list               one li.grave per Grave
+  div#list-errors-wrap [hidden] > ul#list-errors: one li.unreadable per bad
+      Manifest, with span.unreadable-path and span.unreadable-reason
+  div#load-errors [hidden] role alert > ul#load-error-list: export mode, one
+      li per file that failed to load, naming the file
+
+DETAIL VIEW  section#detail-view [hidden]
+  nav#detail-nav > button#back-button
+  div#detail-vault.vault      the opened crypt, takes the Status class from render.js.
+                              div#vault-candles [aria-hidden] holds two span.vault-candle
+                              slots that render.js fills with candles. div.vault-frame
+                              (arched stone opening) holds span.vault-keystone [aria-hidden] and
+                              span#vault-arch-candle [aria-hidden] (header candle, render.js fills it),
+                              h2#detail-heading.vault-title (span.engraving with the short
+                              command and span.plain-term), p#detail-epitaph,
+                              div#detail-status and the file list. div.vault-steps [aria-hidden]
+                              is the threshold.
+  h2#detail-heading (tabindex -1, receives focus when the view opens)
+  p#detail-epitaph [hidden]   the epitaph line from view.py, engraved italic
+  div#detail-status           status panel: div.status-panel.STATUS_CLASS
+  dl#detail-meta              command, pattern ids, event id, time, workspace,
+                              git root, effective cwd
+  div#detail-warnings [hidden] manifest warnings, ul of li.warning
+  dl#detail-counts            candidates, captured, skipped counts
+  ul#captured-list            inside the vault: li.file-item.file-row per captured file with
+                              svg.glyph (role img, aria-label equal to the outcome text, use
+                              href glyph-KEY), div.file-main (code.file-path, span.file-meta,
+                              code.digest short form with the full digest in title) and
+                              span.glyph-text (the outcome text) with class glyph-KEY. KEY is
+                              glyph with dashes: can-raise, refused-exists, not-captured,
+                              restored-verified, restored-not-verified, failed, unknown.
+  ul#skipped-list             li.file-item per skipped file
+  p#skipped-empty [hidden]    optional empty text
+  ul#recoverability-list      li.file-item per previewed file
+  p#can-raise-count           "N files can be raised" text
+  button#raise-button         the Raise control (type button); set disabled and
+                              aria-disabled when there are zero captured files
+                              or in export mode
+  p#raise-note                text explaining a disabled Raise control
+  p#head-note-export [hidden] export mode only: head_note_export from the data
+  div#restore-records         one div.restore-record per Restore_Record
+  p#restore-empty [hidden]    "no restore has been recorded" text
+  p#ignored-files-note        static text, always visible
+
+RAISE DIALOG  dialog#raise-dialog (opened with showModal). render.js gives it the Status class of
+                              the Grave. div.dialog-head holds span#raise-candle [aria-hidden]
+                              (decorative candle), h2#raise-dialog-title.dialog-title (engraved,
+                              span.engraving and span.plain-term) and div#raise-grave-status (chip).
+  p#raise-dialog-desc
+  p#raise-overwrite-note      replace textContent with the view text
+  p#raise-counts              restorable and refused counts
+  div#raise-head-block [hidden]  p#raise-head-explanation holds head_explanation
+                              verbatim, shown only when the data has it. Text
+                              only: the crypt has no overwrite or replace control.
+  ul#raise-entries            li.raise-entry per file, data-path on the li,
+                              an input type checkbox (checked when the entry
+                              is in default_selected) with a label, plus
+                              span.recover-label and span.outcome-reason
+  p#raise-nothing [hidden]    "nothing would be restored" text, toggle hidden
+  p#raise-status              in flight text, role status
+  div#raise-warnings [hidden] ul of li.warning (recorded false, hash mismatch)
+  div#raise-ghost-slot [hidden] aria-hidden  decorative and text free, inside the dialog so it is
+                              in the top layer above the backdrop. render.js puts span.ghost here
+                              as soon as a Raise result with response.ghost true is shown, and
+                              removes it again (when the rise ends, on a timer, or on Close).
+  ul#raise-results [hidden]   per file results after a Raise, li.raise-result:
+                              div.result-path (span.file-path), then div.result-detail
+                              (span.outcome, span.outcome-reason, span.badge), then p.badge-note
+  button#raise-confirm        starts disabled; disabled while in flight; hidden when done
+  button#raise-close          Cancel; hidden when done
+  button#raise-done           Close, hidden until the Raise has finished, then the only action
+                              and the focus target; focus returns to #raise-button
+
+LIVE REGION
+  div#live-region (role status, aria-live polite, visually hidden): set
+  textContent to the Raise summary announcement.
+
+CLASSES USED WHEN BUILDING DOM (all styled in css/theme.css)
+  Status:  status-protected status-partial status-not-protected
+           status-nothing-at-risk (from the view model css_class). Put the class
+           on li.grave, div.status-panel and span.status-chip. Chip markup:
+           span.status-chip.STATUS_CLASS > svg.icon.status-icon > use, then
+           span.status-label with the exact label text. Icon id is
+           "icon-" plus the css_class without its "status-" prefix:
+           icon-protected, icon-partial, icon-not-protected,
+           icon-nothing-at-risk. Also put data-status on li.grave.
+  Time:    every timestamp is a time element built by js/time.js (class
+           local-time): local time plus zone abbreviation as text, the raw value
+           in datetime and title, and a visually hidden sentence with the raw
+           value. An unparsable value is shown as recorded (local-time-raw).
+  Candle:  span.grave-candle [aria-hidden] > span.candle-smoke, .candle-flame,
+           .candle-wick, .candle-wax. First child of li.grave and of
+           div.status-panel. Its look follows the Status class of the parent.
+  Epitaph: p.epitaph (engraved italic) from the epitaph field, per Grave card.
+  Card:    li.grave.stone-h1 to stone-h5 (data-event-id, data-status; the height
+           class is a hash of the Event_Id), div.grave-head holding the status chip,
+           h3.grave-title > a.grave-open.grave-command (href "#/grave/EVENT_ID", the
+           short command as text, title is the full command, aria-label has the
+           short command, the Status label and the full command), p.grave-event.digest
+           ("Event ID", small and muted), dl.grave-meta, div.meta-item, ul.pattern-ids >
+           li.pattern-id, ul.grave-counts > li.count > span.count-label and
+           span.count-value, p.candle-text, p.epitaph, and decorative aria-hidden
+           spans: span.grave-weeds, span.grave-fog and, for NOT_PROTECTED only,
+           span.grave-crack
+  Detail:  ul.reason-list > li.reason-item > span.reason-code and
+           span.reason-message, div.not-protected-notice, ul.file-list,
+           li.file-item, code.file-path, span.file-meta, code.digest,
+           span.skip-label, span.file-note (export stored copy label),
+           span.replaced-label (restore entry that replaced a file identical to
+           the last commit), span.head-label (comparison with the last commit),
+           p.statement (fixed statements), span.plain-term, .muted, .mono
+  Recover: span.recover-label with one of recover-can (can be raised),
+           recover-refused (refused_exists, outside_workspace),
+           recover-blocked (blob_missing, not_captured and anything else)
+  Badges:  span.badge.badge-verified, .badge-not-verified, .badge-not-restored
+           (chosen from verified true, false, null). Markup: svg.icon > use
+           with href icon-verified, icon-not-verified or icon-not-restored,
+           then span.badge-text with the exact badge text. Follow each badge
+           group with p.badge-note "SHA-256 verifies file bytes only".
+  Alerts:  div.alert (errors), li.warning or p.warning (warnings). Start
+           their text with a word such as "Error" or "Warning" so meaning
+           never depends on color.
+  Buttons: button.btn, plus .btn-primary for Raise and confirm.
+
+FIRST-TIME VISITOR GUIDE (task 15, Requirement 27). The copy comes from the Guide_Data of
+data/graves.json (written by view.py) and this file holds none of it. Every id below is hidden by
+default and shown by render.js only when the data has the part it feeds.
+  STRUCTURE CHANGE: header#site-header (class site-header plaque) now sits inside div.hero,
+  directly after div.crypt-banner, and is the Intro_Plaque: solid, drawn over the gate art.
+  section#hero-plaque (the four figures) sits inside it after the strip. details#legend and the
+  noscript stay in it.
+  INTRO PLAQUE (export mode only)
+    p#brand-line            brand line above the h1 (the kicker, "Reliquary")
+    h1#app-title            live mode keeps its static text, export mode sets intro.heading
+    p#app-intro             live text, hidden in export mode when the data has an intro
+    p#intro-subline         intro.subline
+    p#intro-recorded        intro.recorded_on
+    div#intro-actions > button#try-demo   a real button, shown only when story is not null
+                            and p#try-walk under it, the "N step walk" line from story.walk_text
+    ol#how-strip            one li.how-step per step: span.how-title and p.how-body
+  STORY  section#story (role region, aria-labelledby story-step-heading), first child of
+    section#list-view:
+    p#story-counter ("Step i of n"), button#story-close, h3#story-step-heading (tabindex -1),
+    div#story-body holding div#story-result (p#story-result-text, p#story-result-note),
+    div#story-text (paragraphs and the command), div#story-manifest (dl#story-parts,
+    ul#story-files), div#story-restore (dl#story-restore-facts, p#story-restore-note) and
+    div#story-replay (button#story-replay-button, p#story-replay-notice, div#story-ghost-slot
+    [aria-hidden], ol#story-replay-list, p#story-replay-done); then nav.story-nav with
+    button#story-back (hidden on step 1), button#story-next and button#story-finish (hidden until
+    the last step, where it replaces Next and moves focus to h2#glossary-heading, tabindex -1).
+    The blocks are shown one at a time by story.js.
+    li.grave.story-highlight with aria-current and span.story-tag marks the headstone.
+  SCOPE  div.list-count-row holds p#list-count (role status) and button#scope-toggle.
+  WORDS AND TERMS
+    section#glossary (aria-labelledby glossary-heading) > h2#glossary-heading and
+    dl#glossary-list: div.gloss-item > dt#gloss-term-KEY and dd#gloss-def-KEY, shown in both modes.
+    span[data-term="KEY"] marks a static Glossary_Term. terms.js turns it into
+    button.term-btn[type=button] with aria-describedby gloss-def-KEY and aria-expanded, only
+    outside a, button, summary, option, label and headings. span[data-gloss="KEY"] (headings) and
+    status chips and the NOT PROTECTED figure carry only title and aria-describedby, no control.
+    span#term-hint ("Definition available", visually hidden, in section#glossary) is named by every
+    control's aria-describedby. div#term-popover (hidden, aria-hidden) is the
+    last child of body, and terms.js moves it into an open dialog so it shows above the backdrop.
+  FOOTER  p#footer-source, p#footer-video, p#footer-export-meta (export time and redaction
+    statement, export mode only, plain text, no hyperlink), section#footer-install >
+    h2#footer-install-heading and ol#footer-install-list (li > code.cmd and span.cmd-note),
+    then p#honest-statement as before.
+
+Script order (all deferred): api.js, data.js, time.js, terms.js, render.js, story.js, app.js.
+
+HIDING: use the hidden attribute only. Never use inline style.
+```
+
 ## Data Models
 
 ### Allowed_Host / Allowed_Origin
@@ -738,15 +972,16 @@ The Export_Builder merges `view.guide_data(details)` into the list file, next to
 ```json
 {
   "intro": {
-    "brand": "Reliquary Crypt",
-    "heading": "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.",
+    "brand": "Reliquary",
+    "heading": "Your AI agent ran git reset --hard on work no commit held. Reliquary brought it back, verified.",
+    "tagline": "A haunted crypt for the files your AI agent lost.",
     "subline": "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials.",
     "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
     "try_label": "Try the demo"
   },
   "how_it_works": {
     "steps": [
-      {"n": 1, "title_runs": [{"t": "1. An agent runs a destructive command"}], "runs": [{"t": "..."}]},
+      {"n": 1, "title_runs": [{"t": "1. A destructive command runs"}], "runs": [{"t": "..."}]},
       {"n": 2, "title_runs": [{"t": "2. A "}, {"t": "hook", "term": "hook"}, {"t": " saves a copy of the files first"}], "runs": [{"t": "..."}]},
       {"n": 3, "title_runs": [{"t": "3. A fresh agent, or you, restores them and checks "}, {"t": "SHA-256", "term": "sha256"}], "runs": [{"t": "..."}]}
     ]
@@ -794,6 +1029,7 @@ The Export_Builder merges `view.guide_data(details)` into the list file, next to
       "covers_all_captured": true
     }
   },
+  "hero_caption": "Counted from the 16 recorded trials on this page (runs clean2 and reset4 in eval/RESULTS.md). Earlier runs, including 11 git reset --hard trials that did not restore, are in the same table.",
   "scope": {
     "default": "story",
     "texts": {"story": "Showing 1 of 16 graves", "all": "Showing all 16 graves", "PROTECTED": "Showing 16 of 16 graves", "PARTIAL": "Showing 0 of 16 graves", "NOT_PROTECTED": "...", "NOTHING_AT_RISK": "..."},
@@ -915,7 +1151,7 @@ The status terms use the label the UI shows ("NOT PROTECTED", "NOTHING AT RISK")
 
 ### DOM contract additions (index.html comment block)
 
-The comment block at the top of `index.html` is extended with the entries below, and the structure changes as listed. Existing ids keep their meaning.
+The DOM contract is extended with the entries below, and the structure changes as listed. Existing ids keep their meaning. The contract text no longer lives in `index.html`: it is kept in full under "Static front end" above (Requirement 30.24), and the entries below are part of it.
 
 ```
 STRUCTURE CHANGE
@@ -1270,6 +1506,88 @@ The set of files that the existing dash, URL and out-of-scope scans read equals 
 Test sub-task 15.19: structural test over the `static/` tree and an export in `tmp_path`.
 
 **Behaviors with no automated test, only the manual review above:** the above-the-fold fit at both viewports, reflow at 320 px and at 200 percent zoom, rendered hit areas, focus movement and screen reader output, popover placement and Escape inside a dialog, replay timing, the rendered highlight, and the run-time built term controls. Requirement 27 criteria 13, 14, 21 (bring into view), 24 (what a screen reader says), 28 (visible outline), 34 (motion) and 47 (rendered sizes) depend on that review for the part a structural test cannot see.
+
+## Hero headline, costume and haunted story (Requirement 30)
+
+A judge review found three problems on the hosted page: the headline described an `rm -rf` recovery while the guided story replays a `git reset --hard` recovery (the reset4 grave 20261201T003538165344669Z-faebf0f7, 3 of 3 files restored and SHA-256 verified), the stone plaque sat on top of the gate and the moon, and the guided story looked like a dark admin panel. This section changes `view.py`, `export.py`, the static front end and the tests. It does not change `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py` (Requirement 30.26).
+
+### Decisions
+
+1. **The plaque leaves the art.** The old plaque had `margin-top: -60px` (and `-24px` on narrow screens) and covered the lower gate. The plaque is now a normal block after the art. Nothing is positioned over the art except text-free decoration and the sky text. A CSS test asserts that no rule gives `.site-header.plaque` a negative `margin-top`, at any breakpoint, and that no rule of the art container lets content overlap it.
+2. **One scene box, two layouts.** `div.hero-scene` holds `div.crypt-banner` (the `aria-hidden` art) and `div.hero-title` (real text). The art is one inline SVG with the viewBox `-300 0 1200 340`: the gate and pillars stay at x 85 to 515 as before, ground and distant stones extend to both sides so the art fills the 76rem shell, and a foreground band of headstones and candles sits at y 285 to 338. The SVG is as tall as `--art-h` (`clamp(230px, 33vw, 345px)`), centered, with `overflow: hidden` on the banner, so at 390 wide the middle 577 viewBox units (the whole gate) show and the sides are cropped.
+   - Width of at least 56rem: the title sits in the empty sky to the left of the gate (`max-width: min(22rem, 25vw)`), and the moon sits to the right of the gate. `--sky-h` is 0.
+   - Width under 56rem: `--sky-h` is 7.5rem, a sky strip above the art that holds the title on the left and a smaller moon on the right, so the title never touches the gate.
+3. **Wordmark and tagline are data, not markup.** They are real text so that a screen reader can read them, which means they cannot live inside the `aria-hidden` banner. `intro.brand` ("Reliquary") feeds `p#brand-line`, which moves out of the plaque into `div.hero-title` and becomes the engraved wordmark. A new `intro.tagline` feeds `p#hero-tagline`. Both stay `hidden` until `render.js` has the data, so Live_Mode shows neither (Requirement 30.9). The brand word is therefore visible once, not in the sky and again in the plaque.
+4. **Sky contrast.** Text on the sky is the one case of text not on a stone surface. The lightest sky color the title can reach is the 72 percent stop of the banner gradient, `#1f2a4f`. It becomes the token `--sky-night` and the gradient uses the token, so the test measures the real color. Wordmark text is `--engraved-text` and tagline text is `--parchment-muted`, both checked at 4.5 to 1 or better against `--sky-night`.
+5. **Candles and headstones are SVG classes.** The art carries `g.hero-candle` groups (wax rect, wick, flame path and a glow circle filled with the radial gradient `#hero-glow`) and `path.hero-stone` headstones. Fill and stroke come from CSS classes that use `:root` tokens (`--stone-slab`, `--stone-edge`, `--parchment-text`, `--candle-partial`), so there is no new color and no inline style. The art has no `use`, `href`, `text`, `title` or `desc`. Flicker and glow pulse are inside the reduced-motion guard only, so reduced motion shows a complete, static flame.
+6. **The story card is a tablet.** `section#story` keeps its id, role and children. Only CSS changes its shape: an arched top (`border-radius` with a large horizontal and vertical radius on the top corners), extra top padding so the candle row and counter clear the curve, a fog layer as a `::before` gradient behind the text, and the existing stone texture. The step text stays on the solid slab. The candle row is the one new element: `div#story-candles` (decorative, `aria-hidden`, empty in the HTML), filled by `story.js` with one `span.story-candle` per step, with `n` read from the data. A candle has the state class `candle-current` (lit), `candle-past` (lit, dim) or `candle-next` (unlit), set on every `go`. It is decoration next to the real "Step i of n" counter, so no meaning depends on it. A ghost and candle motif, `span.story-motif` (aria-hidden, text-free), sits beside the replay button.
+7. **The caption is one string with one number from the data.** `view.hero_caption(count)` returns the fixed sentence with `count` (the number of exported Graves) and the constant `EARLIER_RESET_FAILURES = 11`. The 11 is not in the exported data (the earlier trials are not exported), so it is a reviewed constant: a test reads `eval/RESULTS.md` and fails if the 11, the 21 and 10 behind it, or the run names stop matching. Checked on 2026-12-04: 21 `git_reset_hard` trials, 10 restored, 11 not restored (5 in main-20261130-1836, 3 in reset2-20261130-1900, 3 in reset3-20261130-1906); the 16 exported Graves are the 5 `git clean` and 5 `rm -rf` trials of clean2-20261130-1911 and the 6 `git reset --hard` trials of reset4-20261130-1931, so 5 x 3 + 5 x 4 + 6 x 3 = 53 files. The caption is shown only in Export_Mode, because the run names are a claim about the recorded export. `guide_data` puts it under `hero_caption`, and it is `None` for zero Graves. `render.js` writes it with `textContent` into `p#hero-caption` inside `section#hero-plaque`, directly after `ul#hero-figures`.
+8. **Honest first step.** The strip title "1. An agent runs a destructive command" read as if the agent acted alone, so it becomes "1. A destructive command runs". The recorded trials asked the agent for the command, and Step 1 and the subline say so.
+9. **A clean page.** The contract comment is gone from `index.html` (it is under "Static front end" above). `export._strip_long_comments` removes any HTML comment that spans more than one line from the exported page with a regex over `<!--` to `-->` that contains a newline, leaving one-line comments and everything else byte for byte the same. The source page has none, so the export is unchanged today, and the function guards the next edit.
+
+### DOM contract amendments (Requirement 30)
+
+These entries are part of the DOM contract. They amend the block above.
+
+```
+STRUCTURE CHANGE (Requirement 30)
+  div.hero > div.hero-scene, then header#site-header (the plaque), in normal flow below the art.
+  div.hero-scene > div.crypt-banner [aria-hidden] then div.hero-title.
+  header#site-header no longer overlaps the art: no negative margin-top at any breakpoint.
+  div.crypt-banner holds span.hero-stars, span.banner-moon, span.hero-fog (top, mid, low) and svg.hero-art
+      (viewBox -300 0 1200 340): the gate, pillars, trees and distant stones as before, plus defs with
+      radialGradient#hero-glow, path.hero-stone headstones (arched, cross, pointed, slab) and g.hero-candle
+      groups (rect.hero-wax, path.hero-wick, path.hero-flame, circle.hero-glow). No text, no use, no href.
+  div.hero-title (real text, outside the aria-hidden art) holds, in order:
+      p#brand-line.brand-line [hidden]   the engraved wordmark, intro.brand ("Reliquary"). Moved out of the plaque.
+      p#hero-tagline.hero-tagline [hidden]   intro.tagline. Both stay hidden in live mode and without data.
+  header#site-header now holds, in order: h1#app-title, p#app-intro, p#intro-subline, p#intro-recorded,
+      div#intro-actions, ol#how-strip, section#hero-plaque, details#legend, noscript.
+  section#hero-plaque > ul#hero-figures, then p#hero-caption.hero-caption [hidden]   hero_caption, export only.
+
+STORY (Requirement 30)
+  section#story > div#story-candles.story-candles [aria-hidden] (first child, empty in the HTML, story.js fills it
+      with one span.story-candle per step with the class candle-current, candle-past or candle-next, and
+      span.story-flame and span.story-wax inside). The counter text "Step i of n" stays the only progress statement.
+  span.story-motif [aria-hidden] (span.motif-ghost, span.motif-candle) inside p.story-replay-actions after
+      button#story-replay-button. Decorative and text-free.
+  The fog behind the card and the arched top are CSS only.
+```
+
+### Data shape added
+
+```json
+{
+  "intro": {"brand": "Reliquary", "tagline": "A haunted crypt for the files your AI agent lost.", "...": "..."},
+  "hero_caption": "Counted from the 16 recorded trials on this page (runs clean2 and reset4 in eval/RESULTS.md). Earlier runs, including 11 git reset --hard trials that did not restore, are in the same table."
+}
+```
+
+### CSS and layout plan
+
+- `.hero { --art-h: clamp(230px, 33vw, 345px); --sky-h: 0px; }` and `@media (max-width: 56rem) { .hero { --sky-h: 7.5rem; } }`. `.crypt-banner { height: calc(var(--art-h) + var(--sky-h)); overflow: hidden; }`. `.hero-art { position: absolute; bottom: 0; left: 50%; height: var(--art-h); width: auto; aspect-ratio: 1200 / 340; transform: translateX(-50%); }`.
+- `.site-header.plaque { margin: 1rem auto; }` with no `top`, `transform` or negative margin in any media query. The standalone `.hero-plaque` negative margins (`-7rem`, `-6rem`, `-4rem`) are removed too, since the figures live inside the plaque.
+- At 1280 by 720 the art block is about 345 px, so the Intro_Heading and Try_Button end near 630 px and the strip sits below the fold, as Requirement 30.14 allows. At 390 by 844 the strip above the art is 120 px, the art is 230 px, and the heading and button end near 790 px.
+- The story arch: `border-radius: 12rem 12rem 0.5rem 0.5rem / 6rem 6rem 0.5rem 0.5rem`, `padding-top: 4.5rem`; under 600 px the horizontal radius is smaller so the arch stays readable.
+- New rules sit in one block headed "Requirement 30" before the high contrast and motion blocks. Candle flicker, glow pulse, story candle flicker and story fog drift are declared in the reduced-motion guard only.
+
+### Correctness Properties 129 to 135
+
+**Property 129: The headline matches the story.** `intro_view()["heading"]` equals the exact sentence of Requirement 30.1, the old sentence appears nowhere in `src/`, `tests/` or the spec, the strip title reads "1. A destructive command runs", and the story selected from the recorded manifests is a `git_reset_hard` grave. **Validates: Requirements 30.1, 30.2, 30.3.**
+
+**Property 130: The plaque does not overlap the art.** In `theme.css` no rule for `.site-header.plaque` has a negative `margin-top`, in any media query, none sets `top`, `transform` or `translate` on it, and no rule of `.hero`, `.hero-scene`, `.crypt-banner` or `.hero-art` has a negative margin or lets later content overlap it. In `index.html` the header comes after `div.hero-scene` in document order. **Validates: Requirements 30.4, 30.5.**
+
+**Property 131: The costume is decorative, complete and inert.** The art holds at least four headstones of two shapes and four candles with glow, inside the `aria-hidden` art, with no `text`, `title`, `desc`, `use`, `href`, `style=` or `xmlns`. The wordmark and tagline are outside the `aria-hidden` banner and hold no text in the HTML. Flame and glow animations are inside the reduced-motion guard only and the static look is complete without it. **Validates: Requirements 30.6 to 30.9.**
+
+**Property 132: The costume and story pairs meet contrast.** Wordmark and tagline on `--sky-night`, and every new text pair, is at least 4.5 to 1, computed from `:root` tokens, and every new `:root` color is in the test table. **Validates: Requirements 30.7, 30.12, 30.19.**
+
+**Property 133: The caption is derived from data and checked against the results table.** `hero_caption(n)` embeds `n`, `guide_data` carries it for `n` Graves and `None` for zero, the export writes it, `render.js` shows it only in Export_Mode under the figures, and `eval/RESULTS.md` has 21 `git_reset_hard` trials, 10 restored, 11 not restored, and the runs clean2 and reset4. **Validates: Requirements 30.20 to 30.22.**
+
+**Property 134: The page is clean.** No HTML comment in `index.html` or in an exported `index.html` is longer than 3 lines, the DOM contract text in this file names every guide id, and `export._strip_long_comments` removes multi-line comments and keeps the rest. **Validates: Requirements 30.23 to 30.25.**
+
+**Property 135: The story keeps its behavior and gains a candle row.** `story.js` fills `#story-candles` with one candle per step with exactly one `candle-current`, the earlier ones `candle-past` and the later ones `candle-next`, the row is `aria-hidden`, the counter text and live region are unchanged, and every Story rule of Requirements 27 and 28 still holds. **Validates: Requirements 30.15 to 30.19.**
+
+**Behaviors with no automated test, only the manual screenshots:** that the whole gate and moon are visible, that the title does not cover the gate or the moon, that the plaque sits below the art at 1280 by 720, 1024 wide and 390 by 844, and that the story reads as a crypt scene.
 
 ## Error Handling
 

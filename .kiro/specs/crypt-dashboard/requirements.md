@@ -488,15 +488,15 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 
 **Intro plaque**
 
-5. WHILE the Crypt_UI is in Export_Mode, THE Intro_Plaque SHALL be a solid plaque with no transparency, drawn over the moonlit gate illustration, and SHALL hold, in this document order: the brand line "Reliquary" (changed by Requirement 28.4), the Intro_Heading, the Intro_Subline, the Recorded_On_Line, the Try_Button, the How_It_Works_Strip and the four hero figures of Requirement 25.2.
-6. THE Intro_Heading SHALL be the `h1` of the page and its text SHALL be exactly "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified."
+5. WHILE the Crypt_UI is in Export_Mode, THE Intro_Plaque SHALL be a solid plaque with no transparency, placed below the moonlit gate illustration in normal flow and not over it (changed by Requirement 30.4), and SHALL hold, in this document order: the Intro_Heading (the brand line moved into the sky wordmark, changed by Requirements 28.4 and 30.9), the Intro_Subline, the Recorded_On_Line, the Try_Button, the How_It_Works_Strip and the four hero figures of Requirement 25.2.
+6. THE Intro_Heading SHALL be the `h1` of the page and its text SHALL be exactly "Your AI agent ran git reset --hard on work no commit held. Reliquary brought it back, verified." (changed by Requirement 30.1)
 7. THE Intro_Subline SHALL be one line of text equal to "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials."
 8. THE Recorded_On_Line SHALL equal "Recorded on kiro-cli 3.8.0 (V3), Linux only." and SHALL be in addition to the statement of Requirement 16.1, which stays in the Guide_Footer.
-9. THE How_It_Works_Strip SHALL be an ordered group of exactly three steps with the titles "1. An agent runs a destructive command", "2. A hook saves a copy of the files first" and "3. A fresh agent, or you, restores them and checks SHA-256", and each step SHALL carry one plain sentence of at most 30 words, defined in `view.py`, that uses no technical term without a plain explanation in the same sentence or a Term_Control.
+9. THE How_It_Works_Strip SHALL be an ordered group of exactly three steps with the titles "1. A destructive command runs", "2. A hook saves a copy of the files first" and "3. A fresh agent, or you, restores them and checks SHA-256" (the first title changed by Requirement 30.3), and each step SHALL carry one plain sentence of at most 30 words, defined in `view.py`, that uses no technical term without a plain explanation in the same sentence or a Term_Control.
 10. THE Try_Button SHALL be a `button` element with the visible text "Try the demo", SHALL be reachable and operable by keyboard with Enter and Space, SHALL show a visible focus indicator, and SHALL start the Story.
 11. WHEN the Guide_Data holds no Story, THE Crypt_UI SHALL keep the Try_Button hidden, and THE Intro_Plaque, the Intro_Subline and the How_It_Works_Strip SHALL still be shown.
 12. THE Crypt_UI SHALL keep the four hero figures of Requirement 25 and their values unchanged, below the How_It_Works_Strip.
-13. WHILE the viewport is 1280 by 720 CSS pixels, THE Crypt_UI SHALL show the Intro_Heading, the Intro_Subline, the Recorded_On_Line, the Try_Button and the whole How_It_Works_Strip inside the viewport without scrolling, below the export banner of Requirement 23.
+13. WHILE the viewport is 1280 by 720 CSS pixels, THE Crypt_UI SHALL show the Intro_Heading, the Intro_Subline, the Recorded_On_Line and the Try_Button inside the viewport without scrolling, below the export banner of Requirement 23, and the How_It_Works_Strip MAY sit below the fold (changed by Requirement 30.14).
 14. WHILE the viewport is 390 by 844 CSS pixels, THE Crypt_UI SHALL show the whole Intro_Heading sentence and the Try_Button inside the viewport without scrolling, and SHALL stack the three steps of the How_It_Works_Strip vertically.
 15. THE skip link SHALL remain the first focusable element of the page.
 
@@ -562,7 +562,7 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 
 **User Story:** As a first-time contest judge opening the hosted demo, I want a shorter banner, fewer visual markers, plainer story wording and steady navigation, so that the first minute reads cleanly and I can finish the walk-through without hunting for the next click.
 
-This requirement amends Requirements 18, 23, 25 and 27 after a UX review. Where a criterion below changes the text of an existing criterion, that criterion has been edited in place and is named here: 18.3 (criterion 3), 23.1 (1), 23.2 (2 and 3), 25.2 (16), 27.5 (4), 27.23 (17 to 19), 27.26 (6), 27.27 (22), 27.28 (17), 27.30 (11 and 12), 27.31 (14), 27.35 (21), 27.37 (6 and 7) and 27.40 (7). Where this requirement and an older criterion disagree, this requirement governs. Everything not named here is unchanged, including the hero sentence of 27.6 and the "Try the demo" label of 27.10. Out of scope here: a two column desktop layout, collapsing Event_Ids and removing the candle lines.
+This requirement amends Requirements 18, 23, 25 and 27 after a UX review. Where a criterion below changes the text of an existing criterion, that criterion has been edited in place and is named here: 18.3 (criterion 3), 23.1 (1), 23.2 (2 and 3), 25.2 (16), 27.5 (4), 27.23 (17 to 19), 27.26 (6), 27.27 (22), 27.28 (17), 27.30 (11 and 12), 27.31 (14), 27.35 (21), 27.37 (6 and 7) and 27.40 (7). Where this requirement and an older criterion disagree, this requirement governs. Everything not named here is unchanged, including the "Try the demo" label of 27.10 (the hero sentence of 27.6 later changed by Requirement 30.1). Out of scope here: a two column desktop layout, collapsing Event_Ids and removing the candle lines.
 
 #### Acceptance Criteria
 
@@ -571,7 +571,7 @@ This requirement amends Requirements 18, 23, 25 and 27 after a UX review. Where 
 1. WHILE the Crypt_UI is in Export_Mode, THE banner text SHALL be exactly "Read-only replay of real recorded trials. Nothing runs or restores in your browser.", defined once as `EXPORT_BANNER_TEXT` in `view.py` and written by the Export_Builder as `banner_text`.
 2. THE banner SHALL be one paragraph, at normal body size and normal weight (not bold), without the export time or the Redaction statement, and SHALL stay persistent with no dismiss control.
 3. WHILE the Crypt_UI is in Export_Mode, THE page footer SHALL always show "Exported at" with the export time as a local time element, and the Redaction statement ("Redaction of workspace paths: applied", "not applied" or "unknown"), with no dismiss control. THE labels SHALL be defined in `view.py` and carried in the Guide_Data key `footer`, and THE HTML and JavaScript SHALL hold none of them.
-4. THE brand line above the Intro_Heading SHALL read "Reliquary". The `h1` text, the Intro_Heading sentence and the page title of 27.6 are unchanged.
+4. THE brand line SHALL read "Reliquary". The page title of 27.6 is unchanged. The `h1` text changed by Requirement 30.1, and the brand line is now the engraved wordmark in the sky above the plaque (changed by Requirement 30.9).
 
 **Term controls**
 
@@ -623,3 +623,55 @@ This requirement amends criterion 49 of Requirement 27 (Guide_Footer source line
 1. THE Guide_Footer source line SHALL be exactly "Source: GitHub, Hotragn/reliquary", as plain text with no hyperlink.
 2. THE Story step 6 results pointer SHALL be exactly "eval/RESULTS.md in the repo lists every trial, including failures.", without a link.
 3. NO copy of the Crypt_UI, the Guide_Data or the export SHALL say that the repository is private.
+
+### Requirement 30: Hero headline, costume and haunted story
+
+**User Story:** As a contest judge opening the hosted demo, I want a headline that matches the recovery the page replays, a hero where the whole graveyard shows and reads as a haunted crypt at a glance, a guided story that looks like a crypt scene and not an admin panel, and a plain note on where the four figures come from, so that the first screen is honest, memorable and checkable.
+
+This requirement amends criteria 5, 6, 9 and 13 of Requirement 27 and criterion 4 of Requirement 28, and edits them in place. Where this requirement and an older criterion disagree, this requirement governs. It adds Guide_Data keys and changes the static front end and the Export_Builder only. The behavior, ARIA roles, focus management, text and data binding of the Story (Requirements 27.21 to 27.35 and 28.10 to 28.22) stay exactly as they are.
+
+#### Acceptance Criteria
+
+**Headline**
+
+1. THE Intro_Heading SHALL be exactly "Your AI agent ran git reset --hard on work no commit held. Reliquary brought it back, verified.", defined once in `intro_view()` of `view.py`, and THE Intro_Subline SHALL stay "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials." No other copy of the old heading SHALL remain in `view.py`, the HTML, the JavaScript, the tests or this spec.
+2. THE headline SHALL match the Story: the recorded Story_Grave is a `git reset --hard` recovery (the reset4 run of `eval/RESULTS.md`, event id 20261201T003538165344669Z-faebf0f7, 3 of 3 files restored and SHA-256 verified), and the Story_Rule of 27.17 SHALL keep preferring `git_reset_hard`.
+3. NO copy of the page SHALL state or imply that an agent deleted files on its own. THE first How_It_Works_Strip title SHALL read "1. A destructive command runs" (changed from 27.9), Step 1 SHALL keep the sentence of 28.22 that the trial prompt asked the agent to run the command, and THE Intro_Subline and the Recorded_On_Line SHALL keep saying that the page replays recorded trials.
+
+**Costume hero**
+
+4. THE Intro_Plaque (`header#site-header.site-header.plaque`) SHALL come after the Hero_Art in normal flow. NO rule of `theme.css` SHALL give the plaque a negative `margin-top`, at any viewport width or in any media query, and NO rule SHALL position, transform or offset the plaque, the Intro_Heading, the Try_Button or the figures over the Hero_Art. THE Hero_Art container SHALL hold no rule that lets other content overlap it, apart from the text-free decoration inside it and the sky text of criterion 9.
+5. THE Hero_Art SHALL show the whole wrought-iron gate with both pillars, and the whole moon, with nothing in front of them, at viewport widths of 1280, 1024 and 390 CSS pixels. WHILE the viewport is wider than 1024 CSS pixels the art block SHALL be at least 300 CSS pixels tall, and at 390 CSS pixels wide it SHALL be at least 280 CSS pixels tall including the sky strip.
+6. THE Hero_Art SHALL carry, along its bottom edge and in front of the ground, at least four inline SVG headstones of at least two different shapes and at least four lit candles, each with a soft flame glow drawn as a radial gradient. THE headstones and candles SHALL be decorative: inside the `aria-hidden` Hero_Art, `focusable="false"`, no text, no `title`, no `desc`, no external asset, no `data:` URI, no inline script and no inline style.
+7. THE colors of the headstones, candle wax, flame and glow SHALL come from the `:root` color tokens of `theme.css`, through CSS classes, and any color that does not exist yet SHALL be added as a new `:root` token and have its ratios checked in the tests (criterion 12).
+8. WHILE the user agent does not report `prefers-reduced-motion: reduce`, THE flames MAY flicker and the glow MAY pulse. WHILE it reports `reduce`, THE flames and glow SHALL be static and complete, and every animation of this requirement SHALL be declared inside the reduced-motion guard only.
+9. THE sky of the Hero_Art SHALL carry, as real text outside the `aria-hidden` art, a large engraved wordmark "Reliquary" and, under it, a one-line tagline reading exactly "A haunted crypt for the files your AI agent lost." THE wordmark text SHALL be the `brand` string of the Guide_Data and the tagline SHALL be a new `tagline` string of `intro_view()`, so that the HTML and JavaScript hold neither. THE wordmark and tagline SHALL NOT cover the gate or the moon, and the wordmark SHALL replace the brand line that sat inside the plaque, so that the visible brand word appears once. WHILE the Crypt_UI is in Live_Mode, or the data has no `intro`, THE wordmark and tagline SHALL stay hidden and SHALL not be invented.
+10. THE page SHALL stay friendly and clear: the costume SHALL add no text beyond criterion 9 and no sound.
+11. THE Hero_Art, its candles and its wordmark SHALL NOT change the Intro_Plaque content of Requirement 27.5 other than criteria 3 and 9, and the four hero figures and their values of Requirements 25 and 28.16 SHALL stay unchanged.
+12. EVERY new text and background pair SHALL be at least 4.5 to 1, and every new boundary and icon at least 3 to 1, measured from `:root` tokens, including the wordmark and tagline on the lightest sky color they can reach. THE existing contrast pairs SHALL keep passing.
+13. WHILE the viewport is 1024 CSS pixels wide, THE wordmark, the tagline, the gate and the moon SHALL not overlap one another, and THE page SHALL have no horizontal scroll at 320 CSS pixels.
+14. WHILE the viewport is 1280 by 720 CSS pixels, THE Intro_Heading and the Try_Button SHALL be inside the viewport without scrolling, below the export banner of Requirement 23, as far as the taller art allows, and the How_It_Works_Strip MAY sit below the fold. WHILE the viewport is 390 by 844 CSS pixels, the Intro_Heading and the Try_Button SHALL be inside the viewport without scrolling.
+
+**Haunted story**
+
+15. THE Story panel (`section#story`) SHALL look like a crypt scene: the step card SHALL be a carved headstone or stone tablet with an arched top, on a solid stone surface, with a subtle fog layer behind its text and no text over the fog.
+16. THE Story SHALL show a row of candles as a progress indicator, one per Story_Step, with `n` taken from the data, built by `story.js` as decoration: the candle of the current step lit, the candles of earlier steps lit dim and the candles of later steps unlit. THE row SHALL be `aria-hidden`, text-free and not focusable, and the real text "Step i of n" of 27.22 SHALL stay the only progress statement, so that no meaning depends on the candles or on color.
+17. THE Story SHALL show a decorative ghost or candle motif beside the Raise replay (Step 5), `aria-hidden`, text-free, and distinct from the replay ghost of 27.32 to 27.34.
+18. THE Story restyle SHALL keep every Story id, class used by `story.js`, ARIA role, label and live region, every focus move, the 44 CSS pixel buttons, the Back, Next, Finish and Close behavior, and every text and number, exactly as before. WHILE the viewport is 600 CSS pixels wide or less, the arched card SHALL stay readable with no horizontal scroll.
+19. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE candles of the Story SHALL be static and fog SHALL not drift, with the same information. THE Story SHALL keep its text on solid stone with the contrast of criterion 12.
+
+**Where the four figures come from**
+
+20. THE four hero figures SHALL be counted from the exported Graves. The recorded demo export holds 16 Graves: the 5 `git clean` trials and the 5 `rm -rf` trials of run clean2, and the 6 `git reset --hard` trials of run reset4 in `eval/RESULTS.md`, which is 5 x 3 + 5 x 4 + 6 x 3 = 53 files captured and 53 restored and SHA-256 verified, and 0 NOT PROTECTED.
+21. THE Guide_Data SHALL carry `hero_caption`, one string produced in `view.py`: "Counted from the N recorded trials on this page (runs clean2 and reset4 in eval/RESULTS.md). Earlier runs, including 11 git reset --hard trials that did not restore, are in the same table." N SHALL be the number of exported Graves from the data ("1 recorded trial" for one). The number 11 and the two run names SHALL equal `eval/RESULTS.md`: 21 `git_reset_hard` trials, 10 restored and 11 not restored, in the runs main-20261130-1836, reset2-20261130-1900 and reset3-20261130-1906. A test SHALL read `eval/RESULTS.md` and fail if the 11 or a run name stops matching.
+22. WHILE the Crypt_UI is in Export_Mode and the data has `hero_caption`, THE caption SHALL be shown as text directly under the four figures, inside `section#hero-plaque`. WHILE in Live_Mode, or when the data has no `hero_caption` or no Graves, THE caption SHALL be hidden, because the run names are a statement about the recorded demo export only.
+
+**Page cleanliness and the DOM contract**
+
+23. THE shipped `index.html` SHALL hold no HTML comment longer than 3 lines, so that the hosted page is clean, and short one-line section comments MAY stay.
+24. THE DOM contract text that was the comment block at the top of `index.html` SHALL live, unchanged, in the "Static front end" section of `design.md`, where the tests read it, and the contract tests SHALL check ids against that text.
+25. THE Export_Builder SHALL remove from the exported `index.html` every HTML comment that spans more than one line, and SHALL leave the rest of the page unchanged.
+
+**Data rules**
+
+26. THE copy of this requirement SHALL live only in `view.py`, with no em dash, en dash or minus sign (U+2212), no external URL, no `data:` URI and no file content. THE total size of the static assets SHALL stay under 1 MiB, and THE implementation SHALL change none of `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`.

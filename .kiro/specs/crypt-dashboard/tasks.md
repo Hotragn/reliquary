@@ -811,6 +811,51 @@ Key decisions carried from the design:
   - [x] 17.2 Run the full suite and the hook tests
     - `uv run pytest tests -q -p no:cacheprovider` and `python3 -m unittest discover -s tools/hooks -t tools/hooks`
 
+- [ ] 18. Hero headline, costume and haunted story (Requirement 30)
+  - [x] 18.1 Write Requirement 30, its design section and this task
+    - `requirements.md` gets Requirement 30 and the in-place amendments of 27.5, 27.6, 27.9, 27.13 and 28.4. `design.md` gets the Requirement 30 section, the amended data shape and the DOM contract moved out of `index.html`
+    - Files that may be edited: `.kiro/specs/crypt-dashboard/requirements.md`, `design.md`, `tasks.md`
+    - _Requirements: 30.1 to 30.26_
+
+  - [ ] 18.2 New headline, honest first strip step, tagline and caption in `view.py`
+    - In `intro_view()` set the heading to "Your AI agent ran git reset --hard on work no commit held. Reliquary brought it back, verified.", add `tagline` "A haunted crypt for the files your AI agent lost.", keep the subline. Change the first strip title to "1. A destructive command runs". Add `hero_caption(count)` and `EARLIER_RESET_FAILURES = 11`, and add `hero_caption` to `guide_data` (None for zero Graves)
+    - Check the 11, the 21 and 10 behind it, the run names clean2 and reset4 and the 53 files against `eval/RESULTS.md` before using them
+    - Files that may be edited: `src/reliquary/crypt/view.py`
+    - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
+    - _Requirements: 30.1 to 30.3, 30.9, 30.20 to 30.22_
+
+  - [ ] 18.3 Clean the page and strip long comments on export
+    - Remove the DOM contract comment and every comment longer than 3 lines from `static/index.html`. Add `_strip_long_comments` to `export.py` and call it on the exported page
+    - Files that may be edited: `src/reliquary/crypt/static/index.html`, `src/reliquary/crypt/export.py`
+    - _Requirements: 30.23 to 30.25_
+
+  - [ ] 18.4 Costume hero: markup, art and render.js
+    - In `index.html` add `div.hero-scene`, `div.hero-title` with `p#brand-line` and `p#hero-tagline`, extend the art (viewBox, ground, headstones, candles, glow gradient) and add `p#hero-caption` under the figures. In `render.js` fill the wordmark, the tagline and the caption from the data, in Export_Mode only
+    - Files that may be edited: `src/reliquary/crypt/static/index.html`, `src/reliquary/crypt/static/js/render.js`
+    - _Requirements: 30.4 to 30.11, 30.20 to 30.22_
+
+  - [ ] 18.5 Costume hero and haunted story: CSS
+    - In `theme.css`: the plaque in normal flow with no negative margin at any breakpoint, the taller art with the two layouts, wordmark and tagline, candle and headstone classes, the `--sky-night` token, flame and glow motion inside the guard only, the arched story tablet, fog, candle row and motif
+    - Files that may be edited: `src/reliquary/crypt/static/css/theme.css`
+    - _Requirements: 30.4 to 30.8, 30.12 to 30.19_
+
+  - [ ] 18.6 Haunted story: candle row in `story.js`
+    - Add `div#story-candles` to the page, and in `story.js` fill it with one candle per step and set `candle-current`, `candle-past` and `candle-next` on every step change. Add `span.story-motif` beside the replay button. Change no behavior, ARIA, focus or text
+    - Files that may be edited: `src/reliquary/crypt/static/index.html`, `src/reliquary/crypt/static/js/story.js`
+    - _Requirements: 30.15 to 30.19_
+
+  - [ ]* 18.7 Write and update tests for Properties 129 to 135
+    - `tests/test_view.py`: heading, tagline, strip title, caption and the `eval/RESULTS.md` check. `tests/test_export.py`: caption in the export, no multi-line comment in the exported page, `_strip_long_comments`. `tests/test_crypt_static.py`: no long comment, the contract read from `design.md`, plaque and art overlap rules, costume structure, contrast pairs, story candles. `tests/test_server.py`: the root page
+    - Do not weaken a test: point the contract tests at `design.md` and update copy asserts to the new strings
+    - **Validates: Requirements 30.1 to 30.26**
+
+  - [ ] 18.8 Run the four crypt test files
+    - `uv run pytest tests/test_view.py tests/test_crypt_static.py tests/test_export.py tests/test_server.py -q -p no:cacheprovider`
+
+  - [ ] 18.9 Export the demo and check it in Chrome
+    - Export to `/tmp/exp-new` from `/tmp/demo-manifests`, serve it and take screenshots with Playwright at 1280 by 720 (hero), 390 by 844 (hero) and 1280 by 900 (story step 3). Iterate until the gate, moon, headstones and candles are visible, the plaque is below them and the story reads as a crypt scene
+    - _Requirements: 30.5, 30.13, 30.14_
+
 ## Notes
 
 - Tasks marked with `*` are optional test tasks and can be skipped for a faster MVP. Core implementation tasks are never optional.
@@ -872,7 +917,13 @@ Key decisions carried from the design:
     { "id": 42, "tasks": ["16"] },
     { "id": 43, "tasks": ["15.31"] },
     { "id": 44, "tasks": ["17.1"] },
-    { "id": 45, "tasks": ["17.2"] }
+    { "id": 45, "tasks": ["17.2"] },
+    { "id": 46, "tasks": ["18.1"] },
+    { "id": 47, "tasks": ["18.2", "18.3"] },
+    { "id": 48, "tasks": ["18.4", "18.5", "18.6"] },
+    { "id": 49, "tasks": ["18.7"] },
+    { "id": 50, "tasks": ["18.8"] },
+    { "id": 51, "tasks": ["18.9"] }
   ]
 }
 ```
