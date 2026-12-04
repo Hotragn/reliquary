@@ -2,7 +2,8 @@
 
 The finished files live outside this repo:
 
-- `final_v2.mp4` (2:44, 1920x1080), current cut
+- `final_v3.mp4` (2:44, 1920x1080), current cut: same as v2 except the test count, now 1,694 (narration line and results card re-rendered)
+- `final_v2.mp4` (2:44, 1920x1080), previous cut, says 1,552 tests
 - `final_v1.mp4` (2:32, 1920x1080), earlier cut
 
 This folder has the scripts and captions that made them. Large media is gitignored.

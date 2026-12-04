@@ -69,7 +69,7 @@ git reset --hard, six of six, but only after I fixed the wording in the preview 
 15
 00:02:14,633 --> 00:02:23,300
 Before that fix, it was two of five. The failures are in the repo.
-And the test suite? 1,552 tests passed.
+And the test suite? 1,694 tests passed.
 
 16
 00:02:23,933 --> 00:02:36,633

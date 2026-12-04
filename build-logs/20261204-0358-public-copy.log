@@ -25,3 +25,35 @@
 [tool] Run Command
 [tool] status: InProgress
 [tool] status: InProgress
+[tool] status: Completed
+Both suites pass, so I'll mark the tasks done and check for stray files.
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+The spec, `view.py` and the tests now carry the new strings, and both test runs pass.
+
+**Test results**
+- `uv run pytest tests -q -p no:cacheprovider`: 1667 passed.
+- `python3 -m unittest discover -s tools/hooks -t tools/hooks`: 27 tests, OK.
+
+**Spec**
+- **`requirements.md`:** I added Requirement 29 with the two exact strings plus a criterion that no copy says the repo is private. Req 27 item 49 and Req 28 item 21 now quote the new strings and point to Req 29.
+- **Beyond your list:** Req 27 item 35 also quoted the old pointer, so I updated it too.
+- **`design.md`:** the footer source string is updated.
+- **`tasks.md`:** I added task 17 (17.1 for the code and test change, 17.2 for the test runs) and two entries in the dependency graph. All are marked done.
+
+**Code and tests**
+- **`view.py`:** `_RESULTS_POINTER` and the footer `source` string are changed.
+- **`tests/test_view.py`:** `EXPECTED_SOURCE` and the three pointer asserts are updated. One assert used `startswith("...in the repo (private for now)")`. I changed it to `startswith("eval/RESULTS.md in the repo lists every trial")` so it isn't weakened.
+
+I did not touch `demo-site/`, deploy anything or commit. An automatic checkpoint commit, `9d3ce2e` ("WIP checkpoint 04:03 ET"), already contains these edits. It also contains a `README.md` change that isn't mine. A later fix to the Req 28 item 21 punctuation and the task checkmarks are uncommitted. `git status` also shows changes to `build-logs/` and `video/build/` that I didn't make.
+# exit=0 end 2026-12-04 04:06:09 EST

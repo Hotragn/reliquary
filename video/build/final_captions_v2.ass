@@ -27,6 +27,6 @@ Dialogue: 0,0:01:20.26,0:01:31.73,High,,0,0,0,,After a hard reset, the file on d
 Dialogue: 0,0:01:32.43,0:01:49.50,Default,,0,0,0,,This is the crypt. It's the same thing, but for humans. Every destructive command is a grave.\NHit Raise, and it runs the same restore code. By default it never overwrites, and it checks every file's SHA-256.
 Dialogue: 0,0:01:52.40,0:02:01.93,Default,,0,0,0,,I ran real trials. Clean environment,\NClaude Haiku 5.5, kiro-cli 3.8.0, on Linux.
 Dialogue: 0,0:02:02.13,0:02:14.40,Default,,0,0,0,,git clean, five of five, hashes verified. rm -rf, five of five.\Ngit reset --hard, six of six, but only after I fixed the wording in the preview step.
-Dialogue: 0,0:02:14.63,0:02:23.30,Default,,0,0,0,,Before that fix, it was two of five. The failures are in the repo.\NAnd the test suite? 1,552 tests passed.
+Dialogue: 0,0:02:14.63,0:02:23.30,Default,,0,0,0,,Before that fix, it was two of five. The failures are in the repo.\NAnd the test suite? 1,694 tests passed.
 Dialogue: 0,0:02:23.93,0:02:36.63,Default,,0,0,0,,I didn't hand-write any of this. I wrote the brief. Kiro built the rest.\NSteering, two specs with property-based tests, a custom agent, a Power, and hooks, which came in partway through.
 Dialogue: 0,0:02:37.40,0:02:43.26,Default,,0,0,0,,Your agent can still break things.\NReliquary saves what it can, and tells you what it couldn't.

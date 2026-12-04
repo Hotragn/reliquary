@@ -516,3 +516,8 @@
 {"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T08:58:38+00:00"}
 {"duration_ms": 35, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T08:58:50+00:00"}
 {"duration_ms": 31, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T08:58:55+00:00"}
+{"duration_ms": 34, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:04:40+00:00"}
+{"duration_ms": 31, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:04:44+00:00"}
+{"duration_ms": 30, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:04:48+00:00"}
+{"duration_s": 74.4, "errors": 0, "exit_code": 0, "failed": 0, "hook": "fast-tests", "passed": 445, "result": "pass", "src_files": 27, "time": "2026-12-04T09:06:07+00:00"}
+{"credits": "502.27", "exit_code": 0, "hook": "usage-ledger", "of": "1000", "result": "recorded", "time": "2026-12-04T09:06:09+00:00"}

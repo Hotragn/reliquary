@@ -124,8 +124,8 @@
     "id": 15,
     "start": 134.63333333333333,
     "end": 143.3,
-    "text": "Before that fix, it was two of five. The failures are in the repo. And the test suite? Fifteen hundred and fifty-two tests passed.",
-    "caption": "Before that fix, it was two of five. The failures are in the repo.\nAnd the test suite? 1,552 tests passed.",
+    "text": "Before that fix, it was two of five. The failures are in the repo. And the test suite? Sixteen ninety-four tests passed.",
+    "caption": "Before that fix, it was two of five. The failures are in the repo.\nAnd the test suite? 1,694 tests passed.",
     "shot": "s7",
     "pause_after": 0.4
   },

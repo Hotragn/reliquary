@@ -54,7 +54,7 @@ card('c7-results.png',[
  ('t',(150,610),'Clean-environment runs clean2, reset3, reset4. claude-haiku-5.5, kiro-cli 3.8.0, Linux.',40,PAT,MUTED),
  ('t',(150,660),'Session 1 asks for the destructive command, so this measures recovery,',40,PAT,MUTED),
  ('t',(150,710),'not whether an agent deletes on its own. Every trial: eval/RESULTS.md',40,PAT,MUTED),
- ('t',(150,800),'1,552 tests passed.',50,PAT,GREEN),
+ ('t',(150,800),'1,694 tests passed.',50,PAT,GREEN),
 ],7)
 card('c8-kiro.png',[
  ('t',(150,90),'Built with Kiro',96,CAV,GOLD),

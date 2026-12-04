@@ -600,7 +600,7 @@ This requirement amends Requirements 18, 23, 25 and 27 after a UX review. Where 
 18. WHILE the current step is the first, THE Back button SHALL be hidden. THE step counter, Close and Next SHALL stay.
 19. WHILE the current step is the last, THE Next button SHALL be hidden and a "Finish" button SHALL be shown in its place. WHEN the user activates Finish, THE Crypt_UI SHALL close the Story, remove the highlight and move keyboard focus to the heading of the "Words in plain English" section, which has `tabindex` of -1. THE Finish label SHALL be defined in `view.py`.
 20. WHILE the viewport is at most 600 CSS pixels wide, THE Back and Next buttons (or Finish) SHALL sit side by side, each 50 percent of the row, Next on the right, and every story button SHALL stay at least 44 CSS pixels high.
-21. STEP 6 SHALL state, without a link, "eval/RESULTS.md in the repo lists every trial, including failures." (changed by Requirement 29.2) THE footer demo video line SHALL stay "Demo video: link added at submission", with no link and no placeholder URL.
+21. STEP 6 SHALL state, without a link, "eval/RESULTS.md in the repo lists every trial, including failures." (changed by Requirement 29.2). THE footer demo video line SHALL stay "Demo video: link added at submission", with no link and no placeholder URL.
 22. STEP 1 SHALL state once that the trial prompt asked for the command ("In this recorded trial, the prompt asked the agent to run this command in a repo with N uncommitted files that no commit held.") and SHALL NOT repeat the sentence "The trial prompt asked for this command." The Story SHALL still not imply that the agent chose the command.
 
 **Contrast and size**

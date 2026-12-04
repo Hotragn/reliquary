@@ -1,5 +1,5 @@
 {
-  "export_time": "2026-12-03T11:20:45Z",
+  "export_time": "2026-12-04T09:11:01Z",
   "redacted": true,
   "banner_text": "Read-only replay of real recorded trials. Nothing runs or restores in your browser.",
   "skipped_count": 0,
@@ -745,7 +745,7 @@
           ],
           [
             {
-              "t": "eval/RESULTS.md in the repo (private for now) lists every trial, including failures."
+              "t": "eval/RESULTS.md in the repo lists every trial, including failures."
             }
           ]
         ],
@@ -897,7 +897,7 @@
       ],
       "sha_scope": "SHA-256 verifies file bytes only",
       "tested_on": "Tested on kiro-cli 3.8.0 (V3) on Linux only",
-      "pointer": "eval/RESULTS.md in the repo (private for now) lists every trial, including failures.",
+      "pointer": "eval/RESULTS.md in the repo lists every trial, including failures.",
       "covers_all_captured": true,
       "coverage_note": null
     }
@@ -916,7 +916,7 @@
     "show_story_label": "Show only the story grave"
   },
   "footer": {
-    "source": "Source: GitHub, Hotragn/reliquary (private for now)",
+    "source": "Source: GitHub, Hotragn/reliquary",
     "video": "Demo video: link added at submission",
     "exported_at_label": "Exported at",
     "redaction_label": "Redaction of workspace paths",

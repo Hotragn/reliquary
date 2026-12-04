@@ -801,14 +801,14 @@ Key decisions carried from the design:
 
     _Requirements: 28.1 to 28.25_
 
-- [ ] 17. Public repository wording (Requirement 29)
-  - [ ] 17.1 Change the two strings in `view.py` and the tests that assert them
+- [x] 17. Public repository wording (Requirement 29)
+  - [x] 17.1 Change the two strings in `view.py` and the tests that assert them
     - `_RESULTS_POINTER` becomes "eval/RESULTS.md in the repo lists every trial, including failures." and the footer source string becomes "Source: GitHub, Hotragn/reliquary". Update `EXPECTED_SOURCE` and the pointer asserts in `tests/test_view.py`. No test is weakened
     - Files that may be edited: `src/reliquary/crypt/view.py`, `tests/test_view.py`
     - Do not edit `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`
     - _Requirements: 29.1, 29.2, 29.3_
 
-  - [ ] 17.2 Run the full suite and the hook tests
+  - [x] 17.2 Run the full suite and the hook tests
     - `uv run pytest tests -q -p no:cacheprovider` and `python3 -m unittest discover -s tools/hooks -t tools/hooks`
 
 ## Notes
