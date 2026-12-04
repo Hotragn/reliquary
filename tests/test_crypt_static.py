@@ -3488,6 +3488,20 @@ def test_page_parser_handles_void_self_closing_and_nested_elements() -> None:
     assert [c.tag for c in div.elements()[2].elements()] == ["path", "use"]
 
 
+DESIGN_MD = Path(__file__).resolve().parent.parent / ".kiro" / "specs" / "crypt-dashboard" / "design.md"
+
+
+def dom_contract_text() -> str:
+    """The DOM contract as kept in design.md: the block moved out of index.html and the Requirement 30 amendments."""
+    design = DESIGN_MD.read_text(encoding="utf-8")
+    parts = []
+    for heading in ("#### DOM contract (moved from `index.html`)", "### DOM contract amendments (Requirement 30)"):
+        start = design.index(heading)
+        fence = design.index("```\n", start) + 4
+        parts.append(design[fence : design.index("\n```", fence)])
+    return "\n".join(parts)
+
+
 #: Every id that task 15 added, from the DOM contract of the design.
 NEW_GUIDE_IDS = (
     "brand-line", "intro-subline", "intro-recorded", "intro-actions", "try-demo", "how-strip",
@@ -3521,12 +3535,14 @@ def test_intro_plaque_try_button_and_strip_contract() -> None:
     header = by_id(root, "site-header")
     assert header.tag == "header" and header.parent is hero[0] and "plaque" in header.classes
     assert [c.tag for c in hero[0].elements()][:2] == ["div", "header"]
-    # The h1 is the page heading, and the brand line, subline and recorded line follow in the plaque.
+    # The brand line is now the wordmark in the sky, outside the plaque (Requirement 30.9).
+    assert by_id(root, "brand-line") not in list(header.descendants())
+    # The h1 is the page heading, and the subline and recorded line follow in the plaque.
     h1 = [n for n in root.descendants() if n.tag == "h1"]
     assert [n.id for n in h1] == ["app-title"] and h1[0].parent is header
     ids = [c.id for c in header.elements()]
-    assert ids[:6] == ["brand-line", "app-title", "app-intro", "intro-subline", "intro-recorded", "intro-actions"]
-    assert ids[6:] == ["how-strip", "hero-plaque", "legend", None]  # the noscript has no id
+    assert ids[:5] == ["app-title", "app-intro", "intro-subline", "intro-recorded", "intro-actions"]
+    assert ids[5:] == ["how-strip", "hero-plaque", "legend", None]  # the noscript has no id
     # The Try_Button is a real button, hidden until the data has a Story, with no copy in the file.
     actions = by_id(root, "intro-actions")
     button = by_id(root, "try-demo")
@@ -3534,7 +3550,7 @@ def test_intro_plaque_try_button_and_strip_contract() -> None:
     assert button.parent is actions and actions.has("hidden") and button.text().strip() == ""
     strip = by_id(root, "how-strip")
     assert strip.tag == "ol" and strip.has("hidden") and strip.elements() == []
-    for element_id in ("brand-line", "intro-subline", "intro-recorded"):
+    for element_id in ("brand-line", "hero-tagline", "intro-subline", "intro-recorded"):
         node = by_id(root, element_id)
         assert node.has("hidden") and node.text().strip() == ""
     # The four hero figures stay below the strip, inside the plaque.
@@ -3614,15 +3630,15 @@ def test_scope_control_glossary_popover_and_footer_contract() -> None:
 
 
 # Feature: crypt-dashboard, Property 112: The guide DOM contract is present and safe by default
-def test_every_new_id_is_unique_and_named_by_the_comment_block() -> None:
-    root, comments = page_dom()
-    assert comments, "the page starts with a DOM contract comment"
-    contract = comments[0]
+def test_every_new_id_is_unique_and_named_by_the_dom_contract() -> None:
+    # The contract left index.html (Requirement 30.24) and is kept word for word in design.md.
+    root, _ = page_dom()
+    contract = dom_contract_text()
     ids = [n.id for n in root.descendants() if n.id]
     assert len(ids) == len(set(ids)), "duplicate ids"
     for element_id in NEW_GUIDE_IDS:
         assert element_id in ids, element_id
-        assert re.search(r"(?<![\w-])" + re.escape(element_id) + r"(?![\w-])", contract), f"{element_id} is not in the comment block"
+        assert re.search(r"(?<![\w-])" + re.escape(element_id) + r"(?![\w-])", contract), f"{element_id} is not in the DOM contract"
     # The structure change is described too.
     assert "header#site-header" in contract and "div.hero" in contract and "Script order" in contract
     # Every id of the guide parts of the page is named, not only the ones listed above.
@@ -5114,3 +5130,272 @@ def test_finish_label_and_the_results_pointer_live_only_in_view_py() -> None:
     for needle in ("RESULTS.md", ">Finish<", '"Finish"', "The trial prompt"):
         assert needle not in story + strip_js_comments(read_asset("js/render.js")) + html, needle
     assert view.footer_view()["video"] == "Demo video: link added at submission"
+
+
+# ---------------------------------------------------------------------------
+# Requirement 30: clean page, plaque below the art, costume, contrast, haunted story
+# ---------------------------------------------------------------------------
+
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+MAX_COMMENT_LINES = 3
+
+
+def _long_comments(page: str) -> list[int]:
+    return [len(m.group(0).splitlines()) for m in _HTML_COMMENT_RE.finditer(page) if len(m.group(0).splitlines()) > MAX_COMMENT_LINES]
+
+
+# Feature: crypt-dashboard, Property 134: The page is clean
+# **Validates: Requirements 30.23, 30.24, 30.25**
+def test_index_html_and_the_exported_page_have_no_comment_longer_than_3_lines() -> None:
+    source = INDEX_HTML.read_text(encoding="utf-8")
+    assert _long_comments(source) == []
+    assert "DOM CONTRACT" not in source
+    exported = export._static_assets()["index.html"].decode("utf-8")
+    assert _long_comments(exported) == []
+    # The exported page has no comment that spans more than one line at all (Requirement 30.25).
+    assert all("\n" not in m.group(0) for m in _HTML_COMMENT_RE.finditer(exported))
+    assert len(exported) > 5000, "the page itself is still there"
+
+
+# Feature: crypt-dashboard, Property 134: The page is clean
+def test_the_contract_text_moved_to_design_md_unchanged() -> None:
+    contract = dom_contract_text()
+    assert len(contract.splitlines()) > 200
+    for needle in ("DOM CONTRACT for js/api.js", "CONFIG", "LIST VIEW  section#list-view", "RAISE DIALOG  dialog#raise-dialog", "Script order (all deferred)", "HIDING: use the hidden attribute only."):
+        assert needle in contract, needle
+
+
+# Feature: crypt-dashboard, Property 130: The plaque does not overlap the art
+# **Validates: Requirements 30.4, 30.5**
+def _first_length(value: str) -> float | None:
+    return css_length_px(value.split()[0]) if value.split() else None
+
+
+def test_the_plaque_has_no_negative_margin_top_at_any_breakpoint_and_is_not_offset() -> None:
+    rules = parse_css(THEME_CSS.read_text(encoding="utf-8"))
+    plaque = [r for r in rules if any(s.startswith(".site-header.plaque") and " " not in s for s in r.selectors)]
+    assert plaque, "the plaque rules are found"
+    assert any(r.stack for r in plaque), "the narrow-screen rules are read too"
+    for rule in plaque:
+        top = rule.decls.get("margin-top")
+        if top is None and "margin" in rule.decls:
+            top = rule.decls["margin"].split()[0]
+        if top is not None:
+            assert not top.strip().startswith("-"), (rule.selectors, rule.stack, top)
+        for prop in ("top", "bottom", "transform", "translate", "inset", "margin-block-start"):
+            assert prop not in rule.decls, (rule.selectors, prop)
+        assert rule.decls.get("position", "relative") in ("relative", "static")
+    # The standalone figures plaque and the hero boxes carry no negative margin in any media query either.
+    for rule in rules:
+        if any(s in (".hero", ".hero-scene", ".crypt-banner", ".hero-art", ".hero-plaque", ".site-header", ".site-header .hero-plaque") for s in rule.selectors):
+            for prop, value in rule.decls.items():
+                if prop.startswith("margin"):
+                    assert "-" not in re.sub(r"[a-z]-[a-z]", "", value), (rule.selectors, prop, value)
+
+
+# Feature: crypt-dashboard, Property 130: The plaque does not overlap the art
+def test_the_header_follows_the_art_in_the_page_and_the_art_box_lets_nothing_overlap_it() -> None:
+    root, _ = page_dom()
+    hero = [n for n in root.descendants() if n.tag == "div" and "hero" in n.classes][0]
+    scene, header = hero.elements()[0], by_id(root, "site-header")
+    assert "hero-scene" in scene.classes and header.parent is hero and hero.elements().index(scene) < hero.elements().index(header)
+    banner = [c for c in scene.elements() if "crypt-banner" in c.classes][0]
+    assert banner.attrs.get("aria-hidden") == "true" and header not in list(scene.descendants())
+    css = css_text()
+    base = css[: css.index(MOTION_GUARD)]
+    # The art box is sized by variables, clips its content and has no rule that moves later content up into it.
+    banner_css = " ".join(css_bodies(".crypt-banner", True))
+    assert "height: calc(var(--art-h) + var(--sky-h))" in banner_css and "overflow: hidden" in banner_css
+    art_css = " ".join(css_bodies(".hero-art", True))
+    assert "position: absolute" in art_css and "bottom: 0" in art_css and "height: var(--art-h)" in art_css
+    assert not re.search(r"\.(?:hero-scene|hero|crypt-banner)\s*\{[^}]*margin-bottom:\s*-", base)
+    # No rule pulls the plaque or any figure up by a negative margin anywhere in the style sheet.
+    assert not re.search(r"margin(?:-top)?:\s*-[0-9.]+(?:rem|px)[^;]*;", " ".join(b for sel in (".hero-plaque", ".site-header.plaque") for b in css_bodies(sel)))
+
+
+# Feature: crypt-dashboard, Property 131: The costume is decorative, complete and inert
+# **Validates: Requirements 30.6, 30.7, 30.8, 30.9**
+def test_the_art_has_headstones_of_several_shapes_and_lit_candles_with_a_glow_and_no_text() -> None:
+    page = INDEX_HTML.read_text(encoding="utf-8")
+    art = re.search(r'<svg class="hero-art".*?</svg>', page, re.DOTALL).group(0)  # type: ignore[union-attr]
+    head = art.split(">", 1)[0]
+    assert 'viewBox="-300 0 1200 340"' in head and 'aria-hidden="true"' in head and 'focusable="false"' in head
+    stones = re.findall(r'<path class="hero-stone" d="([^"]+)"', art)
+    assert len(stones) >= 4
+    shapes = {tuple(sorted(set(re.findall(r"[A-Za-z]", d)) - {"M", "Z", "V"})) for d in stones}
+    assert len(shapes) >= 2, "at least two headstone shapes"
+    candles = re.findall(r'<g class="hero-candle">(.*?)</g>', art, re.DOTALL)
+    assert len(candles) >= 4
+    for candle in candles:
+        assert 'class="hero-wax"' in candle and 'class="hero-wick"' in candle and 'class="hero-flame' in candle
+        assert 'fill="url(#hero-glow)"' in candle and 'class="hero-glow"' in candle
+    assert '<radialGradient id="hero-glow"' in art
+    for forbidden in ("<text", "<title", "<desc", "<use", "href", "<image", "style=", "xmlns", "<script", "data:"):
+        assert forbidden not in art, forbidden
+    assert re.sub(r"<[^>]*>", "", art).strip() == ""
+
+
+# Feature: crypt-dashboard, Property 131: The costume is decorative, complete and inert
+def test_the_wordmark_and_tagline_are_real_text_slots_outside_the_hidden_art_and_hold_no_copy() -> None:
+    root, _ = page_dom()
+    title = [n for n in root.descendants() if n.tag == "div" and "hero-title" in n.classes]
+    assert len(title) == 1
+    banner = [n for n in root.descendants() if "crypt-banner" in n.classes][0]
+    assert title[0] not in banner.ancestors() and title[0] not in list(banner.descendants())
+    assert [c.id for c in title[0].elements()] == ["brand-line", "hero-tagline"]
+    for element_id in ("brand-line", "hero-tagline"):
+        node = by_id(root, element_id)
+        assert node.tag == "p" and node.has("hidden") and node.text().strip() == "" and "aria-hidden" not in node.attrs
+        assert not any("aria-hidden" in a.attrs for a in node.ancestors())
+    assert "wordmark" in by_id(root, "brand-line").classes
+    # The words come from the data: no static asset holds the tagline or the old or new headline.
+    for text in (INDEX_HTML.read_text(encoding="utf-8"), css_text(), *(read_asset(f"js/{n}") for n in (*JS_MODULES, "terms.js", "story.js"))):
+        assert "haunted crypt for" not in text and "brought it back" not in text
+
+
+# Feature: crypt-dashboard, Property 131: The costume is decorative, complete and inert
+def test_flame_and_glow_motion_is_inside_the_guard_and_the_static_look_is_complete() -> None:
+    css = css_text()
+    before, inside = css[: css.index(MOTION_GUARD)], css[css.index(MOTION_GUARD) :]
+    for selector in (".hero-flame", ".hero-glow", ".story-candle.candle-current .story-flame", ".story::before", ".motif-candle::before"):
+        assert re.search(re.escape(selector) + r"\s*\{\s*animation:", inside), selector
+        assert not any("animation" in b for b in re.findall(re.escape(selector) + r"\s*\{([^{}]*)\}", before)), selector
+    for name in ("hero-flame-flicker", "hero-glow-pulse"):
+        assert f"@keyframes {name}" in inside and name not in before
+    for selector in (".hero-stone", ".hero-wax", ".hero-flame", ".hero-glow-in", ".hero-title", ".hero-tagline", ".story-candle", ".story-flame", ".story-wax", ".motif-ghost", ".motif-candle", ".story-motif"):
+        assert re.search(re.escape(selector) + r"\s*(?:,[^{}]*)?\{", before), f"{selector} has no base style"
+    assert unguarded_motion(parse_css(THEME_CSS.read_text(encoding="utf-8"))) == []
+
+
+# Feature: crypt-dashboard, Property 132: The costume and story pairs meet contrast
+# **Validates: Requirements 30.7, 30.12, 30.19**
+HERO_TEXT_PAIRS = {
+    ("--engraved-text", "--sky-night"): "the wordmark on the lightest night sky",
+    ("--parchment-muted", "--sky-night"): "the tagline on the lightest night sky",
+    ("--parchment-muted", "--stone-bg"): "the figures caption on the page stone",
+}
+NEW_TOKENS = {"--sky-night"}
+
+
+def test_wordmark_tagline_and_caption_pairs_meet_4_5_to_1_and_the_sky_token_is_the_gradient_stop() -> None:
+    tokens = color_tokens()
+    assert NEW_TOKENS <= set(tokens)
+    for (fg, bg), use in HERO_TEXT_PAIRS.items():
+        assert ratio_of(tokens, fg, bg) >= TEXT_MIN, (use, ratio_of(tokens, fg, bg))
+    # The pairs in the table are the ones the rules use.
+    assert "color: var(--engraved-text)" in " ".join(css_bodies(".hero-title .brand-line", True))
+    assert "color: var(--parchment-muted)" in " ".join(css_bodies(".hero-tagline", True))
+    assert "color: var(--parchment-muted)" in " ".join(css_bodies(".hero-caption", True))
+    assert "var(--sky-night)" in " ".join(css_bodies(".crypt-banner", True))
+    # The sky color is a brighter bound than every gradient stop the title can sit on (the top 40 percent).
+    lightest_under_title = (0x0F, 0x16, 0x30)
+    assert luminance(lightest_under_title) <= luminance(tokens["--sky-night"])
+    # No other new :root color was added without a row in this table.
+    root_hex = set(palette())
+    known_before = {"--stone-bg", "--stone-slab", "--stone-raised", "--stone-well", "--stone-edge", "--stone-edge-dim", "--parchment-text", "--parchment-muted", "--candle-protected", "--candle-partial", "--candle-out", "--candle-unlit", "--blood-red", "--stone-slab-red", "--focus-ring", "--on-accent", "--engraved-text", "--engraved-recess"}
+    assert root_hex - known_before == NEW_TOKENS
+
+
+# Feature: crypt-dashboard, Property 132: The costume and story pairs meet contrast
+def test_requirement_30_rules_color_only_through_tokens() -> None:
+    css = THEME_CSS.read_text(encoding="utf-8")
+    start = css.index("/* Requirement 30: hero costume")
+    end = css.index("/* High contrast and forced colors")
+    for rule in parse_css(css[start:end]):
+        for prop in ("color", "fill", "stroke", "stop-color", "border", "outline"):
+            value = rule.decls.get(prop)
+            if value is not None:
+                assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(", value), (rule.selectors, prop, value)
+                assert all(t in color_tokens() for t in _VAR.findall(value)), (rule.selectors, value)
+
+
+# Feature: crypt-dashboard, Property 135: The story keeps its behavior and gains a candle row
+# **Validates: Requirements 30.15 to 30.19**
+def test_the_story_card_is_an_arched_tablet_with_a_hidden_empty_candle_row_and_a_motif() -> None:
+    root, _ = page_dom()
+    story = by_id(root, "story")
+    candles = by_id(root, "story-candles")
+    assert candles.parent is story and story.elements()[0] is candles
+    assert candles.attrs.get("aria-hidden") == "true" and candles.elements() == [] and candles.text().strip() == ""
+    motif = [n for n in story.descendants() if "story-motif" in n.classes]
+    assert len(motif) == 1 and motif[0].attrs.get("aria-hidden") == "true" and motif[0].text().strip() == ""
+    assert by_id(root, "story-replay-button") in list(motif[0].parent.descendants()), "the motif is beside the replay button"
+    story_css = " ".join(css_bodies(".story", True))
+    match = re.search(r"border-radius:\s*([0-9.]+)rem ([0-9.]+)rem ([0-9.]+)rem ([0-9.]+)rem / ([0-9.]+)rem", story_css)
+    assert match and float(match.group(1)) >= 8 and float(match.group(5)) >= 4, "an arched top"
+    assert "var(--stone-slab)" in story_css, "the text stays on solid stone"
+    assert re.search(r"\.story::before\s*\{[^}]*pointer-events:\s*none", css_text()), "the fog is inert"
+    # The motion of the fog and of the lit candle is in the guard only, and the focus ring of the buttons is untouched.
+    assert ".story-candles" in css_text() and "pointer-events: none" in " ".join(css_bodies(".story-candles", True))
+
+
+# Feature: crypt-dashboard, Property 135: The story keeps its behavior and gains a candle row
+@needs_node
+def test_node_story_candles_follow_the_step_and_hold_no_text() -> None:
+    scenario = r"""
+El = sandbox.document.createElement("div").constructor;
+El.prototype.focus = function () {}; El.prototype.scrollIntoView = function () {};
+El.prototype.querySelectorAll = function () { return []; }; document.querySelectorAll = () => [];
+sandbox.matchMedia = () => ({ matches: true });
+sandbox.MutationObserver = class { observe() {} disconnect() {} };
+vm.runInContext(fs.readFileSync(path.join(JS, "story.js"), "utf8"), sandbox, { filename: "story.js" });
+const steps = [1, 2, 3, 4, 5, 6].map((n) => ({ key: "k" + n, heading: [{ t: "H" + n }], paragraphs: [[{ t: "p" }]] }));
+R.story.init({ steps: steps, finish_label: "Finish" });
+const row = document.getElementById("story-candles");
+const states = () => row.childNodes.map((c) => c.className.split(" ")[1]);
+const seen = [];
+[2, 0, 5].forEach((i) => { R.story.go(i); seen.push(states()); });
+result = { seen: seen, count: row.childNodes.length, counter: document.getElementById("story-counter").textContent,
+  parts: row.childNodes[0].childNodes.map((k) => k.className), text: row.textContent };
+"""
+    out = run_node(scenario)
+    assert out["count"] == 6 and out["text"] == "" and out["parts"] == ["story-flame", "story-wax"]
+    assert out["seen"][0] == ["candle-past", "candle-past", "candle-current", "candle-next", "candle-next", "candle-next"]
+    assert out["seen"][1] == ["candle-current"] + ["candle-next"] * 5
+    assert out["seen"][2] == ["candle-past"] * 5 + ["candle-current"]
+    assert out["counter"] == "Step 6 of 6", "the real counter text is unchanged"
+    for states in out["seen"]:
+        assert states.count("candle-current") == 1
+
+
+# Feature: crypt-dashboard, Property 135: The story keeps its behavior and gains a candle row
+def test_story_js_draws_the_candles_without_new_apis_and_keeps_its_counter_and_focus_code() -> None:
+    render = function_body("story.js", "render")
+    assert "renderCandles(all.length);" in render and 'heading.focus({ preventScroll: true });' in render
+    assert 'byId("story-counter").textContent = "Step " + (index + 1) + " of " + all.length;' in render
+    body = function_body("story.js", "renderCandles")
+    assert "textContent" not in body and "innerHTML" not in body and "createTextNode" not in body
+
+
+# Feature: crypt-dashboard, Property 133: The caption is derived from data and checked against the results table
+# **Validates: Requirements 30.21, 30.22**
+@needs_node
+def test_node_wordmark_tagline_and_caption_show_in_export_mode_only() -> None:
+    intro = {"brand": "Reliquary", "tagline": "A tagline for the test.", "heading": "H", "subline": "S", "recorded_on": "R", "try_label": "Try"}
+    data = {"intro": intro, "hero_caption": "Counted from the 3 recorded trials on this page (test).", "how_it_works": None, "story": None}
+    scenario = """
+const list = payload;
+R.render.renderGuide(list, "export");
+const e = ["brand-line", "hero-tagline", "hero-caption"].map((id) => [document.getElementById(id).textContent, document.getElementById(id).hidden]);
+for (const id of ["brand-line", "hero-tagline", "hero-caption"]) { const n = document.getElementById(id); n.textContent = ""; n.hidden = true; }
+R.render.renderGuide(list, "live");
+const l = ["brand-line", "hero-tagline", "hero-caption"].map((id) => [document.getElementById(id).textContent, document.getElementById(id).hidden]);
+R.render.renderGuide({ intro: list.intro }, "export");
+const n = document.getElementById("hero-caption");
+result = { e: e, l: l, none: [n.textContent, n.hidden] };
+"""
+    out = run_node(scenario, data)
+    assert out["e"] == [["Reliquary", False], ["A tagline for the test.", False], [data["hero_caption"], False]]
+    assert out["l"] == [["", True], ["", True], ["", True]], "live mode shows none of the three"
+    assert out["none"] == ["", True], "no hero_caption in the data means no caption and no invented text"
+
+
+# Feature: crypt-dashboard, Property 133: The caption is derived from data and checked against the results table
+def test_the_caption_sits_directly_under_the_figures_inside_the_figures_plaque() -> None:
+    root, _ = page_dom()
+    plaque = by_id(root, "hero-plaque")
+    caption = by_id(root, "hero-caption")
+    kids = plaque.elements()
+    assert caption.parent is plaque and caption.tag == "p" and caption.has("hidden") and caption.text().strip() == ""
+    assert kids.index(caption) == kids.index(by_id(root, "hero-figures")) + 1
+    assert strip_js_comments(read_asset("js/render.js")).count('showText("hero-caption", data.hero_caption);') == 1
