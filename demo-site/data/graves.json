@@ -1,5 +1,5 @@
 {
-  "export_time": "2026-12-04T14:03:33Z",
+  "export_time": "2026-12-04T14:36:07Z",
   "redacted": true,
   "banner_text": "Read-only replay of real recorded trials. Nothing runs or restores in your browser.",
   "skipped_count": 0,
@@ -616,7 +616,7 @@
     "event_id": "20261201T003538165344669Z-faebf0f7",
     "tag": "Story grave",
     "file_count": 3,
-    "walk_text": "A 6 step walk through one real recovery.",
+    "walk_text": "Six steps through one real recovery.",
     "finish_label": "Finish",
     "steps": [
       {
@@ -730,7 +730,7 @@
         "key": "result",
         "heading": [
           {
-            "t": "Result and honesty"
+            "t": "The result"
           }
         ],
         "paragraphs": [

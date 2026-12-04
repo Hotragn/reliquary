@@ -216,7 +216,7 @@ HONEST_STATEMENT = "Tested on kiro-cli 3.8.0 (V3) on Linux only"
 
 | Outcome | Outcome_Reason | Label |
 |---|---|---|
-| `restored_verified` (predicted) | — | "Can be raised" |
+| `restored_verified` (predicted) | n/a | "Can be raised" |
 | `refused_exists` | any | "Refused: a file already exists at the target" |
 | any | `blob_missing` | "Cannot be raised: stored copy is missing" |
 | any | `outside_workspace` | "Refused: target is outside the recorded workspace" |
