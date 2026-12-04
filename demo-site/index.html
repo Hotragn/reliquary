@@ -1,233 +1,4 @@
 <!DOCTYPE html>
-<!--
-DOM CONTRACT for js/api.js, js/data.js, js/render.js and js/app.js.
-Keep this block aligned with the static front end section of design.md.
-No inline script, no inline style, no external URLs. Asset paths are
-relative: the Crypt_Server serves this page at "/" and the assets under
-"/static/", so the links below start with "static/". An Export_Site must
-therefore keep the assets under a "static/" folder next to index.html.
-
-CONFIG
-  script#reliquary-config (type application/json): the Crypt_Server replaces
-  the text __RELIQUARY_CONFIG__ with {"mode":"live","session_token":"...",
-  "api_base":"/api"}. In an Export_Site the placeholder stays or the exporter
-  writes {"mode":"export","data_base":"data"}. If the text is not valid JSON
-  or is still the placeholder, app.js treats the page as export mode and
-  reads data/graves.json and data/graves/ID.json.
-  body[data-mode]: app.js sets "live" or "export" once at startup.
-
-STATIC LANDMARKS AND TEXT (do not rebuild, only show or hide)
-  a.skip-link                 skip to main content
-  header#site-header          banner and Intro_Plaque, inside div.hero; contains h1#app-title,
-                              p#app-intro, the figures and the legend
-  div.hero                    graveyard hero, inside div.shell below the export
-                              banner. Holds div.crypt-banner and header#site-header:
-  div.crypt-banner [aria-hidden]  decorative night sky: span.hero-stars, span.banner-moon,
-                              span.hero-fog (top, mid, low) and an inline svg.hero-art
-                              (wrought-iron gate, pillars, trees, tombstones). No text.
-  section#hero-plaque [hidden] role region, aria-label "Summary of recorded commands",
-                              the stone plaque hung on the gate. ul#hero-figures holds
-                              four li.hero-figure (data-figure commands, files, raised,
-                              not-protected), each real text from hero.hero_text
-                              (span.fig-num, span.fig-label). Shown only when the data
-                              has the four strings. li.fig-alarm for NOT PROTECTED
-                              above zero, li.fig-calm at zero.
-  details#legend              static candle legend, text for every Status, collapsed by
-                              default (no open attribute)
-  div#export-banner [hidden]  export mode only, the first element inside
-                              div.shell, above the moon header and the h1. It
-                              has no dismiss control and is never hidden once
-                              shown. p#export-banner-text holds banner_text from
-                              data/graves.json verbatim (a fixed fallback for an
-                              older export), one short line. The export time and the redaction
-                              statement are not in the banner: p#footer-export-meta in the page
-                              footer holds them (Requirement 28.3). Live mode never shows it.
-  div.fog [aria-hidden]       decorative fog layers behind the page, fixed,
-                              no text, no pointer events. First child of body
-                              after the sprite.
-  main#main (tabindex -1)     holds the two views below, only one visible
-  footer#site-footer          holds p#honest-statement (always visible)
-
-LIST VIEW  section#list-view
-  div.list-bar > h2#list-heading and form#filter-form (slim bar)
-  form#filter-form > select#status-filter (listen for change; also call
-      preventDefault on the form submit event, no inline handlers exist)
-      option values: "" (all), PROTECTED, PARTIAL, NOT_PROTECTED, NOTHING_AT_RISK
-  p#list-count (role status)  "shown N of total" text, empty when N equals total
-  p#loading [hidden]          loading text
-  p#list-empty [hidden]       static empty state, toggle hidden only
-  ul#grave-list               one li.grave per Grave
-  div#list-errors-wrap [hidden] > ul#list-errors: one li.unreadable per bad
-      Manifest, with span.unreadable-path and span.unreadable-reason
-  div#load-errors [hidden] role alert > ul#load-error-list: export mode, one
-      li per file that failed to load, naming the file
-
-DETAIL VIEW  section#detail-view [hidden]
-  nav#detail-nav > button#back-button
-  div#detail-vault.vault      the opened crypt, takes the Status class from render.js.
-                              div#vault-candles [aria-hidden] holds two span.vault-candle
-                              slots that render.js fills with candles. div.vault-frame
-                              (arched stone opening) holds span.vault-keystone [aria-hidden] and
-                              span#vault-arch-candle [aria-hidden] (header candle, render.js fills it),
-                              h2#detail-heading.vault-title (span.engraving with the short
-                              command and span.plain-term), p#detail-epitaph,
-                              div#detail-status and the file list. div.vault-steps [aria-hidden]
-                              is the threshold.
-  h2#detail-heading (tabindex -1, receives focus when the view opens)
-  p#detail-epitaph [hidden]   the epitaph line from view.py, engraved italic
-  div#detail-status           status panel: div.status-panel.STATUS_CLASS
-  dl#detail-meta              command, pattern ids, event id, time, workspace,
-                              git root, effective cwd
-  div#detail-warnings [hidden] manifest warnings, ul of li.warning
-  dl#detail-counts            candidates, captured, skipped counts
-  ul#captured-list            inside the vault: li.file-item.file-row per captured file with
-                              svg.glyph (role img, aria-label equal to the outcome text, use
-                              href glyph-KEY), div.file-main (code.file-path, span.file-meta,
-                              code.digest short form with the full digest in title) and
-                              span.glyph-text (the outcome text) with class glyph-KEY. KEY is
-                              glyph with dashes: can-raise, refused-exists, not-captured,
-                              restored-verified, restored-not-verified, failed, unknown.
-  ul#skipped-list             li.file-item per skipped file
-  p#skipped-empty [hidden]    optional empty text
-  ul#recoverability-list      li.file-item per previewed file
-  p#can-raise-count           "N files can be raised" text
-  button#raise-button         the Raise control (type button); set disabled and
-                              aria-disabled when there are zero captured files
-                              or in export mode
-  p#raise-note                text explaining a disabled Raise control
-  p#head-note-export [hidden] export mode only: head_note_export from the data
-  div#restore-records         one div.restore-record per Restore_Record
-  p#restore-empty [hidden]    "no restore has been recorded" text
-  p#ignored-files-note        static text, always visible
-
-RAISE DIALOG  dialog#raise-dialog (opened with showModal). render.js gives it the Status class of
-                              the Grave. div.dialog-head holds span#raise-candle [aria-hidden]
-                              (decorative candle), h2#raise-dialog-title.dialog-title (engraved,
-                              span.engraving and span.plain-term) and div#raise-grave-status (chip).
-  p#raise-dialog-desc
-  p#raise-overwrite-note      replace textContent with the view text
-  p#raise-counts              restorable and refused counts
-  div#raise-head-block [hidden]  p#raise-head-explanation holds head_explanation
-                              verbatim, shown only when the data has it. Text
-                              only: the crypt has no overwrite or replace control.
-  ul#raise-entries            li.raise-entry per file, data-path on the li,
-                              an input type checkbox (checked when the entry
-                              is in default_selected) with a label, plus
-                              span.recover-label and span.outcome-reason
-  p#raise-nothing [hidden]    "nothing would be restored" text, toggle hidden
-  p#raise-status              in flight text, role status
-  div#raise-warnings [hidden] ul of li.warning (recorded false, hash mismatch)
-  div#raise-ghost-slot [hidden] aria-hidden  decorative and text free, inside the dialog so it is
-                              in the top layer above the backdrop. render.js puts span.ghost here
-                              as soon as a Raise result with response.ghost true is shown, and
-                              removes it again (when the rise ends, on a timer, or on Close).
-  ul#raise-results [hidden]   per file results after a Raise, li.raise-result:
-                              div.result-path (span.file-path), then div.result-detail
-                              (span.outcome, span.outcome-reason, span.badge), then p.badge-note
-  button#raise-confirm        starts disabled; disabled while in flight; hidden when done
-  button#raise-close          Cancel; hidden when done
-  button#raise-done           Close, hidden until the Raise has finished, then the only action
-                              and the focus target; focus returns to #raise-button
-
-LIVE REGION
-  div#live-region (role status, aria-live polite, visually hidden): set
-  textContent to the Raise summary announcement.
-
-CLASSES USED WHEN BUILDING DOM (all styled in css/theme.css)
-  Status:  status-protected status-partial status-not-protected
-           status-nothing-at-risk (from the view model css_class). Put the class
-           on li.grave, div.status-panel and span.status-chip. Chip markup:
-           span.status-chip.STATUS_CLASS > svg.icon.status-icon > use, then
-           span.status-label with the exact label text. Icon id is
-           "icon-" plus the css_class without its "status-" prefix:
-           icon-protected, icon-partial, icon-not-protected,
-           icon-nothing-at-risk. Also put data-status on li.grave.
-  Time:    every timestamp is a time element built by js/time.js (class
-           local-time): local time plus zone abbreviation as text, the raw value
-           in datetime and title, and a visually hidden sentence with the raw
-           value. An unparsable value is shown as recorded (local-time-raw).
-  Candle:  span.grave-candle [aria-hidden] > span.candle-smoke, .candle-flame,
-           .candle-wick, .candle-wax. First child of li.grave and of
-           div.status-panel. Its look follows the Status class of the parent.
-  Epitaph: p.epitaph (engraved italic) from the epitaph field, per Grave card.
-  Card:    li.grave.stone-h1 to stone-h5 (data-event-id, data-status; the height
-           class is a hash of the Event_Id), div.grave-head holding the status chip,
-           h3.grave-title > a.grave-open.grave-command (href "#/grave/EVENT_ID", the
-           short command as text, title is the full command, aria-label has the
-           short command, the Status label and the full command), p.grave-event.digest
-           ("Event ID", small and muted), dl.grave-meta, div.meta-item, ul.pattern-ids >
-           li.pattern-id, ul.grave-counts > li.count > span.count-label and
-           span.count-value, p.candle-text, p.epitaph, and decorative aria-hidden
-           spans: span.grave-weeds, span.grave-fog and, for NOT_PROTECTED only,
-           span.grave-crack
-  Detail:  ul.reason-list > li.reason-item > span.reason-code and
-           span.reason-message, div.not-protected-notice, ul.file-list,
-           li.file-item, code.file-path, span.file-meta, code.digest,
-           span.skip-label, span.file-note (export stored copy label),
-           span.replaced-label (restore entry that replaced a file identical to
-           the last commit), span.head-label (comparison with the last commit),
-           p.statement (fixed statements), span.plain-term, .muted, .mono
-  Recover: span.recover-label with one of recover-can (can be raised),
-           recover-refused (refused_exists, outside_workspace),
-           recover-blocked (blob_missing, not_captured and anything else)
-  Badges:  span.badge.badge-verified, .badge-not-verified, .badge-not-restored
-           (chosen from verified true, false, null). Markup: svg.icon > use
-           with href icon-verified, icon-not-verified or icon-not-restored,
-           then span.badge-text with the exact badge text. Follow each badge
-           group with p.badge-note "SHA-256 verifies file bytes only".
-  Alerts:  div.alert (errors), li.warning or p.warning (warnings). Start
-           their text with a word such as "Error" or "Warning" so meaning
-           never depends on color.
-  Buttons: button.btn, plus .btn-primary for Raise and confirm.
-
-FIRST-TIME VISITOR GUIDE (task 15, Requirement 27). The copy comes from the Guide_Data of
-data/graves.json (written by view.py) and this file holds none of it. Every id below is hidden by
-default and shown by render.js only when the data has the part it feeds.
-  STRUCTURE CHANGE: header#site-header (class site-header plaque) now sits inside div.hero,
-  directly after div.crypt-banner, and is the Intro_Plaque: solid, drawn over the gate art.
-  section#hero-plaque (the four figures) sits inside it after the strip. details#legend and the
-  noscript stay in it.
-  INTRO PLAQUE (export mode only)
-    p#brand-line            brand line above the h1 (the kicker, "Reliquary")
-    h1#app-title            live mode keeps its static text, export mode sets intro.heading
-    p#app-intro             live text, hidden in export mode when the data has an intro
-    p#intro-subline         intro.subline
-    p#intro-recorded        intro.recorded_on
-    div#intro-actions > button#try-demo   a real button, shown only when story is not null
-                            and p#try-walk under it, the "N step walk" line from story.walk_text
-    ol#how-strip            one li.how-step per step: span.how-title and p.how-body
-  STORY  section#story (role region, aria-labelledby story-step-heading), first child of
-    section#list-view:
-    p#story-counter ("Step i of n"), button#story-close, h3#story-step-heading (tabindex -1),
-    div#story-body holding div#story-result (p#story-result-text, p#story-result-note),
-    div#story-text (paragraphs and the command), div#story-manifest (dl#story-parts,
-    ul#story-files), div#story-restore (dl#story-restore-facts, p#story-restore-note) and
-    div#story-replay (button#story-replay-button, p#story-replay-notice, div#story-ghost-slot
-    [aria-hidden], ol#story-replay-list, p#story-replay-done); then nav.story-nav with
-    button#story-back (hidden on step 1), button#story-next and button#story-finish (hidden until
-    the last step, where it replaces Next and moves focus to h2#glossary-heading, tabindex -1).
-    The blocks are shown one at a time by story.js.
-    li.grave.story-highlight with aria-current and span.story-tag marks the headstone.
-  SCOPE  div.list-count-row holds p#list-count (role status) and button#scope-toggle.
-  WORDS AND TERMS
-    section#glossary (aria-labelledby glossary-heading) > h2#glossary-heading and
-    dl#glossary-list: div.gloss-item > dt#gloss-term-KEY and dd#gloss-def-KEY, shown in both modes.
-    span[data-term="KEY"] marks a static Glossary_Term. terms.js turns it into
-    button.term-btn[type=button] with aria-describedby gloss-def-KEY and aria-expanded, only
-    outside a, button, summary, option, label and headings. span[data-gloss="KEY"] (headings) and
-    status chips and the NOT PROTECTED figure carry only title and aria-describedby, no control.
-    span#term-hint ("Definition available", visually hidden, in section#glossary) is named by every
-    control's aria-describedby. div#term-popover (hidden, aria-hidden) is the
-    last child of body, and terms.js moves it into an open dialog so it shows above the backdrop.
-  FOOTER  p#footer-source, p#footer-video, p#footer-export-meta (export time and redaction
-    statement, export mode only, plain text, no hyperlink), section#footer-install >
-    h2#footer-install-heading and ol#footer-install-list (li > code.cmd and span.cmd-note),
-    then p#honest-statement as before.
-
-Script order (all deferred): api.js, data.js, time.js, terms.js, render.js, story.js, app.js.
-
-HIDING: use the hidden attribute only. Never use inline style.
--->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -322,14 +93,21 @@ HIDING: use the hidden attribute only. Never use inline style.
     <p id="export-banner-text" class="export-banner-text">Static export, read only. Restoring files is disabled here.</p>
   </div>
 
-  <!-- Graveyard hero: a moonlit sky with a wrought-iron gate (decorative, aria-hidden, inline SVG, no external
-       asset) and, hung on the gate, a solid stone plaque with the four figures as real text. -->
+  <!-- Hero: decorative moonlit graveyard art, the sky wordmark, then the plaque below it. -->
   <div class="hero">
+    <div class="hero-scene">
     <div class="crypt-banner" aria-hidden="true">
       <span class="hero-stars"></span>
       <span class="banner-moon"></span>
       <span class="hero-fog hero-fog-top"></span>
-    <svg class="hero-art" viewBox="0 0 600 300" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
+    <svg class="hero-art" viewBox="-300 0 1200 340" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id="hero-glow" cx="50%" cy="50%" r="50%">
+          <stop class="hero-glow-in" offset="0" stop-opacity="0.65"/>
+          <stop class="hero-glow-in" offset="0.45" stop-opacity="0.22"/>
+          <stop class="hero-glow-in" offset="1" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
       <g fill="#131827" stroke="none">
         <path d="M0 266 C70 238 150 252 225 246 S370 234 450 246 S560 234 600 252 V272 H0Z"/>
         <path d="M24 266 V246.5 A6.5 6.5 0 0 1 37 246.5 V266Z"/>
@@ -339,6 +117,21 @@ HIDING: use the hidden attribute only. Never use inline style.
         <path d="M545 266 V239.5 A7.5 7.5 0 0 1 560 239.5 V266Z"/>
         <path d="M571 266 V252.0 A6.0 6.0 0 0 1 583 252.0 V266Z"/>
         <path d="M588 266 V232 M580 241 H596" stroke="#131827" stroke-width="4" fill="none"/>
+      </g>
+      <g fill="#131827" stroke="none">
+        <path d="M-300 262 C-240 244 -170 258 -100 248 S-30 254 0 252 V272 H-300Z"/>
+        <path d="M600 252 C650 236 720 254 790 244 S870 252 900 246 V272 H600Z"/>
+        <path d="M-280 266 V244.5 A6.5 6.5 0 0 1 -267 244.5 V266Z"/>
+        <path d="M-236 266 V240.5 A7.5 7.5 0 0 1 -221 240.5 V266Z"/>
+        <path d="M-190 266 V250 A6 6 0 0 1 -178 250 V266Z"/>
+        <path d="M-150 266 V238 M-158 247 H-142" stroke="#131827" stroke-width="4" fill="none"/>
+        <path d="M-70 266 V242.5 A6.5 6.5 0 0 1 -57 242.5 V266Z"/>
+        <path d="M-30 266 V248 A6 6 0 0 1 -18 248 V266Z"/>
+        <path d="M630 266 V246 A6 6 0 0 1 642 246 V266Z"/>
+        <path d="M676 266 V240.5 A7.5 7.5 0 0 1 691 240.5 V266Z"/>
+        <path d="M730 266 V236 M722 245 H738" stroke="#131827" stroke-width="4" fill="none"/>
+        <path d="M780 266 V248.5 A6.5 6.5 0 0 1 793 248.5 V266Z"/>
+        <path d="M840 266 V240.5 A7.5 7.5 0 0 1 855 240.5 V266Z"/>
       </g>
       <g fill="none" stroke="#131827" stroke-linecap="round">
         <path d="M8 268 C10 230 12 200 9 170 M10 205 C22 192 30 188 40 176 M10 190 C0 178 -4 172 -6 160 M11 222 C24 214 34 214 46 204 M9 178 C16 160 18 152 26 140" stroke-width="5"/>
@@ -485,14 +278,62 @@ HIDING: use the hidden attribute only. Never use inline style.
       </g>
       <path d="M296 190 v-5 a4 4 0 0 1 8 0 v5" fill="none" stroke="#05060a" stroke-width="2.6"/>
       <path d="M300 148 V250" stroke="#05060a" stroke-width="3.4"/>
-      <path d="M0 270 C80 264 160 272 300 268 S520 264 600 270 V300 H0Z" fill="#07080c"/>
-      <path d="M0 270 C80 264 160 272 300 268 S520 264 600 270" fill="none" stroke="#1a2030" stroke-width="1.5"/>
+      <path d="M-300 270 C-200 264 -80 272 80 268 S300 264 520 270 S800 266 900 270 V340 H-300Z" fill="#07080c"/>
+      <path d="M-300 270 C-200 264 -80 272 80 268 S300 264 520 270 S800 266 900 270" fill="none" stroke="#1a2030" stroke-width="1.5"/>
+      <g class="hero-stones">
+        <path class="hero-stone" d="M-277 338 V306 H-286 V296 H-277 V288 Q-277 284 -272 284 Q-267 284 -267 288 V296 H-258 V306 H-267 V338Z"/>
+        <path class="hero-stone" d="M-238 338 V305 A23 23 0 0 1 -192 305 V338Z"/>
+        <path class="hero-engrave" d="M-215 294 v11 M-219.5 298 h9"/>
+        <path class="hero-stone" d="M-135 338 V298 H-145 V288 H-135 V280 Q-135 276 -130 276 Q-125 276 -125 280 V288 H-115 V298 H-125 V338Z"/>
+        <path class="hero-stone" d="M-63 338 V304 L-45 288 L-27 304 V338Z"/>
+        <path class="hero-engrave" d="M-50 314 h10 M-50 320 h10"/>
+        <path class="hero-stone" d="M11 338 V305 A23 23 0 0 1 57 305 V338Z"/>
+        <path class="hero-engrave" d="M34 294 v11 M29.5 298 h9"/>
+        <path class="hero-stone" d="M109 338 V300 H99 V290 H109 V282 Q109 278 114 278 Q119 278 119 282 V290 H129 V300 H119 V338Z"/>
+        <path class="hero-stone" d="M180 338 V315 Q180 308 187 308 H213 Q220 308 220 315 V338Z"/>
+        <path class="hero-engrave" d="M192 318 h16"/>
+        <path class="hero-stone" d="M274 338 V319 Q274 312 281 312 H319 Q326 312 326 319 V338Z"/>
+        <path class="hero-engrave" d="M292 322 h16"/>
+        <path class="hero-stone" d="M392 338 V310 A20 20 0 0 1 432 310 V338Z"/>
+        <path class="hero-engrave" d="M412 302 v11 M407.5 306 h9"/>
+        <path class="hero-stone" d="M487 338 V304 H478 V294 H487 V286 Q487 282 492 282 Q497 282 497 286 V294 H506 V304 H497 V338Z"/>
+        <path class="hero-stone" d="M545 338 V303 A23 23 0 0 1 591 303 V338Z"/>
+        <path class="hero-engrave" d="M568 292 v11 M563.5 296 h9"/>
+        <path class="hero-stone" d="M634 338 V302 L652 286 L670 302 V338Z"/>
+        <path class="hero-engrave" d="M647 312 h10 M647 318 h10"/>
+        <path class="hero-stone" d="M717 338 V307 A23 23 0 0 1 763 307 V338Z"/>
+        <path class="hero-engrave" d="M740 296 v11 M735.5 300 h9"/>
+        <path class="hero-stone" d="M813 338 V300 H803 V290 H813 V282 Q813 278 818 278 Q823 278 823 282 V290 H833 V300 H823 V338Z"/>
+        <path class="hero-stone" d="M868 338 V306 A18 18 0 0 1 904 306 V338Z"/>
+        <path class="hero-engrave" d="M886 300 v11 M881.5 304 h9"/>
+      </g>
+      <g class="hero-candles">
+        <g class="hero-candle"><circle class="hero-glow" cx="-175" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="-179.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M-175 314 V312"/><path class="hero-flame hero-flame-1" d="M-175 297 C-170 304 -170.8 311 -175 311 C-179.2 311 -180 304 -175 297Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="-90" cy="296.7" r="34" fill="url(#hero-glow)"/><rect class="hero-wax" x="-95.5" y="306" width="11" height="30" rx="1.5"/><path class="hero-wick" d="M-90 306 V304"/><path class="hero-flame hero-flame-2" d="M-90 289 C-85 296 -85.8 303 -90 303 C-94.2 303 -95 296 -90 289Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="-8" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="-12.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M-8 314 V312"/><path class="hero-flame hero-flame-3" d="M-8 297 C-3 304 -3.8 311 -8 311 C-12.2 311 -13 304 -8 297Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="72" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="67.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M72 314 V312"/><path class="hero-flame hero-flame-1" d="M72 297 C77 304 76.2 311 72 311 C67.8 311 67 304 72 297Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="154" cy="296.7" r="34" fill="url(#hero-glow)"/><rect class="hero-wax" x="148.5" y="306" width="11" height="30" rx="1.5"/><path class="hero-wick" d="M154 306 V304"/><path class="hero-flame hero-flame-2" d="M154 289 C159 296 158.2 303 154 303 C149.8 303 149 296 154 289Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="236" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="231.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M236 314 V312"/><path class="hero-flame hero-flame-3" d="M236 297 C241 304 240.2 311 236 311 C231.8 311 231 304 236 297Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="262" cy="298.7" r="34" fill="url(#hero-glow)"/><rect class="hero-wax" x="256.5" y="308" width="11" height="30" rx="1.5"/><path class="hero-wick" d="M262 308 V306"/><path class="hero-flame hero-flame-1" d="M262 291 C267 298 266.2 305 262 305 C257.8 305 257 298 262 291Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="340" cy="306.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="335.5" y="316" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M340 316 V314"/><path class="hero-flame hero-flame-2" d="M340 299 C345 306 344.2 313 340 313 C335.8 313 335 306 340 299Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="370" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="365.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M370 314 V312"/><path class="hero-flame hero-flame-3" d="M370 297 C375 304 374.2 311 370 311 C365.8 311 365 304 370 297Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="448" cy="296.7" r="34" fill="url(#hero-glow)"/><rect class="hero-wax" x="442.5" y="306" width="11" height="30" rx="1.5"/><path class="hero-wick" d="M448 306 V304"/><path class="hero-flame hero-flame-1" d="M448 289 C453 296 452.2 303 448 303 C443.8 303 443 296 448 289Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="530" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="525.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M530 314 V312"/><path class="hero-flame hero-flame-2" d="M530 297 C535 304 534.2 311 530 311 C525.8 311 525 304 530 297Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="612" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="607.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M612 314 V312"/><path class="hero-flame hero-flame-3" d="M612 297 C617 304 616.2 311 612 311 C607.8 311 607 304 612 297Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="694" cy="296.7" r="34" fill="url(#hero-glow)"/><rect class="hero-wax" x="688.5" y="306" width="11" height="30" rx="1.5"/><path class="hero-wick" d="M694 306 V304"/><path class="hero-flame hero-flame-1" d="M694 289 C699 296 698.2 303 694 303 C689.8 303 689 296 694 289Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="782" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="777.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M782 314 V312"/><path class="hero-flame hero-flame-2" d="M782 297 C787 304 786.2 311 782 311 C777.8 311 777 304 782 297Z"/></g>
+        <g class="hero-candle"><circle class="hero-glow" cx="856" cy="304.7" r="28" fill="url(#hero-glow)"/><rect class="hero-wax" x="851.5" y="314" width="9" height="22" rx="1.5"/><path class="hero-wick" d="M856 314 V312"/><path class="hero-flame hero-flame-3" d="M856 297 C861 304 860.2 311 856 311 C851.8 311 851 304 856 297Z"/></g>
+      </g>
     </svg>
       <span class="hero-fog hero-fog-low"></span>
       <span class="hero-fog hero-fog-mid"></span>
     </div>
+    <div class="hero-title">
+      <p id="brand-line" class="brand-line wordmark" hidden></p>
+      <p id="hero-tagline" class="hero-tagline" hidden></p>
+    </div>
+    </div>
     <header id="site-header" class="site-header plaque">
-      <p id="brand-line" class="brand-line" hidden></p>
       <h1 id="app-title">Reliquary <span class="title-crypt">Crypt</span> <span class="plain-term">(recorded commands)</span></h1>
       <p id="app-intro" class="intro">Each <strong><span data-term="grave">Grave</span></strong> <span class="plain-term">(destructive command)</span> below is a shell command the <span data-term="hook">hook</span> recorded. A <strong><span data-term="raise">Raise</span></strong> <span class="plain-term">(restore files)</span> brings back captured files and never overwrites an existing file.</p>
       <p id="intro-subline" class="intro-subline" hidden></p>
@@ -504,6 +345,7 @@ HIDING: use the hidden attribute only. Never use inline style.
       <ol id="how-strip" class="how-strip plain-list" hidden></ol>
       <section id="hero-plaque" class="hero-plaque" role="region" aria-label="Summary of recorded commands" hidden>
         <ul id="hero-figures" class="hero-figures plain-list"></ul>
+        <p id="hero-caption" class="hero-caption" hidden></p>
       </section>
       <details id="legend" class="legend">
         <summary>What the candle means</summary>
@@ -534,6 +376,7 @@ HIDING: use the hidden attribute only. Never use inline style.
 
     <section id="list-view" class="view" aria-labelledby="list-heading">
       <section id="story" class="story" role="region" aria-labelledby="story-step-heading" hidden>
+        <div id="story-candles" class="story-candles" aria-hidden="true"></div>
         <div class="story-bar">
           <p id="story-counter" class="story-counter"></p>
           <button id="story-close" type="button" class="btn">Close</button>
@@ -554,7 +397,7 @@ HIDING: use the hidden attribute only. Never use inline style.
             <p id="story-restore-note" class="story-text"></p>
           </div>
           <div id="story-replay" class="story-block" hidden>
-            <p class="story-replay-actions"><button id="story-replay-button" type="button" class="btn btn-primary"></button></p>
+            <p class="story-replay-actions"><button id="story-replay-button" type="button" class="btn btn-primary"></button><span class="story-motif" aria-hidden="true"><span class="motif-ghost"></span><span class="motif-candle"></span></span></p>
             <p id="story-replay-notice" class="story-notice"></p>
             <div id="story-ghost-slot" class="story-ghost-slot" aria-hidden="true" hidden></div>
             <ol id="story-replay-list" class="story-replay-list plain-list"></ol>
@@ -608,8 +451,7 @@ HIDING: use the hidden attribute only. Never use inline style.
         <button id="back-button" type="button" class="btn">Back to the list</button>
       </nav>
 
-      <!-- The opened crypt: a stone vault with an arched opening, candles beside it and steps below. The
-           file list of the Grave stands inside it. Only the candles, keystone and steps are decorative. -->
+      <!-- The opened crypt: a stone vault holding the file list of the Grave. -->
       <div id="detail-vault" class="vault">
         <div id="vault-candles" class="vault-candles" aria-hidden="true">
           <span class="vault-candle vault-candle-left"></span>

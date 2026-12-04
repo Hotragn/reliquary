@@ -943,6 +943,7 @@
   function renderIntro(intro, story) {
     if (!isObject(intro)) return;
     showText("brand-line", intro.brand);
+    showText("hero-tagline", intro.tagline);
     if (isText(intro.heading)) {
       byId("app-title").textContent = intro.heading;
       byId("app-intro").hidden = true;
@@ -1025,6 +1026,7 @@
     renderGlossary(data.glossary);
     if (mode === "export") {
       renderIntro(data.intro, data.story);
+      showText("hero-caption", data.hero_caption);
       renderStrip(data.how_it_works);
       renderFooter(data.footer, data);
     }

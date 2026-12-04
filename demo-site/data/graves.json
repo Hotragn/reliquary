@@ -1,5 +1,5 @@
 {
-  "export_time": "2026-12-04T09:11:01Z",
+  "export_time": "2026-12-04T14:03:33Z",
   "redacted": true,
   "banner_text": "Read-only replay of real recorded trials. Nothing runs or restores in your browser.",
   "skipped_count": 0,
@@ -524,7 +524,8 @@
   },
   "intro": {
     "brand": "Reliquary",
-    "heading": "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.",
+    "heading": "Your AI agent ran git reset --hard on work no commit held. Reliquary brought it back, verified.",
+    "tagline": "A haunted crypt for the files your AI agent lost.",
     "subline": "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials.",
     "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
     "try_label": "Try the demo"
@@ -535,7 +536,7 @@
         "n": 1,
         "title_runs": [
           {
-            "t": "1. An agent runs a destructive command"
+            "t": "1. A destructive command runs"
           }
         ],
         "runs": [
@@ -915,6 +916,7 @@
     "show_all_label": "Show all 16 graves",
     "show_story_label": "Show only the story grave"
   },
+  "hero_caption": "Counted from the 16 recorded trials on this page (runs clean2 and reset4 in eval/RESULTS.md). Earlier runs, including 11 git reset --hard trials that did not restore, are in the same table.",
   "footer": {
     "source": "Source: GitHub, Hotragn/reliquary",
     "video": "Demo video: link added at submission",

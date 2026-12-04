@@ -6,6 +6,9 @@
  * step counter. It sends no request, and it writes no file, cookie or browser storage: the replay
  * only shows data that is already loaded.
  *
+ * The candle row (div#story-candles) is decoration only: one candle per step, lit for the current
+ * step, lit dim for earlier steps and unlit for later ones (Requirement 30.16).
+ *
  * State: index (the step number, or a negative value when closed), replay (idle, running, done)
  * and timers. Transitions: start, next, back, close, finish, replay. Back is hidden on the first
  * step. On the last step Finish takes the place of Next, closes the Story and moves focus to the
@@ -395,6 +398,27 @@
     if (useFinish) finish.textContent = data.finish_label;
   }
 
+  /* Decorative progress (Requirement 30.16): one candle per step, lit for the current step, lit dim
+     for earlier steps and unlit for later ones. The row is aria-hidden and holds no text, so the
+     counter text stays the only statement of progress. */
+  function renderCandles(count) {
+    var row = byId("story-candles");
+    if (!row) return;
+    if (row.childNodes.length !== count) {
+      clear(row);
+      for (var n = 0; n < count; n += 1) {
+        var candle = el("span", "story-candle");
+        candle.appendChild(el("span", "story-flame"));
+        candle.appendChild(el("span", "story-wax"));
+        row.appendChild(candle);
+      }
+    }
+    Array.prototype.forEach.call(row.childNodes, function (candle, place) {
+      var state = place === index ? "candle-current" : place < index ? "candle-past" : "candle-next";
+      candle.className = "story-candle " + state;
+    });
+  }
+
   function render() {
     var all = steps();
     var step = all[index];
@@ -402,6 +426,7 @@
     clear(heading);
     runsInto(heading, step.heading);
     byId("story-counter").textContent = "Step " + (index + 1) + " of " + all.length;
+    renderCandles(all.length);
 
     var body = byId("story-text");
     clear(body);
