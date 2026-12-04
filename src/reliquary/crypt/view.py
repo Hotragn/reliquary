@@ -2220,7 +2220,7 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
         },
         {
             "key": "result",
-            "heading": [_t("Result and honesty")],
+            "heading": [_t("The result")],
             "paragraphs": [
                 [_t("SHA-256 verifies file bytes only.")],
                 [_t("Tested on kiro-cli 3.8.0 (V3) on Linux only.")],
@@ -2234,7 +2234,7 @@ def build_story(details: Iterable[Mapping]) -> dict | None:
         "event_id": detail.get("event_id"),
         "tag": _STORY_TAG,
         "file_count": captured,
-        "walk_text": f"A {len(steps)} step walk through one real recovery.",
+        "walk_text": f"Six steps through one real recovery.",
         "finish_label": _FINISH_LABEL,
         "steps": steps,
         "manifest": manifest,

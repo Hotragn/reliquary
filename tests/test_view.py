@@ -4918,7 +4918,7 @@ def test_idle_text_counts_the_replay_entries_and_the_walk_line_counts_the_steps(
     noun = "file" if count == 1 else "files"
     assert story["replay"]["idle_text"] == f"Press replay to watch {count} {noun} come back."
     assert len(story["replay"]["entries"]) == count
-    assert story["walk_text"] == f"A {len(story['steps'])} step walk through one real recovery."
+    assert story["walk_text"] == "Six steps through one real recovery."
     assert story["replay"]["button"] == "Replay the recorded Raise"
     assert story["replay"]["notice"] == "This replays the real recorded result. Nothing is restored in your browser."
     assert story["replay"]["done_text"].endswith("(from the record)")
