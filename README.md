@@ -12,7 +12,7 @@ A verified undo layer for AI coding agents.
 
 Live demo: [reliquary-crypt.web.app](https://reliquary-crypt.web.app) | [How Kiro built it](#how-kiro-built-it) | [Methodology](#methodology) | [Results](#results)
 
-Demo video: VIDEO_URL
+Demo video: [Reliquary on YouTube](https://youtu.be/IjWvKvG3tJk)
 
 <p align="center">
   <a href="https://reliquary-crypt.web.app"><img src="docs/img/08-export-hero-guide.png" alt="The hosted, read-only crypt: a moonlit cemetery gate, the headline 'Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.', a Try the demo button and a three-step strip" width="860"></a>
