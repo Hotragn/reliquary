@@ -1295,7 +1295,8 @@ def test_graves_json_carries_the_guide_data_built_from_the_exported_graves(tmp_p
         story = view.build_story(details)
         assert listing["story"] == story
         assert listing["scope"] == view.scope_view(details, story)
-        assert set(listing) >= {"intro", "how_it_works", "story", "scope", "glossary", "footer", "hero", "banner_text"}
+        assert listing["hero_caption"] == (view.hero_caption(len(details)) if details else None)
+        assert set(listing) >= {"intro", "how_it_works", "story", "scope", "hero_caption", "glossary", "footer", "hero", "banner_text"}
 
         if story is None:
             assert listing["story"] is None and listing["scope"] is None
@@ -1312,7 +1313,7 @@ def test_graves_json_carries_the_guide_data_built_from_the_exported_graves(tmp_p
         live = view.to_grave_list(manifests, None, view.MAX_LIMIT)
         assert live["glossary"] == listing["glossary"]
         assert live["glossary"] is view.glossary_view()
-        for key in ("story", "scope", "intro", "how_it_works", "footer"):
+        for key in ("story", "scope", "intro", "how_it_works", "footer", "hero_caption"):
             assert key not in live
 
 
@@ -1611,3 +1612,54 @@ def test_export_carries_the_short_banner_and_the_footer_labels(tmp_path, capsys)
     assert footer["redaction_words"]["not_applied"] == "not applied"
     assert listing["glossary"]["hint"] == "Definition available"
     assert listing["export_time"] and listing["redacted"] is True
+
+
+# ---------------------------------------------------------------------------
+# Requirement 30: the exported page is clean, and the caption is in the data
+# ---------------------------------------------------------------------------
+
+
+# Feature: crypt-dashboard, Property 134: The page is clean
+# **Validates: Requirements 30.23, 30.25**
+def test_strip_long_comments_removes_multi_line_comments_and_keeps_everything_else():
+    page = (
+        "<!DOCTYPE html>\n<!--\nlong\ncontract\n-->\n<html>\n  <!-- one line stays -->\n"
+        "  <!--\n  indented\n  long one\n  -->\n<body><p>a <!-- two\nlines --> b</p></body>\n</html>\n"
+    )
+    out = export._strip_long_comments(page)
+    assert out == "<!DOCTYPE html>\n<html>\n  <!-- one line stays -->\n<body><p>a  b</p></body>\n</html>\n"
+    assert export._strip_long_comments(out) == out
+    plain = "<p>no comments</p>\n"
+    assert export._strip_long_comments(plain) == plain
+
+
+# Feature: crypt-dashboard, Property 134: The page is clean
+def test_the_built_site_page_has_no_comment_longer_than_one_line(tmp_path, capsys):
+    with helpers.scratch_store(tmp_path) as synth:
+        dest = synth.root / "export"
+        summary = export.build(dest)
+        assert summary.ok
+        page = (dest / "index.html").read_text(encoding="utf-8")
+        assert all("\n" not in m.group(0) for m in re.finditer(r"<!--.*?-->", page, re.DOTALL))
+        assert 'id="reliquary-config"' in page and '"mode":"export"' in page
+
+
+# Feature: crypt-dashboard, Property 133: The caption is derived from data and checked against the results table
+# **Validates: Requirements 30.21, 30.22**
+@EXPORT_SETTINGS
+@given(manifests=guide_manifests(workspaces=["/synthetic/ws-main"]))
+def test_the_export_writes_a_caption_whose_count_is_the_number_of_exported_graves(tmp_path, capsys, manifests):
+    with helpers.scratch_store(tmp_path) as synth:
+        for m in manifests:
+            synth.write_manifest(m)
+        dest = synth.root / "export"
+        assert export.build(dest).ok
+        listing, details = _read_export(dest)
+        if not details:
+            assert listing["hero_caption"] is None
+            return
+        caption = listing["hero_caption"]
+        assert caption == view.hero_caption(len(details))
+        noun = "1 recorded trial " if len(details) == 1 else f"{len(details)} recorded trials "
+        assert caption.startswith("Counted from the " + noun + "on this page (runs clean2 and reset4 in eval/RESULTS.md).")
+        assert "\u2014" not in caption and "\u2013" not in caption

@@ -57,6 +57,10 @@ _CONFIG_SCRIPT = re.compile(
     re.DOTALL,
 )
 
+# An HTML comment, with the indentation before it and the line end after it, so that removing it
+# leaves no blank line behind.
+_HTML_COMMENT = re.compile(r"(^[ \t]*)?(<!--.*?-->)([ \t]*\n)?", re.DOTALL | re.MULTILINE)
+
 _NOTE_NO_STORY = "no Grave qualifies for the story"
 
 _NOTE_COMMAND = (
@@ -264,7 +268,7 @@ def _list_data(
 
     ``guide`` is ``view.guide_data`` over the redacted details of every exported
     Grave (Requirement 27.1): ``intro``, ``how_it_works``, ``story``, ``scope``,
-    ``glossary`` and ``footer``. It sits next to ``hero`` and ``banner_text``.
+    ``hero_caption``, ``glossary`` and ``footer``. It sits next to ``hero`` and ``banner_text``.
     """
     listing = view.to_grave_list(manifests, None, view.MAX_LIMIT)
     if listing["total"] > len(listing["graves"]):
@@ -294,6 +298,18 @@ def _list_data(
 # ---------------------------------------------------------------------------
 
 
+def _strip_long_comments(page: str) -> str:
+    """Remove every HTML comment that spans more than one line (Requirement 30.25).
+
+    One-line section comments and the rest of the page are left byte for byte as they were.
+    """
+
+    def keep_or_drop(match: re.Match) -> str:
+        return "" if "\n" in match.group(2) else match.group(0)
+
+    return _HTML_COMMENT.sub(keep_or_drop, page)
+
+
 def _static_assets() -> dict[str, bytes]:
     """Map export-relative path to bytes for the bundled front end."""
     root = Path(__file__).resolve().parent / "static"
@@ -304,6 +320,7 @@ def _static_assets() -> dict[str, bytes]:
     if not _CONFIG_SCRIPT.search(page):
         raise _ExportError(f"bundled {_INDEX_FILE} has no reliquary-config script")
     page = _CONFIG_SCRIPT.sub(lambda mt: mt.group(1) + _EXPORT_CONFIG + mt.group(3), page, count=1)
+    page = _strip_long_comments(page)
     assets: dict[str, bytes] = {_INDEX_FILE: page.encode("utf-8")}
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root)
