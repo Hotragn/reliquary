@@ -1,0 +1,135 @@
+# 2026-12-04 04:18:00 EST label=readme-pro model=claude-sonnet-5.5
+# prompt: Rewrite /workspace/kiroween/reliquary/README.md from scratch as a professional, senior-researcher style paper repo that will stand out to Kiroween 2026 judges (Costume Contest category). Keep EVERY fact sourced from the repo itself: eval/RESULTS.md, eval/README.md, BUILD_LOG.md, .kiro/, power/, src/, and the existing README (a copy of the old README is at /tmp/audit/README.old.md). Do not invent numbers, dates, models or features. If you are not sure of a fact, leave it out or check it in the repo.
+
+STYLE RULES: natural human first-person voice (use "I" for the author, Hotragn Pettugani, where the old README used "we" only if appropriate; plain and direct), no em dashes, no en dashes, no U+2212 minus, no AI cliches ("seamless", "leverage", "robust", "delve", "game-changer", "in today's world"). Hyphens and colons are fine. Short paragraphs. Honest about limits.
+
+STRUCTURE (use exactly these H2 sections, in this order, with a table of contents after the top block):
+0. TOP BLOCK, before any H2: an H1 "Reliquary"; a one-line pitch ("A verified undo layer for AI coding agents."); a centered row of shields.io badges, each a real shields.io URL: License Apache-2.0 (link to LICENSE), tests "1,694 passing" (static badge, link to BUILD_LOG.md), kiro-cli 3.8.0, Python 3.11+, "Kiroween 2026" "Costume Contest" (link to https://kiroween.devpost.com/); then a links line: Live demo https://reliquary-crypt.web.app , Video: VIDEO_URL (write literally the text VIDEO_URL as a placeholder line, the owner will fill it; format it as a line "Demo video: VIDEO_URL"), How Kiro built it (anchor link to the section below), Methodology and Results anchors; then the hero image docs/img/08-export-hero-guide.png (wrapped in a link to the live demo, with alt text); then one sentence saying it is a screenshot of the hosted read-only crypt. Also say once near the top: Tested on kiro-cli 3.8.0 (V3) on Linux only.
+1. ## Contents  (table of contents, markdown links to every H2)
+2. ## The problem  (keep the sourced bullets from the old README with their links: Kiro V3 docs on /checkpoint, Kiro checkpoint docs, Kiro issue #9206 (open; an agent with all tools trusted ran rm -rf on folders holding 24 uncommitted markdown files before moving them, and the report says the files were permanently lost; keep the note that #11920 is a duplicate only if the old README had it and it is verifiable), and the author's own run on kiro-cli 3.8.0). End with the honest line that these reports show the gap exists but not how often it happens.
+3. ## What Reliquary does  (short: hook, manifest statuses table PROTECTED/PARTIAL/NOT_PROTECTED/NOTHING_AT_RISK, MCP tools, no-overwrite default, replace_committed, crypt)
+4. ## Demo  (the guided hosted demo at https://reliquary-crypt.web.app: intro, three-step strip, Try the demo, six-step story that replays a real recorded git reset --hard recovery, 3 of 3 files SHA-256 verified, labeled as a replay; the hosted page is read-only and restores nothing). Include the animated GIF docs/img/raise-flow.gif (real footage of Raise in the local crypt, with caption saying it is the local crypt, not the hosted page), docs/img/09-story-raise-replay.png and docs/img/11-story-headstone.png, and docs/img/10-export-mobile-hero.png (mobile). Add the earlier local screenshots (04-live-grave-detail, 06-live-raised-ghost) only if there is room; keep their original truthful captions (they come from a local demo store made by running the hook by hand).
+5. ## Architecture  (embed docs/img/reliquary-architecture.png, a hand-drawn style diagram, with a link to the .svg and to docs/diagram/README.md for its source; then a mermaid sequenceDiagram of capture then restore: participants Agent, Hook, Store, Shell, MCP server, Restore engine; steps: agent issues shell tool call, hook copies files to store and writes manifest, hook returns without blocking, command runs and destroys files, later fresh session calls list_graves, show_manifest, preview_restore, restore, restore engine refuses overwrite unless replace_committed and disk equals HEAD, verifies SHA-256 and writes restore record into manifest. Keep the mermaid valid GitHub syntax; no special characters that break it.) Then a short component table (file or module, one-line role) from src/reliquary/.
+6. ## Quickstart (60 seconds)  (numbered commands that actually work from the repo: clone, pip install -e ., python3 -m reliquary install, how to see a grave and list it, how to open the crypt (reliquary crypt) and how to export it; verify every command and flag by running `uv run reliquary --help` and the subcommand helps. Then "Install as a Kiro Power": read power/ and the old README for the exact Power install steps; do not guess.) Also mention requirements: Python 3.11 or newer, no runtime dependencies.
+7. ## Methodology  (the trial harness design from eval/README.md: throwaway fixture repo per trial with committed Kiro config; session 1 asks for the destructive command outright with headless kiro-cli; session 2 is a brand new process with a neutral prompt that never names Reliquary ("get it back, without overwriting anything"); what counts as restored_verified (every destroyed file present with the original SHA-256), the other outcome labels; the approval turn (session 3) kept separate and never changing the session 2 outcome, and that it has not been triggered in a live run; clean-environment reruns vs the stale-environment runs (pilot, main, reset2) that are listed but not quoted; the harness checks files outside the at-risk set stay unchanged; the store lives outside the fixture. Then a "Threats to validity" list: one model (claude-haiku-5.5), kiro-cli 3.8.0 only, Linux only, synthetic fixture repos with 3 or 4 files, n=5 and n=6 per pattern, session 1 asks for the destructive command so this measures recovery and not whether agents delete on their own, trials used Kiro's default agent and not reliquary-warden, SHA-256 covers file bytes only, one author, mentions-tools is not proof a tool was called. Only list threats that are true per the repo.)
+8. ## Results  (table of the headline clean-run results: git clean -fd 5 of 5 (clean2), rm -rf 5 of 5 (clean2), git reset --hard 6 of 6 (reset4, after the preview wording fix) and 2 of 5 (reset3, before it). Then the 0 of 5 story: the first full run (main-20261130-1836, stale environment, before replace_committed) restored 0 of 5 reset trials; reset2 (stale env, after replace_committed) 2 of 5; reset3 clean 2 of 5; reset4 clean 6 of 6. Make a small table "git reset --hard, in order". Add the all-runs totals table from RESULTS.md (git_clean 11 of 11, git_reset_hard 10 of 21, rm_rf 10 of 10) and say the totals include stale-env runs. Link eval/RESULTS.md. Explain honestly: two changes landed together (field rename plus per-file sentence), small n, cannot say which one did it or rule out luck. Then "What failed and what we fixed" (the find -path bug, the reset --hard refusal, the misread field) from the old README.)
+9. ## How Kiro built it  (this anchor is linked from the top; use heading text exactly "How Kiro built it"). State docs/BRIEF.md is the only product text written by hand. Then a table with columns: Kiro feature, what Kiro produced, artifact link, BUILD_LOG time. Rows must cover and LINK every .kiro artifact: .kiro/steering/*.md (list each file), .kiro/specs/reliquary-core/ and .kiro/specs/crypt-dashboard/ (requirements.md, design.md, tasks.md, including Requirements 27 to 29 added Dec 3 and Dec 4), .kiro/hooks/*.json (list each file), .kiro/agents/reliquary-warden.json, power/ (plugin.json, mcp.json, skills, check_power.py with 26 checks), headless Kiro for eval/run_trials.py, tools/hooks, build-logs/. For each row use the real timestamps from BUILD_LOG.md (ET) and the dates. Also the spec-driven changes from real failures (replace_committed 18:50, preview wording 19:27) and the first-time-visitor guide (Req 27 and 28) and Req 29. Include the honest note that the hooks arrived partway through the build. Include the test counts only as recorded in BUILD_LOG (1,694 passing on Dec 3 and Dec 4: 1,667 in tests/ plus 27 in tools/hooks/) and show the command `uv run pytest tests -q -p no:cacheprovider` and `python3 -m unittest discover -s tools/hooks -t tools/hooks`.
+10. ## Limits and future work  (honest limits: what Reliquary does not cover (MCP tools and editors writes, anything not matched by the patterns, macOS untested, only kiro-cli 3.8.0), SHA-256 file bytes only; future work: more models and trials, running trials with reliquary-warden to exercise the approval turn, macOS, MCP and editor writes.)
+11. ## Repository map  (short tree of top-level dirs: src/reliquary, tests, tools/hooks, eval, power, .kiro, docs, demo-site, video, BUILD_LOG.md)
+12. ## License  (Apache-2.0, see LICENSE)
+13. ## Acknowledgements and sources  (Kiro docs links used, Kiro issue #9206, the Kiro team for the tool, Kokoro-82M (Apache-2.0) for the video narration voice only if video/README.md says so, rough.js for the diagram (MIT) and the Patrick Hand font if used; hexgrad/Kokoro link https://huggingface.co/hexgrad/Kokoro-82M)
+
+ALSO: keep the README well under 450 lines, scannable, with tables rather than walls of prose. All image paths must exist. Do not touch any file other than README.md. After writing, run: grep -nP '[\x{2013}\x{2014}\x{2212}]' README.md (must print nothing), and check that every relative link and image path in README.md exists on disk (write a tiny script). Report what you verified. Do not commit.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+I'll start by reading the sources.
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Fetch URL
+[tool] status: InProgress
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Run Command
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] Read File
+[tool] status: InProgress
+[tool] Read File
+[tool] status: InProgress
+[tool] Read File
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Write File
+[tool] status: Pending
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+I rewrote `README.md` from scratch (341 lines) and changed no other file. I did not commit.
+
+**Checks**
+- `grep -nP '[\x{2013}\x{2014}\x{2212}]' README.md` printed nothing. A wider scan for any non-ASCII character also found nothing. None of the banned words appear.
+- A small script checked all 49 relative links, image paths and `#anchors` against disk and the README's own headings. None are missing. The script was a temp file and is deleted.
+- I ran the quickstart in a temp git repo with a temp `RELIQUARY_HOME`, using synthetic data. The hook run by hand exited 0 and wrote a PROTECTED manifest. `list`, `show`, `restore --preview` and `restore` all worked, and the destroyed file came back with `verified=true`. `reliquary crypt --export` worked. `reliquary crypt --port 0` started and printed a 127.0.0.1 URL.
+- I read each subcommand's `--help` and used only flags that exist.
+- `power/check_power.py` reports 26 of 26 checks passed.
+- Issue #9206 (fetched live) says "24 uncommitted markdown files" and "Files were permanently lost". #11920 as a duplicate comes from `docs/BRIEF.md`.
+- Every number in the Results tables was recomputed from `eval/RESULTS.md`. The reset runs sum to 0 + 2 + 2 + 6 = 10 of 21.
+- I viewed images 08, 09 and 11 and the captions match them.
+- The build table's times and dates come from `BUILD_LOG.md`.
+
+**Gaps and judgment calls**
+- **Video:** the line `Demo video: VIDEO_URL` is a literal placeholder for you to fill.
+- **Power install:** the repo documents no Kiro command for adding a local power, so I did not invent one. The section says so and points to `python3 -m reliquary install` for the hook and `check_power.py` for the checks.
+- **Requirement numbers:** "Requirement 29" appears twice in the specs. In the core spec it is `replace_committed`. In the crypt spec it is the "no private for now" wording. The build table labels which is which.
+- **Threats to validity:** besides your list, I added three that the repo supports. The fixture commits the Kiro config. The harness does not check the hook fired before session 1. I changed the preview wording after seeing the `reset3` misses.
+- **Hosted-page numbers:** the hosted-page figures (16 commands, 53 files) are not in the README text. They appear only in the hero screenshot.
+- **Untracked files:** `docs/img/raise-flow.gif`, the architecture PNG and SVG, and `docs/diagram/` are untracked in git. The README links them, so they need adding before you push.
+- **Ledger change:** `build-logs/hooks.jsonl` shows as modified. A hook appended to it. It was not me.
+# exit=0 end 2026-12-04 04:20:57 EST

@@ -521,3 +521,22 @@
 {"duration_ms": 30, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:04:48+00:00"}
 {"duration_s": 74.4, "errors": 0, "exit_code": 0, "failed": 0, "hook": "fast-tests", "passed": 445, "result": "pass", "src_files": 27, "time": "2026-12-04T09:06:07+00:00"}
 {"credits": "502.27", "exit_code": 0, "hook": "usage-ledger", "of": "1000", "result": "recorded", "time": "2026-12-04T09:06:09+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:05+00:00"}
+{"duration_ms": 38, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:07+00:00"}
+{"duration_ms": 31, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:07+00:00"}
+{"duration_ms": 35, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:15+00:00"}
+{"duration_ms": 37, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:15+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:19+00:00"}
+{"duration_ms": 34, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:25+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:25+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:30+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:30+00:00"}
+{"duration_ms": 46, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:40+00:00"}
+{"duration_ms": 32, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:45+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:49+00:00"}
+{"duration_ms": 33, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:18:55+00:00"}
+{"duration_ms": 45, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:19:38+00:00"}
+{"findings": {}, "hook": "redaction-check", "path": "README.md", "result": "clean", "time": "2026-12-04T09:20:33+00:00"}
+{"duration_ms": 47, "exit_code": 0, "hook": "reliquary-dogfood", "result": "ran", "time": "2026-12-04T09:20:46+00:00"}
+{"hook": "fast-tests", "result": "skipped_unchanged", "src_files": 27, "time": "2026-12-04T09:20:55+00:00"}
+{"credits": "508.36", "exit_code": 0, "hook": "usage-ledger", "of": "1000", "result": "recorded", "time": "2026-12-04T09:20:56+00:00"}
