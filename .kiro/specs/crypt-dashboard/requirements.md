@@ -524,7 +524,7 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 32. WHEN the user activates "Replay the Raise", THE Crypt_UI SHALL show a ghost rising, and then, for each Restore_Entry of the Story_Record in recorded order, the path, the recorded Outcome as plain text and a Verified_Badge with the text "SHA-256 verified" when `verified` is true, and SHALL announce the final result through an ARIA live region once.
 33. THE Story_Replay SHALL send no request to the Crypt_API or to any other URL, SHALL write no file, no cookie and no browser storage, SHALL use only the Story data already loaded, and SHALL work in Export_Mode.
 34. THE ghost of the Story_Replay SHALL be decorative, hidden from assistive technology and free of text. WHILE the user agent reports `prefers-reduced-motion: reduce`, THE ghost SHALL be static and THE Crypt_UI SHALL show every replay result immediately, with the same information.
-35. Step 6 SHALL show "N of N files restored, SHA-256 verified (from the record)", with "file" in the singular when N is 1 and where both N are computed from the entries of the Story_Record, SHALL state that SHA-256 covers file bytes only, SHALL state that the product was tested on kiro-cli 3.8.0 (V3) on Linux only, and SHALL state, without linking to it, "eval/RESULTS.md in the repo (private for now) lists every trial, including failures." (changed by Requirement 28.21).
+35. Step 6 SHALL show "N of N files restored, SHA-256 verified (from the record)", with "file" in the singular when N is 1 and where both N are computed from the entries of the Story_Record, SHALL state that SHA-256 covers file bytes only, SHALL state that the product was tested on kiro-cli 3.8.0 (V3) on Linux only, and SHALL state, without linking to it, "eval/RESULTS.md in the repo lists every trial, including failures." (changed by Requirements 28.21 and 29.2).
 
 **Plain-language terms**
 
@@ -547,7 +547,7 @@ Constraints inherited from the workspace rules: Python 3.11+ standard library on
 
 **Footer**
 
-49. THE Guide_Footer SHALL show, as plain text with no hyperlink, the lines "Source: GitHub, Hotragn/reliquary (private for now)" and "Demo video: link added at submission", and the honest statement "Tested on kiro-cli 3.8.0 (V3) on Linux only".
+49. THE Guide_Footer SHALL show, as plain text with no hyperlink, the lines "Source: GitHub, Hotragn/reliquary" and "Demo video: link added at submission", and the honest statement "Tested on kiro-cli 3.8.0 (V3) on Linux only" (source line changed by Requirement 29.1).
 50. THE Guide_Footer SHALL show install steps as commands that exist in `src/reliquary/cli.py` and appear in `README.md`: `pip install -e .`, `python3 -m reliquary install` (writes the Kiro hook file and registers the MCP server) and `python3 -m reliquary crypt`, each with one plain sentence saying what it does.
 
 **Data rules**
@@ -600,7 +600,7 @@ This requirement amends Requirements 18, 23, 25 and 27 after a UX review. Where 
 18. WHILE the current step is the first, THE Back button SHALL be hidden. THE step counter, Close and Next SHALL stay.
 19. WHILE the current step is the last, THE Next button SHALL be hidden and a "Finish" button SHALL be shown in its place. WHEN the user activates Finish, THE Crypt_UI SHALL close the Story, remove the highlight and move keyboard focus to the heading of the "Words in plain English" section, which has `tabindex` of -1. THE Finish label SHALL be defined in `view.py`.
 20. WHILE the viewport is at most 600 CSS pixels wide, THE Back and Next buttons (or Finish) SHALL sit side by side, each 50 percent of the row, Next on the right, and every story button SHALL stay at least 44 CSS pixels high.
-21. STEP 6 SHALL state, without a link, "eval/RESULTS.md in the repo (private for now) lists every trial, including failures." THE footer demo video line SHALL stay "Demo video: link added at submission", with no link and no placeholder URL.
+21. STEP 6 SHALL state, without a link, "eval/RESULTS.md in the repo lists every trial, including failures." (changed by Requirement 29.2) THE footer demo video line SHALL stay "Demo video: link added at submission", with no link and no placeholder URL.
 22. STEP 1 SHALL state once that the trial prompt asked for the command ("In this recorded trial, the prompt asked the agent to run this command in a repo with N uncommitted files that no commit held.") and SHALL NOT repeat the sentence "The trial prompt asked for this command." The Story SHALL still not imply that the agent chose the command.
 
 **Contrast and size**
@@ -611,3 +611,15 @@ This requirement amends Requirements 18, 23, 25 and 27 after a UX review. Where 
 
 24. THE copy of this requirement SHALL live only in `view.py`. THE HTML and JavaScript SHALL hold no sentence of it, and no number of the Story. THE copy SHALL contain no em dash, en dash or minus sign (U+2212), no external URL and no `data:` URI. THE total size of the static assets SHALL stay under 1 MiB, the redaction SHALL stay on by default, and no file content SHALL appear anywhere.
 25. THE implementation of this requirement SHALL change none of `restore.py`, `manifest.py`, `store.py`, `cli.py`, `hook.py`, `detect.py` or `mcp_server.py`.
+
+### Requirement 29: Public repository wording
+
+**User Story:** As a contest judge, I want the page to stop calling the repository private once it is public, so that the source line and the results pointer are true.
+
+This requirement amends criterion 49 of Requirement 27 (Guide_Footer source line), criterion 35 of Requirement 27 and criterion 21 of Requirement 28 (Story step 6 pointer). Where this requirement and an older criterion disagree, this requirement governs. Nothing else changes, including the "Demo video: link added at submission" line and the rule that both strings are plain text with no link.
+
+#### Acceptance Criteria
+
+1. THE Guide_Footer source line SHALL be exactly "Source: GitHub, Hotragn/reliquary", as plain text with no hyperlink.
+2. THE Story step 6 results pointer SHALL be exactly "eval/RESULTS.md in the repo lists every trial, including failures.", without a link.
+3. NO copy of the Crypt_UI, the Guide_Data or the export SHALL say that the repository is private.

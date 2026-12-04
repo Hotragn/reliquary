@@ -4071,8 +4071,8 @@ def test_the_story_has_six_honest_steps_in_order(details: list[dict]) -> None:
     six = _step_text(steps[5])
     assert "SHA-256 verifies file bytes only" in six
     assert "Tested on kiro-cli 3.8.0 (V3) on Linux only" in six
-    assert "eval/RESULTS.md in the repo (private for now) lists every trial, including failures." in six
-    assert story["result"]["pointer"] == "eval/RESULTS.md in the repo (private for now) lists every trial, including failures."
+    assert "eval/RESULTS.md in the repo lists every trial, including failures." in six
+    assert story["result"]["pointer"] == "eval/RESULTS.md in the repo lists every trial, including failures."
     assert steps[5]["block"] == "result"
     assert story["result"]["text"].endswith("SHA-256 verified (from the record)")
     assert view.plain(story["result"]["runs"]) == story["result"]["text"]
@@ -4665,7 +4665,7 @@ EXPECTED_STRIP_TITLES = [
     "2. A hook saves a copy of the files first",
     "3. A fresh agent, or you, restores them and checks SHA-256",
 ]
-EXPECTED_SOURCE = "Source: GitHub, Hotragn/reliquary (private for now)"
+EXPECTED_SOURCE = "Source: GitHub, Hotragn/reliquary"
 EXPECTED_VIDEO = "Demo video: link added at submission"
 EXPECTED_HONEST = "Tested on kiro-cli 3.8.0 (V3) on Linux only"
 EXPECTED_NOTICE = "This replays the real recorded result. Nothing is restored in your browser."
@@ -4947,8 +4947,8 @@ def test_step_1_names_the_prompt_once_and_step_6_points_at_results_in_the_repo()
     )
     assert len(story["steps"][0]["paragraphs"]) == 1
     six = _step_text(story["steps"][5])
-    assert six.count("eval/RESULTS.md in the repo (private for now) lists every trial, including failures.") == 1
-    assert story["result"]["pointer"].startswith("eval/RESULTS.md in the repo (private for now)")
+    assert six.count("eval/RESULTS.md in the repo lists every trial, including failures.") == 1
+    assert story["result"]["pointer"].startswith("eval/RESULTS.md in the repo lists every trial")
     assert view.footer_view()["video"] == "Demo video: link added at submission"
 
 

@@ -1764,7 +1764,7 @@ _SWAPPED_EXPLANATION = (
 )
 
 #: Pointer in step 6 (Requirement 28.21). Plain text, no link.
-_RESULTS_POINTER = "eval/RESULTS.md in the repo (private for now) lists every trial, including failures."
+_RESULTS_POINTER = "eval/RESULTS.md in the repo lists every trial, including failures."
 
 #: Plain text of a recorded Outcome in the replay. Unknown values are shown as recorded.
 _OUTCOME_TEXTS: dict[str, str] = {
@@ -1881,7 +1881,7 @@ def how_it_works_view() -> dict:
 def footer_view() -> dict:
     """The Guide_Footer copy (Requirement 27.49, 27.50). Plain text, no hyperlink."""
     return {
-        "source": "Source: GitHub, Hotragn/reliquary (private for now)",
+        "source": "Source: GitHub, Hotragn/reliquary",
         "video": "Demo video: link added at submission",
         "exported_at_label": "Exported at",
         "redaction_label": "Redaction of workspace paths",

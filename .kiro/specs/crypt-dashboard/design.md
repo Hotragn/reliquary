@@ -805,7 +805,7 @@ The Export_Builder merges `view.guide_data(details)` into the list file, next to
     "terms": [{"key": "grave", "term": "Grave", "gloss": "destructive command", "definition": "..."}]
   },
   "footer": {
-    "source": "Source: GitHub, Hotragn/reliquary (private for now)",
+    "source": "Source: GitHub, Hotragn/reliquary",
     "video": "Demo video: link added at submission",
     "install_heading": "Install",
     "install": [{"command": "pip install -e .", "note": "..."}, {"command": "python3 -m reliquary install", "note": "..."}, {"command": "python3 -m reliquary crypt", "note": "..."}],

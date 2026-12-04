@@ -1,0 +1,27 @@
+# 2026-12-04 03:58:28 EST label=public-copy model=claude-sonnet-5.5
+# prompt: Small spec-first change to the crypt-dashboard spec, because the GitHub repo is about to become public. (1) In .kiro/specs/crypt-dashboard/requirements.md add Requirement 29 (short): the Guide_Footer source line and the Story step 6 results pointer must no longer say the repo is private. New exact strings: footer source line "Source: GitHub, Hotragn/reliquary" and step 6 pointer "eval/RESULTS.md in the repo lists every trial, including failures." Amend Req 27 item 49 and Req 28 item 21 where they quote the old strings so the spec stays consistent, and update design.md line with the footer source string. Add a task 17 to tasks.md. (2) Then change src/reliquary/crypt/view.py (_RESULTS_POINTER and the footer source string) and update every test in tests/ that asserts the old strings (tests/test_view.py EXPECTED_SOURCE and the pointer asserts). Do not change anything else and do not weaken any test. (3) Run: uv run pytest tests -q -p no:cacheprovider and python3 -m unittest discover -s tools/hooks -t tools/hooks. Report pass counts. Do not touch demo-site/ or deploy; do not commit.
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] Run Command
+[tool] status: InProgress
+[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
+[tool] status: Completed
+[tool] Run Command
+[tool] status: InProgress
+[tool] status: InProgress
