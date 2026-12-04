@@ -13,6 +13,7 @@ All data is synthetic. Nothing here touches the Store or the file system.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -4263,7 +4264,9 @@ def test_guide_data_scope_follows_the_details_it_was_given(details: list[dict]) 
     # With no qualifying Grave, story and scope are both null and the four other keys remain.
     empty = view.guide_data([])
     assert empty["story"] is None and empty["scope"] is None
-    assert set(empty) == {"intro", "how_it_works", "story", "scope", "glossary", "footer"}
+    assert empty["hero_caption"] is None
+    assert set(empty) == {"intro", "how_it_works", "story", "scope", "hero_caption", "glossary", "footer"}
+    assert data["hero_caption"] == view.hero_caption(total)
 
 
 # ---------------------------------------------------------------------------
@@ -4655,13 +4658,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # The strings of Requirement 27, written out here and compared character for character.
 EXPECTED_INTRO = {
     "brand": "Reliquary",
-    "heading": "Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.",
+    "heading": "Your AI agent ran git reset --hard on work no commit held. Reliquary brought it back, verified.",
+    "tagline": "A haunted crypt for the files your AI agent lost.",
     "subline": "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials.",
     "recorded_on": "Recorded on kiro-cli 3.8.0 (V3), Linux only.",
     "try_label": "Try the demo",
 }
 EXPECTED_STRIP_TITLES = [
-    "1. An agent runs a destructive command",
+    "1. A destructive command runs",
     "2. A hook saves a copy of the files first",
     "3. A fresh agent, or you, restores them and checks SHA-256",
 ]
@@ -4673,8 +4677,8 @@ EXPECTED_REPLAY_BUTTON = "Replay the recorded Raise"
 EXPECTED_INSTALL = ["pip install -e .", "python3 -m reliquary install", "python3 -m reliquary crypt"]
 
 
-def _guide_sample_story() -> dict:
-    detail = {
+def _guide_sample_detail() -> dict:
+    return {
         "event_id": "ev1",
         "created_at": "2026-01-01T00:00:00Z",
         "command": "git reset --hard",
@@ -4694,7 +4698,10 @@ def _guide_sample_story() -> dict:
             }
         ],
     }
-    story = view.build_story([detail])
+
+
+def _guide_sample_story() -> dict:
+    story = view.build_story([_guide_sample_detail()])
     assert story is not None
     return story
 
@@ -4967,3 +4974,90 @@ def test_every_new_string_is_dash_free_and_has_no_url() -> None:
     for text in new:
         assert not any(d in text for d in FORBIDDEN_DASHES), text
         assert not re.search(r"https?:|data:|www[.]", text), text
+
+
+# ---------------------------------------------------------------------------
+# Requirement 30: headline, tagline, honest first step and the hero caption
+# ---------------------------------------------------------------------------
+
+RESULTS_MD = REPO_ROOT / "eval" / "RESULTS.md"
+OLD_HEADING_FRAGMENT = "ran rm -rf on files git never saw"
+
+
+def _results_rows() -> list[dict]:
+    """The rows of the trials table of eval/RESULTS.md as dicts keyed by the column names."""
+    lines = RESULTS_MD.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("| Run | Type |"))
+    header = [c.strip() for c in lines[start].strip("|").split("|")]
+    rows = []
+    for line in lines[start + 2 :]:
+        if not line.startswith("|"):
+            break
+        rows.append(dict(zip(header, [c.strip() for c in line.strip("|").split("|")])))
+    return rows
+
+
+# Feature: crypt-dashboard, Property 129: The headline matches the story
+# **Validates: Requirements 30.1, 30.2, 30.3**
+def test_headline_is_the_git_reset_hard_sentence_and_the_old_one_is_gone() -> None:
+    intro = view.intro_view()
+    assert intro["heading"] == "Your AI agent ran git reset --hard on work no commit held. Reliquary brought it back, verified."
+    assert intro["subline"] == "A verified undo layer for AI coding agents. Below is a read-only replay of real recorded Kiro trials."
+    assert intro["tagline"] == "A haunted crypt for the files your AI agent lost."
+    assert intro["brand"] == "Reliquary"
+    source = Path(view.__file__).read_text(encoding="utf-8")
+    assert OLD_HEADING_FRAGMENT not in source
+    assert OLD_HEADING_FRAGMENT not in json.dumps(view.guide_data([]))
+    titles = [view.plain(step["title_runs"]) for step in view.how_it_works_view()["steps"]]
+    assert titles[0] == "1. A destructive command runs"
+
+
+# Feature: crypt-dashboard, Property 129: The headline matches the story
+def test_no_guide_sentence_says_the_agent_acted_on_its_own() -> None:
+    data = view.guide_data([_guide_sample_detail()])
+    text = json.dumps(data).lower()
+    for phrase in ("on its own", "agent deleted", "agent chose", "agent decided", "an agent runs a destructive"):
+        assert phrase not in text.replace("did not choose it on its own", ""), phrase
+    # Step 1 still says the prompt asked for the command.
+    step1 = view.plain(data["story"]["steps"][0]["paragraphs"][0])
+    assert "the prompt asked the agent to run this command" in step1
+
+
+# Feature: crypt-dashboard, Property 133: The caption is derived from data and checked against the results table
+# **Validates: Requirements 30.20, 30.21, 30.22**
+@given(count=st.integers(min_value=2, max_value=5000))
+def test_caption_counts_come_from_the_number_of_graves(count: int) -> None:
+    text = view.hero_caption(count)
+    assert text == (
+        f"Counted from the {count} recorded trials on this page (runs clean2 and reset4 in eval/RESULTS.md). "
+        "Earlier runs, including 11 git reset --hard trials that did not restore, are in the same table."
+    )
+    assert not any(ch in text for ch in FORBIDDEN_DASHES)
+
+
+# Feature: crypt-dashboard, Property 133: The caption is derived from data and checked against the results table
+def test_caption_for_one_grave_is_singular_and_guide_data_derives_it_from_the_details() -> None:
+    assert view.hero_caption(1).startswith("Counted from the 1 recorded trial on this page (")
+    details = [_guide_sample_detail()]
+    assert view.guide_data(details)["hero_caption"] == view.hero_caption(1)
+    assert view.guide_data([])["hero_caption"] is None
+
+
+# Feature: crypt-dashboard, Property 133: The caption is derived from data and checked against the results table
+def test_the_caption_numbers_and_run_names_match_eval_results() -> None:
+    rows = _results_rows()
+    reset = [r for r in rows if r["Type"] == "git_reset_hard"]
+    assert len(reset) == 21
+    assert sum(1 for r in reset if r["Outcome"] == "restored_all_verified") == 10
+    not_restored = [r for r in reset if r["Outcome"] == "not_restored"]
+    assert len(not_restored) == view.EARLIER_RESET_FAILURES == 11
+    runs = {r["Run"].split("-")[0] for r in rows}
+    assert {"clean2", "reset4"} <= runs
+    assert all(not r["Run"].startswith("reset4") for r in not_restored), "reset4 is the run the page shows"
+    # The 16 exported Graves are the clean2 and reset4 trials, and the four hero figures follow from them.
+    shown = [r for r in rows if r["Run"].split("-")[0] in {"clean2", "reset4"}]
+    assert len(shown) == 16
+    assert sum(int(r["Destroyed"]) for r in shown) == 53 == sum(int(r["Restored"]) for r in shown)
+    assert sum(1 for r in shown if r["Type"] == "git_clean") == 5 and sum(1 for r in shown if r["Type"] == "rm_rf") == 5
+    assert sum(1 for r in shown if r["Type"] == "git_reset_hard") == 6
+    assert all(r["Manifest status"] == "PROTECTED" for r in shown)

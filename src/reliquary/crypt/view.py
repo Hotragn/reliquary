@@ -1820,9 +1820,10 @@ def intro_view() -> dict:
     return {
         "brand": "Reliquary",
         "heading": (
-            "Your AI agent ran rm -rf on files git never saw. "
-            "Reliquary saved a copy first, and gets them back verified."
+            "Your AI agent ran git reset --hard on work no commit held. "
+            "Reliquary brought it back, verified."
         ),
+        "tagline": "A haunted crypt for the files your AI agent lost.",
         "subline": (
             "A verified undo layer for AI coding agents. "
             "Below is a read-only replay of real recorded Kiro trials."
@@ -1838,7 +1839,7 @@ def how_it_works_view() -> dict:
         "steps": [
             {
                 "n": 1,
-                "title_runs": [_t("1. An agent runs a destructive command")],
+                "title_runs": [_t("1. A destructive command runs")],
                 "runs": [
                     _t("A command such as "),
                     _code("git reset --hard"),
@@ -2291,12 +2292,33 @@ def scope_view(details: Iterable[Mapping], story: Mapping | None) -> dict | None
     }
 
 
+#: Trials of ``git reset --hard`` that did not restore in the runs before reset4, counted from
+#: eval/RESULTS.md (21 trials, 10 restored, 11 not restored). The earlier runs are not exported,
+#: so the number is not in the data. tests/test_view.py reads eval/RESULTS.md and fails if it drifts.
+EARLIER_RESET_FAILURES = 11
+
+
+def hero_caption(count: int) -> str:
+    """The note under the four hero figures (Requirement 30.21): where the figures are counted from.
+
+    ``count`` is the number of exported Graves. The run names and the earlier-runs number describe
+    the recorded demo export, so the Export_Builder is the only caller.
+    """
+    trials = "1 recorded trial" if count == 1 else f"{count} recorded trials"
+    return (
+        f"Counted from the {trials} on this page (runs clean2 and reset4 in eval/RESULTS.md). "
+        f"Earlier runs, including {EARLIER_RESET_FAILURES} git reset --hard trials that did not restore, "
+        "are in the same table."
+    )
+
+
 def guide_data(details: Iterable[Mapping]) -> dict:
     """Return the Guide_Data merged into ``data/graves.json`` by the Export_Builder.
 
-    Keys: ``intro``, ``how_it_works``, ``story``, ``scope``, ``glossary`` and
-    ``footer``. ``story`` and ``scope`` are None when no Grave qualifies, and
-    the other four are always present, including for zero Graves.
+    Keys: ``intro``, ``how_it_works``, ``story``, ``scope``, ``hero_caption``,
+    ``glossary`` and ``footer``. ``story`` and ``scope`` are None when no Grave
+    qualifies, and so is ``hero_caption`` when there is no Grave at all. The other
+    four are always present, including for zero Graves.
     """
     items = [d for d in details if isinstance(d, Mapping)]
     story = build_story(items)
@@ -2305,6 +2327,7 @@ def guide_data(details: Iterable[Mapping]) -> dict:
         "how_it_works": how_it_works_view(),
         "story": story,
         "scope": scope_view(items, story),
+        "hero_caption": hero_caption(len(items)) if items else None,
         "glossary": glossary_view(),
         "footer": footer_view(),
     }

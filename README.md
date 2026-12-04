@@ -15,7 +15,7 @@ Live demo: [reliquary-crypt.web.app](https://reliquary-crypt.web.app) | [How Kir
 Demo video: [Reliquary on YouTube](https://youtu.be/IjWvKvG3tJk)
 
 <p align="center">
-  <a href="https://reliquary-crypt.web.app"><img src="docs/img/08-export-hero-guide.png" alt="The hosted, read-only crypt: a moonlit cemetery gate, the headline 'Your AI agent ran rm -rf on files git never saw. Reliquary saved a copy first, and gets them back verified.', a Try the demo button and a three-step strip" width="860"></a>
+  <a href="https://reliquary-crypt.web.app"><img src="docs/img/08-export-hero-guide.png" alt="The hosted, read-only crypt: a moonlit cemetery gate with headstones and candles, the headline 'Your AI agent ran git reset --hard on work no commit held. Reliquary brought it back, verified.', a Try the demo button and a three-step strip" width="860"></a>
 </p>
 
 This is a screenshot of the hosted read-only crypt. Click it to open the live page.
@@ -152,6 +152,7 @@ pip install -e .
 cd /path/to/your/git/project
 python3 -m reliquary install                  # writes .kiro/hooks/reliquary.json and .kiro/settings/mcp.json
 python3 -m reliquary install --scope global   # or write both under ~/.kiro/
+python3 -m reliquary crypt                    # open the local dashboard on 127.0.0.1, where Raise works
 ```
 
 To see a grave without Kiro, run the hook by hand in a scratch repo (synthetic file, throwaway store):

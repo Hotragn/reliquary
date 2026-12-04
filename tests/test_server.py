@@ -3052,7 +3052,7 @@ def test_property_65_epitaph_and_ghost_follow_the_real_restore(
 # Task 15.23: Property 111 (Live_Mode carries the Glossary and nothing else of the guide)
 # ---------------------------------------------------------------------------
 
-_GUIDE_KEYS_NOT_IN_LIVE = ("story", "scope", "intro", "how_it_works", "footer")
+_GUIDE_KEYS_NOT_IN_LIVE = ("story", "scope", "intro", "how_it_works", "footer", "hero_caption")
 _LIVE_LIST_KEYS = {
     "graves", "total", "shown", "limit", "status_filter", "errors",
     "count_text", "empty", "empty_text", "hero", "honest_statement", "glossary",
@@ -3123,7 +3123,7 @@ def _guide_copy(guide_store: GuideStore) -> list[str]:
     story = view.build_story(details)
     assert story is not None, "the fixture Store must hold a qualifying Grave"
     footer = {k: v for k, v in view.footer_view().items() if k != "honest"}  # the honest statement stays in Live_Mode
-    strings = [*_copy_strings(view.intro_view()), *_copy_strings(view.how_it_works_view()), *_copy_strings(footer)]
+    strings = [*_copy_strings(view.intro_view()), *_copy_strings(view.how_it_works_view()), *_copy_strings(footer), view.hero_caption(len(details))]
     for step in story["steps"]:
         strings.append(view.plain(step["heading"]))
         strings.extend(view.plain(p) for p in step["paragraphs"])
@@ -3180,6 +3180,17 @@ class TestLiveModeCarriesOnlyTheGlossary:
         # The Try_Button stays hidden by default and no Story or Scope_Control text is served.
         assert re.search(r'<button[^>]*id="try-demo"[^>]*\shidden', page)
         assert "Showing 1 of" not in page and "Show all" not in page
+
+    # Feature: crypt-dashboard, Property 134: The page is clean
+    def test_root_page_is_clean_and_has_no_wordmark_text_or_caption_in_live_mode(self, live: Live, guide_store: GuideStore) -> None:
+        status, _headers, data = request(live, "GET", "/")
+        page = data.decode("utf-8")
+        assert status == 200
+        assert [m for m in re.findall(r"<!--.*?-->", page, flags=re.S) if len(m.splitlines()) > 3] == []
+        assert "DOM CONTRACT" not in page
+        for element_id in ("brand-line", "hero-tagline", "hero-caption"):
+            assert re.search(rf'<p id="{element_id}"[^>]*\shidden[^>]*></p>', page), element_id
+        assert view.intro_view()["tagline"] not in page
 
     # Feature: crypt-dashboard, Property 111: Live_Mode carries the Glossary and nothing else of the guide
     def test_raise_routes_behave_as_before_and_carry_no_guide_key(self, live: Live, guide_store: GuideStore) -> None:
